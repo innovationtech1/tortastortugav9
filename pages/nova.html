@@ -447,7 +447,13 @@ function escuchar(){
     if (continua && !oyo){
       silencios++;
       if (silencios === 3) nova(S.cart.length ? '¿Deseas continuar con tu orden?' : '¿Sigues ahí? ¿Deseas ordenar algo?');
-      else if (silencios >= 5){ continua = false; nova('Aquí estoy cuando quieras seguir. Solo toca el micrófono.'); vozMsg = 'Dejé de escuchar. Si no te oigo, revisa que otra app o una llamada no esté usando el micrófono.'; }
+      else if (silencios >= 5){
+        // Nadie contestó: se suelta el micrófono y se borra todo, para que el siguiente cliente empiece una orden nueva.
+        continua = false; const habia = S.cart.length > 0;
+        nueva();
+        hablar(habia ? 'Cerré esta orden porque no hubo respuesta. Toca el micrófono para empezar una nueva.' : 'Aquí estoy cuando quieras ordenar. Solo toca el micrófono.');
+        vozMsg = (habia ? 'Se borró la orden porque no hubo respuesta. ' : '') + 'Toca el micrófono para empezar una orden nueva.';
+      }
       else seguirEscuchando(300);
     }
     render(); };
