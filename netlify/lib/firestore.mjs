@@ -71,3 +71,10 @@ export async function siguienteFolio(docId) {
     document: `${base()}/contadores/${docId}`, fieldTransforms: [{ fieldPath: 'valor', increment: { integerValue: '1' } }] } }] }) });
   return Number(j.writeResults[0].transformResults[0].integerValue);
 }
+// Las órdenes creadas desde cierta hora, de la más nueva a la más vieja.
+export async function recientes(col, desdeMs, limite = 100) {
+  const j = await api(`${base()}:runQuery`, { method: 'POST', body: JSON.stringify({ structuredQuery: {
+    from: [{ collectionId: col }], limit: limite, orderBy: [{ field: { fieldPath: 'creado' }, direction: 'DESCENDING' }],
+    where: { fieldFilter: { field: { fieldPath: 'creado' }, op: 'GREATER_THAN_OR_EQUAL', value: { timestampValue: new Date(desdeMs).toISOString() } } } } }) });
+  return (Array.isArray(j) ? j : []).filter(x => x.document).map(x => ({ id: x.document.name.split('/').pop(), datos: deCampos(x.document.fields || {}) }));
+}

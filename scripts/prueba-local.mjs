@@ -9,6 +9,9 @@ import assert from 'node:assert/strict';
 const { privateKey } = generateKeyPairSync('rsa', { modulusLength: 2048, privateKeyEncoding: { type: 'pkcs8', format: 'pem' }, publicKeyEncoding: { type: 'spki', format: 'pem' } });
 process.env.FIREBASE_SERVICE_ACCOUNT = JSON.stringify({ project_id: 'demo', client_email: 'x@demo.iam', private_key: privateKey });
 process.env.STRIPE_SECRET_KEY = 'sk_test_local'; process.env.STRIPE_WEBHOOK_SECRET = 'whsec_local';
+process.env.GEMINI_API_KEY = 'gem_local'; process.env.COCINA_PIN = '246810';
+// Cerebro simulado: contesta lo que se le deje en `cerebro`, o usa una orden fija.
+let cerebro = null;
 
 const docs = new Map(), sesiones = new Map(); let n = 0;
 const J = (o, status = 200) => new Response(JSON.stringify(o), { status, headers: { 'content-type': 'application/json' } });
@@ -19,6 +22,8 @@ globalThis.fetch = async (url, init = {}) => {
   if (u.host === 'firestore.googleapis.com') {
     assert.equal(init.headers.authorization, 'Bearer tok');
     const ruta = decodeURIComponent(u.pathname.split('/documents')[1] || '');
+    if (ruta === ':runQuery') { const q = JSON.parse(body).structuredQuery, col = '/' + q.from[0].collectionId + '/', desde = q.where.fieldFilter.value.timestampValue;
+      return J([...docs].filter(([k, d]) => k.startsWith(col) && d.fields.creado.timestampValue >= desde).map(([k, d]) => ({ document: { name: 'x/documents' + k, fields: d.fields } })).reverse()); }
     if (ruta === ':commit') { const w = JSON.parse(body).writes[0].transform, k = w.document.split('/documents')[1]; const d = docs.get(k) || { fields: { valor: { integerValue: '0' } } };
       d.fields.valor = { integerValue: String(Number(d.fields.valor.integerValue) + 1) }; docs.set(k, d); return J({ writeResults: [{ transformResults: [d.fields.valor] }] }); }
     if (init.method === 'POST') { const k = ruta + '/doc' + (++n); docs.set(k, JSON.parse(body)); return J({ name: 'x/documents' + k }); }
@@ -33,11 +38,18 @@ globalThis.fetch = async (url, init = {}) => {
       sesiones.set(s.id, s); return J(s); }
     if (u.pathname.startsWith('/v1/payment_intents/')) return J({ latest_charge: { payment_method_details: { type: 'cashapp' } } });
   }
+  if (u.host === 'generativelanguage.googleapis.com') {
+    assert.equal(init.headers['x-goog-api-key'], 'gem_local');
+    const texto = JSON.parse(body).contents[0].parts[0].text;
+    const o = cerebro ? cerebro(texto) : { carrito: [{ id: 'original', vi: 0, qty: 2 }, { id: 'miche', vi: -1, qty: 1 }], duda: '', confirmar: false };
+    return J({ candidates: [{ content: { parts: [{ text: JSON.stringify(o) }] } }] });
+  }
   return real(url, init);
 };
 
 const fn = async nombre => (await import('../netlify/functions/' + nombre + '.mjs')).default;
-const [config, crearPedido, verPedido, webhook] = await Promise.all(['nova-config', 'nova-crear-pedido', 'nova-pedido', 'stripe-webhook'].map(fn));
+const [config, crearPedido, verPedido, webhook, entender, cocina] = await Promise.all(['nova-config', 'nova-crear-pedido', 'nova-pedido', 'stripe-webhook', 'nova-entender', 'nova-cocina'].map(fn));
+const conPin = (o, pin = '246810') => new Request('http://localhost:8787/api/nova/cocina', { method: o ? 'POST' : 'GET', headers: { 'x-pin': pin, 'content-type': 'application/json' }, body: o ? JSON.stringify(o) : undefined });
 const post = (ruta, o) => new Request('http://localhost:8787' + ruta, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(o) });
 export function avisoFirmado(sesion, tipo = 'checkout.session.completed', secreto = 'whsec_local', t = Math.floor(Date.now() / 1000)) {
   const cuerpo = JSON.stringify({ type: tipo, data: { object: sesion } });
@@ -51,6 +63,8 @@ if (process.argv.includes('--servir')) {
     const req = new Request(u, { method: rq.method, headers: rq.headers, body: rq.method === 'POST' ? cuerpo : undefined });
     if (u.pathname === '/api/nova/config') r = await config(req);
     else if (u.pathname === '/api/nova/pedido' && rq.method === 'POST') r = await crearPedido(req);
+    else if (u.pathname === '/api/nova/entender') r = await entender(req);
+    else if (u.pathname === '/api/nova/cocina') r = await cocina(req);
     else if (u.pathname.startsWith('/api/nova/pedido/')) r = await verPedido(req, { params: { id: u.pathname.split('/').pop() } });
     else if (u.pathname === '/__stripe') { // Stripe simulado: paga, avisa al servidor y regresa al cliente
       const s = sesiones.get(u.searchParams.get('s')); await webhook(avisoFirmado(s));
@@ -87,6 +101,34 @@ if (process.argv.includes('--servir')) {
   for (const mala of [{ ...orden, items: [] }, { ...orden, items: [{ id: 'original', vi: 9, qty: 1 }] }, { ...orden, items: [{ id: 'original', vi: 0, qty: -3 }] }, { ...orden, metodo: 'zelle' }])
     assert.equal((await crearPedido(post('/api/nova/pedido', mala))).status, 400);
   assert.equal((await verPedido(null, { params: { id: 'no-existe' } })).status, 404);
+  // 6. NOVA entiende: repite la orden con el total del servidor y pregunta la opción que falta
+  let e = await (await entender(post('/api/nova/entender', { texto: 'dos originales triples y una miche', carrito: [] }))).json();
+  assert.deepEqual(e.carrito, [{ id: 'original', vi: 0, qty: 2 }, { id: 'miche', vi: null, qty: 1 }]);
+  assert.match(e.respuesta, /¿Cuál Miche Tortuga quieres\?/); assert.equal(e.confirmar, false);
+  // Lo que no existe en el menú se descarta aunque el modelo lo proponga, y no se confirma una orden vacía
+  cerebro = () => ({ carrito: [{ id: 'pizza', vi: 0, qty: 1 }, { id: 'coke', vi: 7, qty: 999 }, { id: 'original', vi: 1, qty: 1 }, { id: 'original', vi: 1, qty: 1 }], duda: 'No tenemos pizza.', confirmar: true, nombre: 'Ana', entrega: 'domicilio' });
+  e = await (await entender(post('/api/nova/entender', { texto: 'una pizza, veinte cocas y dos originales dobles, es todo', carrito: [] }))).json();
+  assert.deepEqual(e.carrito, [{ id: 'coke', vi: 0, qty: 20 }, { id: 'original', vi: 1, qty: 2 }]);
+  assert.match(e.respuesta, /^No tenemos pizza\. Llevas 20 Mexican Coke, 2 Original Torta Tortuga B DOUBLE MEAT · 6 Slices\. Son \$112\.00\./);
+  assert.deepEqual([e.confirmar, e.nombre, e.entrega], [true, 'Ana', 'domicilio']);
+  cerebro = () => ({ carrito: [], duda: '', confirmar: true });
+  assert.equal((await (await entender(post('/api/nova/entender', { texto: 'es todo', carrito: [] }))).json()).confirmar, false);
+  cerebro = () => { throw new Error('caído'); };
+  assert.equal((await entender(post('/api/nova/entender', { texto: 'una original', carrito: [] }))).status, 502);
+  assert.equal((await entender(post('/api/nova/entender', { texto: '', carrito: [] }))).status, 400);
+  cerebro = null;
+  // 7. Cocina: solo con PIN; ve las órdenes, las avanza y cobra el efectivo (lo de Stripe no se marca a mano)
+  assert.equal((await cocina(conPin(null, '000000'))).status, 401);
+  let k = await (await cocina(conPin())).json();
+  assert.deepEqual(k.ordenes.map(o => [o.folio, o.estado, o.pagada]), [['#003', 'Nueva', false], ['#002', 'Nueva', false], ['#001', 'Nueva', true]]);
+  assert.equal((await cocina(conPin({ id: a.id, accion: 'cobrado' }))).status, 409);
+  await cocina(conPin({ id: c.id, accion: 'avanzar' })); await cocina(conPin({ id: c.id, accion: 'avanzar' }));
+  k = await (await cocina(conPin({ id: c.id, accion: 'cobrado' }))).json();
+  assert.deepEqual([k.ordenes[0].estado, k.ordenes[0].pagada, k.ordenes[0].metodo], ['Lista', true, 'Efectivo']);
+  k = await (await cocina(conPin({ id: c.id, accion: 'avanzar' }))).json();
+  assert.ok(k.ordenes[0].estado === 'Entregada' && k.ordenes[0].tEntrega >= 0);
+  p = await (await verPedido(null, { params: { id: c.id } })).json();
+  assert.deepEqual([p.estado, p.pagada], ['Entregada', true]);
   console.log('Todas las pruebas del servidor pasaron.');
   process.exit(0);
 }

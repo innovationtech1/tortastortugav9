@@ -156,7 +156,7 @@ function variante(p, txt){
 }
 
 // ───────── Estado ─────────
-let S = {tab:'cliente', paso:1, chat:[], cart:[], nombre:'', entrega:'recoger', metodo:null, menu:false, pagando:false, orden:null, ordenes:[], folio:0, t0:null};
+let S = {voz:true, tab:'cliente', paso:1, chat:[], cart:[], nombre:'', entrega:'recoger', metodo:null, menu:false, pagando:false, orden:null, ordenes:[], folio:0, t0:null};
 const SALUDO = 'Hola, soy NOVA de Tortas Tortuga. ¿Qué te preparo hoy?';
 const EJEMPLOS = ['Dos originales triple carne y una michelada con 6 camarones','Una de pavo doble, una kids y dos cocas','Una torta de camarón y un topo chico preparado solo'];
 const METODOS = [
@@ -184,30 +184,59 @@ function h(tag, attrs, ...kids){
 }
 
 // ───────── Acciones ─────────
-function decir(texto){
-  texto = texto.trim(); if (!texto) return;
+async function decir(texto){
+  texto = texto.trim(); if (!texto || pensando) return;
   if (!S.t0) S.t0 = Date.now();
   S.chat.push({q:'yo', t:texto});
-  const r = interpretar(texto); let nuevos = 0;
-  for (const x of r){
-    if (x.extra){
-      const ult = S.cart[S.cart.length - 1];
-      if (ult && ult.vi == null){ const vi = variante(byId(ult.id), ' ' + x.extra); if (vi != null){ ult.vi = vi; nuevos++; } }
-      continue;
-    }
-    const igual = S.cart.find(i => i.id === x.id && i.vi === x.vi && x.vi != null);
-    if (igual) igual.qty += x.qty; else S.cart.push(x);
-    nuevos++;
+  let r = null;
+  if (CEREBRO){
+    pensando = true; render(); bajar();
+    try {
+      r = await api('entender', {method:'POST', headers:{'content-type':'application/json'}, body:JSON.stringify({texto, carrito:S.cart.map(i => ({id:i.id, vi:i.vi == null ? -1 : i.vi, qty:i.qty}))})});
+    } catch (e) { r = null; }
+    pensando = false;
   }
-  S.chat.push({q:'nova', t:respuesta(nuevos)});
-  render(); const c = document.querySelector('.chat'); if (c) c.scrollTop = c.scrollHeight;
+  if (r && Array.isArray(r.carrito)){
+    S.cart = r.carrito.filter(i => byId(i.id));
+    if (r.nombre) S.nombre = r.nombre;
+    if (r.entrega) S.entrega = r.entrega;
+    if (r.confirmar){ nova('Perfecto. Son ' + money(totalDe(S.cart)) + '. Elige cómo pagar.'); return confirmar(); }
+    nova(r.respuesta);
+  } else {
+    let nuevos = 0;
+    for (const x of interpretar(texto)){
+      if (x.extra){
+        const ult = S.cart[S.cart.length - 1];
+        if (ult && ult.vi == null){ const vi = variante(byId(ult.id), ' ' + x.extra); if (vi != null){ ult.vi = vi; nuevos++; } }
+        continue;
+      }
+      const igual = S.cart.find(i => i.id === x.id && i.vi === x.vi && x.vi != null);
+      if (igual) igual.qty += x.qty; else S.cart.push(x);
+      nuevos++;
+    }
+    nova(respuesta(nuevos));
+  }
+  render(); bajar();
+}
+const bajar = () => { const c = document.querySelector('.chat'); if (c) c.scrollTop = c.scrollHeight; };
+// NOVA contesta por escrito y en voz alta.
+function nova(t){ S.chat.push({q:'nova', t}); hablar(t); }
+function hablar(t){
+  if (!S.voz || !window.speechSynthesis) return;
+  try {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(t.replace(/\$(\d+)\.00/g, '$1 dólares').replace(/\$(\d+)\.(\d\d)/g, '$1 dólares con $2').replace(/w\//g, 'con ').replace(/[·#]/g, ' '));
+    u.lang = 'es-US'; u.rate = 1.05;
+    const v = speechSynthesis.getVoices().find(x => /^es[-_](US|MX)/i.test(x.lang)) || speechSynthesis.getVoices().find(x => /^es/i.test(x.lang));
+    if (v) u.voice = v;
+    speechSynthesis.speak(u);
+  } catch (e) {}
 }
 function respuesta(nuevos){
   if (!nuevos) return 'No alcancé a entender eso. Dime el nombre de la torta o la bebida, por ejemplo: una original triple.';
   const falta = S.cart.find(i => i.vi == null);
   if (falta) return 'Anotado. ¿Cuál ' + byId(falta.id).n + ' quieres? Elige una opción abajo.';
-  const n = S.cart.reduce((s,i) => s + i.qty, 0);
-  return 'Listo, llevas ' + n + (n === 1 ? ' producto' : ' productos') + ' por ' + money(totalDe(S.cart)) + '. ¿Algo más o confirmamos?';
+  return 'Llevas ' + S.cart.map(i => i.qty + ' ' + byId(i.id).n + (byId(i.id).v.length > 1 ? ' ' + byId(i.id).v[i.vi][0] : '')).join(', ') + '. Son ' + money(totalDe(S.cart)) + '. ¿Algo más o confirmamos?';
 }
 function agregar(id, vi){
   if (!S.t0) S.t0 = Date.now();
@@ -227,16 +256,16 @@ function menuCompleto(){
 }
 function confirmar(){ S.paso = 2; S.tConfirm = Date.now(); render(); }
 // REAL se llena cuando el servidor de cobros responde; sin él la página trabaja en modo de prueba.
-let REAL = null, aviso = '';
+let REAL = null, CEREBRO = false, pensando = false, aviso = '';
 const api = async (ruta, init) => { const r = await fetch('/api/nova/' + ruta, init); const j = await r.json(); if (!r.ok) throw new Error(j.error || 'Error'); return j; };
-const deServidor = (j, id) => ({...j, id, creada:j.creada || Date.now(), tOrden:S.tConfirm && S.t0 ? S.tConfirm - S.t0 : null, tPago:S.tConfirm ? Date.now() - S.tConfirm : null});
+const deServidor = (j, id) => ({...j, id, creada:j.creada || Date.now(), tOrden:j.tOrden || (S.tConfirm && S.t0 ? S.tConfirm - S.t0 : null), tPago:S.tConfirm ? Date.now() - S.tConfirm : null});
 async function pagarReal(m){
   S.pagando = true; aviso = ''; render();
   try {
     const r = await api('pedido', {method:'POST', headers:{'content-type':'application/json'},
-      body:JSON.stringify({items:S.cart.map(i => ({id:i.id, vi:i.vi, qty:i.qty})), nombre:S.nombre, entrega:S.entrega, metodo:m.auto ? 'stripe' : 'efectivo'})});
+      body:JSON.stringify({items:S.cart.map(i => ({id:i.id, vi:i.vi, qty:i.qty})), nombre:S.nombre, entrega:S.entrega, metodo:m.auto ? 'stripe' : 'efectivo', tOrden:S.tConfirm && S.t0 ? S.tConfirm - S.t0 : null})});
     if (r.url) return location.assign(r.url);
-    S.orden = deServidor(await api('pedido/' + r.id), r.id); S.ordenes.unshift(S.orden); S.paso = 3;
+    S.orden = deServidor(await api('pedido/' + r.id), r.id); S.ordenes.unshift(S.orden); S.paso = 3; hablar('Orden ' + S.orden.folio.replace('#','número ') + ' recibida. Se paga al entregar.');
   } catch (e) { aviso = e.message === 'Failed to fetch' ? 'No hay conexión con el servidor. Intenta de nuevo.' : e.message; }
   S.pagando = false; render();
 }
@@ -279,6 +308,7 @@ function microfono(){
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR){ vozMsg = 'La voz no está disponible en este navegador. Escribe tu orden o toca un ejemplo.'; return render(); }
   if (escuchando){ rec.stop(); return; }
+  if (window.speechSynthesis) speechSynthesis.cancel();
   rec = new SR(); rec.lang = 'es-US'; rec.interimResults = false;
   rec.onstart = () => { escuchando = true; vozMsg = 'Te escucho…'; render(); };
   rec.onresult = e => { vozMsg = ''; decir(e.results[0][0].transcript); };
@@ -302,7 +332,7 @@ function listaCarrito(editable){
     return h('div',{class:'item'},
       h('div',{class:'row'}, h('b',{}, (editable ? '' : i.qty + ' × ') + p.n), h('span',{class:'price'}, i.vi == null ? '' : money(p.v[i.vi][1] * i.qty))),
       i.vi == null
-        ? h('div',{class:'chips'}, p.v.map((v,vi) => h('button',{class:'chip pick', onclick:() => { i.vi = vi; S.chat.push({q:'nova', t:respuesta(1)}); render(); }}, v[0] + ' · ' + money(v[1]))))
+        ? h('div',{class:'chips'}, p.v.map((v,vi) => h('button',{class:'chip pick', onclick:() => { i.vi = vi; nova(respuesta(1)); render(); }}, v[0] + ' · ' + money(v[1]))))
         : h('div',{class:'muted'}, p.v[i.vi][0] + (p.inc ? ' · ' + p.inc : '')),
       editable && h('div',{class:'qty'},
         h('button',{'aria-label':'Quitar uno de ' + p.n, onclick:() => { i.qty--; if (i.qty < 1) S.cart.splice(S.cart.indexOf(i),1); render(); }}, '−'),
@@ -316,9 +346,10 @@ function pasoHabla(){
   const listo = S.cart.length > 0 && S.cart.every(i => i.vi != null);
   return h('div',{class:'card'},
     h('h2',{}, 'Dile a NOVA qué quieres'),
-    h('div',{class:'chat'}, [{q:'nova', t:SALUDO}, ...S.chat].map(m => h('div',{class:'msg ' + m.q}, m.t))),
+    h('div',{class:'chat', 'aria-live':'polite'}, [{q:'nova', t:SALUDO}, ...S.chat].map(m => h('div',{class:'msg ' + m.q}, m.t)), pensando && h('div',{class:'msg nova muted'}, 'NOVA está anotando…')),
     h('div',{class:'talk'}, mic, h('form',{onsubmit:e => { e.preventDefault(); decir(input.value); }}, input, h('button',{class:'btn', type:'submit'}, 'Enviar'))),
     vozMsg && h('p',{class:'muted', role:'status'}, vozMsg),
+    h('button',{class:'chip' + (S.voz ? ' pick' : ''), 'aria-pressed':String(S.voz), onclick:() => { S.voz = !S.voz; if (!S.voz && window.speechSynthesis) speechSynthesis.cancel(); render(); }}, S.voz ? 'NOVA habla en voz alta: sí' : 'NOVA habla en voz alta: no'),
     !S.cart.length && h('div',{}, h('h3',{}, 'Prueba con un ejemplo'), h('div',{class:'chips', style:'margin-top:8px'}, EJEMPLOS.map(t => h('button',{class:'chip', onclick:() => decir(t)}, t)))),
     h('button',{class:'btn', 'aria-expanded':String(S.menu), onclick:() => { S.menu = !S.menu; render(); }}, S.menu ? 'Ocultar el menú' : 'Ver el menú completo'),
     S.menu && menuCompleto(),
@@ -370,15 +401,49 @@ function pasoComprobante(){
     h('button',{class:'btn primary big', onclick:nueva}, 'Nueva orden'));
 }
 const SIG = {Nueva:'En cocina', 'En cocina':'Lista', Lista:'Entregada'};
+// Cocina conectada: las órdenes llegan del servidor a cualquier teléfono que tenga el PIN.
+let PIN = '', cocinaMsg = '', cocinaLista = false, ocupado = false, reloj = null;
+try { PIN = sessionStorage.getItem('nova-pin') || ''; } catch (e) {}
+async function cocina(accion, id){
+  if (!REAL || !PIN || ocupado) return;
+  ocupado = !!accion;
+  try {
+    const j = await api('cocina', {method:accion ? 'POST' : 'GET', headers:{'x-pin':PIN, 'content-type':'application/json'}, body:accion ? JSON.stringify({id, accion}) : undefined});
+    const antes = new Set(S.ordenes.map(o => o.id));
+    if (cocinaLista && j.ordenes.some(o => !antes.has(o.id))) hablar('Llegó una orden nueva a cocina.');
+    S.ordenes = j.ordenes; cocinaLista = true; cocinaMsg = '';
+  } catch (e) {
+    cocinaMsg = e.message === 'Failed to fetch' ? 'Sin conexión. Reintentando…' : e.message;
+    if (/PIN/.test(e.message)){ PIN = ''; try { sessionStorage.removeItem('nova-pin'); } catch (x) {} }
+  }
+  ocupado = false;
+  if (S.tab !== 'cliente') render();
+}
+function vigilarCocina(){
+  const activa = REAL && PIN && S.tab !== 'cliente';
+  if (activa && !reloj){ cocina(); reloj = setInterval(() => { if (!document.hidden) cocina(); }, 5000); }
+  if (!activa && reloj){ clearInterval(reloj); reloj = null; }
+}
+function pedirPin(){
+  const input = h('input',{type:'text', id:'pin', inputmode:'numeric', autocomplete:'off', placeholder:'PIN de cocina', 'aria-label':'PIN de cocina'});
+  return h('div',{class:'card'}, h('h2',{}, 'Cocina y repartidor'),
+    h('p',{class:'muted'}, REAL.cocina ? 'Escribe el PIN de cocina para ver las órdenes en este dispositivo.' : 'Falta configurar el PIN de cocina en el servidor.'),
+    REAL.cocina && h('form',{class:'talk', onsubmit:e => { e.preventDefault(); PIN = input.value.trim(); try { sessionStorage.setItem('nova-pin', PIN); } catch (x) {} cocinaMsg = ''; render(); }}, input, h('button',{class:'btn primary', type:'submit'}, 'Entrar')),
+    cocinaMsg && h('p',{class:'note', role:'alert'}, cocinaMsg));
+}
 function vistaCocina(){
-  if (!S.ordenes.length) return h('div',{class:'card'}, h('h2',{}, 'Cocina y repartidor'), h('p',{class:'muted'}, 'Aquí aparece la foto de cada pedido en cuanto el cliente confirma. Haz una orden en la pestaña Cliente para verla.'));
-  return S.ordenes.map(o => h('div',{class:'card'},
+  if (REAL && !PIN) return pedirPin();
+  const aviso2 = cocinaMsg && h('p',{class:'note', role:'alert'}, cocinaMsg);
+  if (!S.ordenes.length) return h('div',{class:'card'}, h('h2',{}, 'Cocina y repartidor'), aviso2, h('p',{class:'muted'}, REAL && !cocinaLista ? 'Buscando órdenes…' : REAL ? 'Sin órdenes por ahora. Aquí aparece cada pedido en cuanto el cliente confirma.' : 'Aquí aparece la foto de cada pedido en cuanto el cliente confirma. Haz una orden en la pestaña Cliente para verla.'));
+  return [aviso2, ...S.ordenes.map(o => h('div',{class:'card'},
     h('div',{class:'row'}, h('h3',{}, 'Foto del pedido'), h('span',{class:'pill' + (o.estado === 'Entregada' ? ' good' : '')}, o.estado)),
     ticket(o, true),
-    SIG[o.estado] && h('button',{class:'btn primary', onclick:() => { o.estado = SIG[o.estado]; if (o.estado === 'Entregada') o.tEntrega = Date.now() - o.creada; render(); }}, 'Pasar a: ' + SIG[o.estado]),
-    !o.pagada && h('button',{class:'btn', onclick:() => { o.pagada = true; render(); }}, 'Marcar cobrado en efectivo ' + money(o.total))));
+    SIG[o.estado] && h('button',{class:'btn primary', disabled:ocupado, onclick:() => { if (REAL) return cocina('avanzar', o.id); o.estado = SIG[o.estado]; if (o.estado === 'Entregada') o.tEntrega = Date.now() - o.creada; render(); }}, 'Pasar a: ' + SIG[o.estado]),
+    !o.pagada && (!REAL || o.efectivo) && h('button',{class:'btn', disabled:ocupado, onclick:() => { if (REAL) return cocina('cobrado', o.id); o.pagada = true; render(); }}, 'Marcar cobrado en efectivo ' + money(o.total)),
+    !o.pagada && REAL && !o.efectivo && h('p',{class:'note'}, 'Pago con Stripe sin confirmar. No la entregues como pagada.')))];
 }
 function vistaMedicion(){
+  if (REAL && !PIN) return pedirPin();
   const os = S.ordenes, prom = k => os.length ? os.reduce((s,o) => s + (o[k] || 0), 0) / os.length : null;
   const cobrado = os.filter(o => o.pagada).reduce((s,o) => s + o.total, 0), porCobrar = os.filter(o => !o.pagada).reduce((s,o) => s + o.total, 0);
   return [
@@ -394,17 +459,18 @@ function vistaMedicion(){
         h('tr',{}, ['Folio','Total','Pago','Ordenar','Pagar','Estado'].map(t => h('th',{}, t))),
         os.map(o => h('tr',{}, [o.folio, money(o.total), o.metodo + (o.pagada ? '' : ' (pend.)'), seg(o.tOrden), seg(o.tPago), o.estado].map(t => h('td',{}, t))))))
       : h('p',{class:'muted'}, 'Todavía no hay órdenes en esta prueba.'),
-      h('p',{class:'note'}, 'Estos números son de esta prueba y se borran al cerrar la página. En la versión conectada salen de los pedidos reales.'))];
+      h('p',{class:'note'}, REAL ? 'Órdenes guardadas en el servidor en las últimas 16 horas.' : 'Estos números son de esta prueba y se borran al cerrar la página. En la versión conectada salen de los pedidos reales.'))];
 }
 function render(){
   const app = document.getElementById('app'), foco = document.activeElement && document.activeElement.id;
   const vista = S.tab === 'cliente' ? vistaCliente() : S.tab === 'cocina' ? vistaCocina() : vistaMedicion();
   app.replaceChildren(
-    h('header',{}, h('div',{class:'brand'}, 'Tortas Tortuga ', h('span',{}, '· NOVA')), h('span',{class:'pill ' + (REAL && REAL.cobroReal ? 'good' : 'warn')}, !REAL ? 'Modo de prueba' : REAL.cobroReal ? 'Cobro real' : 'Stripe de prueba')),
+    h('header',{}, h('div',{class:'brand'}, 'Tortas Tortuga ', h('span',{}, '· NOVA')), h('span',{class:'pill ' + (REAL && REAL.cobroReal ? 'good' : 'warn')}, !REAL ? 'Modo de prueba' : REAL.cobroReal ? 'Cobro real' : 'Stripe de prueba'), CEREBRO && h('span',{class:'pill good'}, 'NOVA conectada')),
     h('div',{class:'tabs', role:'tablist'}, [['cliente','Cliente'],['cocina','Cocina' + (S.ordenes.length ? ' (' + S.ordenes.length + ')' : '')],['medicion','Medición']].map(([k,t]) =>
       h('button',{role:'tab', 'aria-selected':String(S.tab === k), onclick:() => { S.tab = k; render(); }}, t))),
     ...[vista].flat());
   if (foco && document.getElementById(foco)) document.getElementById(foco).focus();
+  bajar(); vigilarCocina();
 }
 // Conserva la prueba en curso si la página se vuelve a publicar mientras está abierta.
 const hot = window.claude && window.claude.hot;
@@ -418,8 +484,10 @@ if (hot && hot.ready) hot.ready(arrancar); else arrancar(hot && hot.data);
     const ctl = new AbortController(); setTimeout(() => ctl.abort(), 4000);
     const r = await fetch('/api/nova/config', {signal:ctl.signal});
     const j = r.ok && (r.headers.get('content-type') || '').includes('json') ? await r.json() : null;
-    if (!j || !j.conectado) return;
-    REAL = j; render();
+    if (!j) return;
+    CEREBRO = !!j.cerebro;
+    if (!j.conectado) return render();
+    REAL = j; S.ordenes = []; render();
     const q = new URLSearchParams(location.search);
     if (q.get('pedido')) volverDeStripe(q.get('pedido'), q.get('cancelado') === '1');
   } catch (e) {}
