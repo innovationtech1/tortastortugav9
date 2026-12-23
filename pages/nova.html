@@ -94,6 +94,8 @@ table{width:100%;border-collapse:collapse;font-size:.88rem;font-variant-numeric:
 th,td{text-align:left;padding:8px 6px;border-top:1px solid var(--line)}
 th{color:var(--muted);font-weight:600;border-top:0}
 .scroll{overflow-x:auto}
+.cat{display:flex;flex-direction:column;gap:2px}
+.cat h3{color:var(--orange);margin-top:6px}
 .note{font-size:.82rem;color:var(--muted);border-left:3px solid var(--warn);padding-left:10px}
 .spin{width:18px;height:18px;border:3px solid rgba(255,255,255,.3);border-top-color:#fff;border-radius:50%;display:inline-block;animation:sp .8s linear infinite;vertical-align:-3px;margin-right:8px}
 @keyframes sp{to{transform:rotate(360deg)}}
@@ -106,28 +108,28 @@ th{color:var(--muted);font-weight:600;border-top:0}
 // ───────── Menú (copiado del menú inicial de la versión 9; al conectar se lee de Firebase) ─────────
 const ABC = [/triple/, /dobl|double/, /sencill|single|simple/];
 const MENU = [
-  {id:'hangover', n:'The Hangover Monster', kw:/hangover/, v:[['w/ 3 shrimps',13,/camaron|shrimp/],['Plain',11,/sol[ao]|plain|natural/]]},
-  {id:'miche', n:'Miche Tortuga', kw:/miche/, v:[['w/ 6 shrimp',15,/(6|seis|six) (camaron|shrimp)/],['w/ 3 shrimp',13,/(3|tres|three) (camaron|shrimp)/],['w/ japanese nuts & red onions',12,/cebolla|onion/],['w/ cucumber & japanese nuts',11,/pepino|cucumber/],['Plain',10,/sol[ao]|plain|natural|sencill/],['Cup, Ice and Michelada Mix',8,/mix|vaso/]]},
-  {id:'topochico', n:'TopoChico Preparado', kw:/topo ?chico/, v:[['w/ 6 shrimp & botana',12,/(6|seis|six) (camaron|shrimp)/],['w/ 3 shrimps & top',10,/(3|tres|three) (camaron|shrimp)/],['Plain',7,/sol[ao]|plain|natural|sencill/]]},
-  {id:'squirt', n:'El Squirt Ruso', kw:/squirt|ruso/, v:[['w/ 3 shrimps & red onions',12,/camaron|shrimp/],['Plain',10,/sol[ao]|plain|natural|sencill/]]},
-  {id:'shrimp-botana', n:'Shrimp Botana', kw:/botana de camaron|shrimp botana/, v:[['LG (15 shrimps)',20,/grande|large|15/],['MD (10 shrimps)',14,/median|medium|10|chic/]]},
-  {id:'botana-platter', n:'Botana Platter', kw:/platter|plato de botana/, v:[['LG',12,/grande|large/],['SM',8,/chic|small|pequen/]]},
-  {id:'botana-japonesa', n:'Botana Japonesa', kw:/japonesa|cacahuate/, v:[['LG',10,/grande|large/],['SM',6,/chic|small|pequen/]]},
-  {id:'cucumbersitos', n:'Cucumbersitos', kw:/cucumbersito|pepinito|pepinos/, v:[['LG',8,/grande|large/],['SM',4,/chic|small|pequen/]]},
-  {id:'double-t', n:'La Special Double T', kw:/(double|doble) t\b|special|especial/, inc:'2 sodas y chips incluidos', v:[['COMBO · 15 Slices',20]]},
-  {id:'kids', n:'Kids Tortuga', kw:/kids|nino|infantil/, inc:'Soda y chips incluidos', v:[['COMBO',9]]},
-  {id:'vegan', n:'Vegan Tortuga', kw:/vegan|vegetarian/, inc:'Soda y chips incluidos', v:[['COMBO A',13]]},
-  {id:'allmeat', n:'Only Meat No Veggies', kw:/pura carne|only meat|sin verdura|solo carne/, inc:'Soda y chips incluidos', v:[['A TRIPLE MEAT · 15 Slices',16,ABC[0]],['B DOUBLE MEAT · 12 Slices',15,ABC[1]],['C SINGLE MEAT · 9 Slices',13,ABC[2]]]},
-  {id:'pork', n:'Pork Head Chz Tortuga', kw:/pork|puerco|head/, inc:'Soda y chips incluidos', v:[['A TRIPLE MEAT · 12 Slices',17,ABC[0]],['B DOUBLE MEAT · 8 Slices',16,ABC[1]],['C SINGLE MEAT · 4 Slices',14,ABC[2]]]},
-  {id:'turkey', n:'Turkey or Ham Tortuga', kw:/turkey|pavo|ham\b|jamon/, inc:'Soda y chips incluidos', v:[['A TRIPLE MEAT · 9 Slices',17,ABC[0]],['B DOUBLE MEAT · 6 Slices',16,ABC[1]],['C SINGLE MEAT · 3 Slices',14,ABC[2]]]},
-  {id:'shrimp', n:'Shrimp Tortuga', kw:/camaron|shrimp/, inc:'Soda y chips incluidos', v:[['A DOUBLE SHRIMP · 10 Shrimps',20,/dobl|double|10|diez/],['B SINGLE · 5 Shrimps',17,/sencill|single|5|cinco/]]},
-  {id:'original', n:'Original Torta Tortuga', kw:/original/, inc:'Soda y chips incluidos', v:[['A TRIPLE MEAT · 9 Slices',17,ABC[0]],['B DOUBLE MEAT · 6 Slices',16,ABC[1]],['C SINGLE MEAT · 3 Slices',14,ABC[2]]]},
-  {id:'monster', n:'Monster', kw:/monster/, v:[['Bottle',4]]},
-  {id:'coke', n:'Mexican Coke', kw:/coca|coke/, v:[['Bottle',4]]},
-  {id:'gatorade', n:'Gatorade', kw:/gatorade/, v:[['Bottle',3]]},
-  {id:'soda', n:'Can Soda', kw:/soda|refresco/, v:[['Can',2]]},
-  {id:'water', n:'Water Bottle', kw:/agua|water/, v:[['Bottle',2]]},
-  {id:'chips', n:'Chips', kw:/chips|papas/, v:[['Bag',2]]}
+  {id:'hangover', c:'Bebidas', n:'The Hangover Monster', kw:/hangover/, v:[['w/ 3 shrimps',13,/camaron|shrimp/],['Plain',11,/sol[ao]|plain|natural/]]},
+  {id:'miche', c:'Bebidas', n:'Miche Tortuga', kw:/miche/, v:[['w/ 6 shrimp',15,/(6|seis|six) (camaron|shrimp)/],['w/ 3 shrimp',13,/(3|tres|three) (camaron|shrimp)/],['w/ japanese nuts & red onions',12,/cebolla|onion/],['w/ cucumber & japanese nuts',11,/pepino|cucumber/],['Plain',10,/sol[ao]|plain|natural|sencill/],['Cup, Ice and Michelada Mix',8,/mix|vaso/]]},
+  {id:'topochico', c:'Bebidas', n:'TopoChico Preparado', kw:/topo ?chico/, v:[['w/ 6 shrimp & botana',12,/(6|seis|six) (camaron|shrimp)/],['w/ 3 shrimps & top',10,/(3|tres|three) (camaron|shrimp)/],['Plain',7,/sol[ao]|plain|natural|sencill/]]},
+  {id:'squirt', c:'Bebidas', n:'El Squirt Ruso', kw:/squirt|ruso/, v:[['w/ 3 shrimps & red onions',12,/camaron|shrimp/],['Plain',10,/sol[ao]|plain|natural|sencill/]]},
+  {id:'shrimp-botana', c:'Botanas', n:'Shrimp Botana', kw:/botana de camaron|shrimp botana/, v:[['LG (15 shrimps)',20,/grande|large|15/],['MD (10 shrimps)',14,/median|medium|10|chic/]]},
+  {id:'botana-platter', c:'Botanas', n:'Botana Platter', kw:/platter|plato de botana/, v:[['LG',12,/grande|large/],['SM',8,/chic|small|pequen/]]},
+  {id:'botana-japonesa', c:'Botanas', n:'Botana Japonesa', kw:/japonesa|cacahuate/, v:[['LG',10,/grande|large/],['SM',6,/chic|small|pequen/]]},
+  {id:'cucumbersitos', c:'Botanas', n:'Cucumbersitos', kw:/cucumbersito|pepinito|pepinos/, v:[['LG',8,/grande|large/],['SM',4,/chic|small|pequen/]]},
+  {id:'double-t', c:'Tortas', n:'La Special Double T', kw:/(double|doble) t\b|special|especial/, inc:'2 sodas y chips incluidos', v:[['COMBO · 15 Slices',20]]},
+  {id:'kids', c:'Tortas', n:'Kids Tortuga', kw:/kids|nino|infantil/, inc:'Soda y chips incluidos', v:[['COMBO',9]]},
+  {id:'vegan', c:'Tortas', n:'Vegan Tortuga', kw:/vegan|vegetarian/, inc:'Soda y chips incluidos', v:[['COMBO A',13]]},
+  {id:'allmeat', c:'Tortas', n:'Only Meat No Veggies', kw:/pura carne|only meat|sin verdura|solo carne/, inc:'Soda y chips incluidos', v:[['A TRIPLE MEAT · 15 Slices',16,ABC[0]],['B DOUBLE MEAT · 12 Slices',15,ABC[1]],['C SINGLE MEAT · 9 Slices',13,ABC[2]]]},
+  {id:'pork', c:'Tortas', n:'Pork Head Chz Tortuga', kw:/pork|puerco|head/, inc:'Soda y chips incluidos', v:[['A TRIPLE MEAT · 12 Slices',17,ABC[0]],['B DOUBLE MEAT · 8 Slices',16,ABC[1]],['C SINGLE MEAT · 4 Slices',14,ABC[2]]]},
+  {id:'turkey', c:'Tortas', n:'Turkey or Ham Tortuga', kw:/turkey|pavo|ham\b|jamon/, inc:'Soda y chips incluidos', v:[['A TRIPLE MEAT · 9 Slices',17,ABC[0]],['B DOUBLE MEAT · 6 Slices',16,ABC[1]],['C SINGLE MEAT · 3 Slices',14,ABC[2]]]},
+  {id:'shrimp', c:'Tortas', n:'Shrimp Tortuga', kw:/camaron|shrimp/, inc:'Soda y chips incluidos', v:[['A DOUBLE SHRIMP · 10 Shrimps',20,/dobl|double|10|diez/],['B SINGLE · 5 Shrimps',17,/sencill|single|5|cinco/]]},
+  {id:'original', c:'Tortas', n:'Original Torta Tortuga', kw:/original/, inc:'Soda y chips incluidos', v:[['A TRIPLE MEAT · 9 Slices',17,ABC[0]],['B DOUBLE MEAT · 6 Slices',16,ABC[1]],['C SINGLE MEAT · 3 Slices',14,ABC[2]]]},
+  {id:'monster', c:'Bebidas', n:'Monster', kw:/monster/, v:[['Bottle',4]]},
+  {id:'coke', c:'Bebidas', n:'Mexican Coke', kw:/coca|coke/, v:[['Bottle',4]]},
+  {id:'gatorade', c:'Bebidas', n:'Gatorade', kw:/gatorade/, v:[['Bottle',3]]},
+  {id:'soda', c:'Bebidas', n:'Can Soda', kw:/soda|refresco/, v:[['Can',2]]},
+  {id:'water', c:'Bebidas', n:'Water Bottle', kw:/agua|water/, v:[['Bottle',2]]},
+  {id:'chips', c:'Botanas', n:'Chips', kw:/chips|papas/, v:[['Bag',2]]}
 ];
 const byId = id => MENU.find(p => p.id === id);
 const NUMS = {un:1,una:1,uno:1,one:1,a:1,dos:2,two:2,tres:3,three:3,cuatro:4,four:4,cinco:5,five:5,seis:6,six:6,siete:7,ocho:8,nueve:9,diez:10};
@@ -154,7 +156,7 @@ function variante(p, txt){
 }
 
 // ───────── Estado ─────────
-let S = {tab:'cliente', paso:1, chat:[], cart:[], nombre:'', entrega:'recoger', metodo:null, pagando:false, orden:null, ordenes:[], folio:0, t0:null};
+let S = {tab:'cliente', paso:1, chat:[], cart:[], nombre:'', entrega:'recoger', metodo:null, menu:false, pagando:false, orden:null, ordenes:[], folio:0, t0:null};
 const SALUDO = 'Hola, soy NOVA de Tortas Tortuga. ¿Qué te preparo hoy?';
 const EJEMPLOS = ['Dos originales triple carne y una michelada con 6 camarones','Una de pavo doble, una kids y dos cocas','Una torta de camarón y un topo chico preparado solo'];
 const METODOS = [
@@ -206,6 +208,22 @@ function respuesta(nuevos){
   const n = S.cart.reduce((s,i) => s + i.qty, 0);
   return 'Listo, llevas ' + n + (n === 1 ? ' producto' : ' productos') + ' por ' + money(totalDe(S.cart)) + '. ¿Algo más o confirmamos?';
 }
+function agregar(id, vi){
+  if (!S.t0) S.t0 = Date.now();
+  const igual = S.cart.find(i => i.id === id && i.vi === vi);
+  if (igual) igual.qty++; else S.cart.push({id, qty:1, vi});
+  render();
+}
+const ORDEN_MENU = ['double-t','original','turkey','pork','shrimp','allmeat','vegan','kids'];
+function menuCompleto(){
+  return ['Tortas','Bebidas','Botanas'].map(c => {
+    const ps = MENU.filter(p => p.c === c).sort((a,b) => (ORDEN_MENU.indexOf(a.id) + 99) % 99 - (ORDEN_MENU.indexOf(b.id) + 99) % 99);
+    return h('div',{class:'cat'}, h('h3',{}, c), ps.map(p => h('div',{class:'item'},
+      h('div',{}, h('b',{}, p.n), p.inc && h('span',{class:'muted'}, ' · ' + p.inc)),
+      h('div',{class:'chips'}, p.v.map((v,vi) => { const n = (S.cart.find(i => i.id === p.id && i.vi === vi) || {}).qty;
+        return h('button',{class:'chip' + (n ? ' pick' : ''), 'aria-label':'Agregar ' + p.n + ' ' + v[0], onclick:() => agregar(p.id, vi)}, (n ? n + ' × ' : '+ ') + v[0] + ' · ' + money(v[1])); })))));
+  });
+}
 function confirmar(){ S.paso = 2; S.tConfirm = Date.now(); render(); }
 function pagar(){
   const m = METODOS.find(x => x.id === S.metodo);
@@ -217,7 +235,7 @@ function pagar(){
   };
   if (m.auto){ S.pagando = true; render(); setTimeout(cerrar, 1400); } else cerrar();
 }
-function nueva(){ Object.assign(S, {paso:1, chat:[], cart:[], nombre:'', entrega:'recoger', metodo:null, orden:null, t0:null}); render(); }
+function nueva(){ Object.assign(S, {paso:1, chat:[], cart:[], nombre:'', entrega:'recoger', metodo:null, menu:false, orden:null, t0:null}); render(); }
 function textoComprobante(o){
   return ['Tortas Tortuga · Comprobante ' + o.folio, hora(o.creada) + ' · ' + o.nombre + ' · ' + (o.entrega === 'domicilio' ? 'A domicilio' : 'Para recoger'), '',
     ...o.items.map(i => i.qty + ' x ' + byId(i.id).n + ' (' + byId(i.id).v[i.vi][0] + ') ' + money(byId(i.id).v[i.vi][1] * i.qty)), '',
@@ -271,6 +289,8 @@ function pasoHabla(){
     h('div',{class:'talk'}, mic, h('form',{onsubmit:e => { e.preventDefault(); decir(input.value); }}, input, h('button',{class:'btn', type:'submit'}, 'Enviar'))),
     vozMsg && h('p',{class:'muted', role:'status'}, vozMsg),
     !S.cart.length && h('div',{}, h('h3',{}, 'Prueba con un ejemplo'), h('div',{class:'chips', style:'margin-top:8px'}, EJEMPLOS.map(t => h('button',{class:'chip', onclick:() => decir(t)}, t)))),
+    h('button',{class:'btn', 'aria-expanded':String(S.menu), onclick:() => { S.menu = !S.menu; render(); }}, S.menu ? 'Ocultar el menú' : 'Ver el menú completo'),
+    S.menu && menuCompleto(),
     S.cart.length > 0 && h('div',{}, h('h3',{}, 'Tu orden'), listaCarrito(true),
       h('div',{class:'total'}, h('span',{}, 'Total'), h('span',{class:'price'}, money(totalDe(S.cart))))),
     S.cart.length > 0 && h('input',{type:'text', id:'nombre', placeholder:'Tu nombre para la orden', 'aria-label':'Tu nombre', value:S.nombre, oninput:e => S.nombre = e.target.value}),
