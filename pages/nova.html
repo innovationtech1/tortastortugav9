@@ -245,7 +245,9 @@ const GUION = [
   [/\b(?:como\s+estas?|como\s+te\s+va|como\s+andas?|how\s+are\s+you)\b/, () => 'Muy bien, gracias por preguntar.' + sigue()],
   [/\b(?:quien\s+eres|como\s+te\s+llamas|eres\s+(?:un\s+)?(?:robot|una?\s+persona|humano)|who\s+are\s+you)\b/, () => 'Soy NOVA, la asistente de Tortas Tortuga. Yo tomo tu orden por voz.' + sigue()],
   [/\b(?:que\s+me\s+recomiendas?|que\s+recomiendas?|recomiendame|cual\s+es\s+la\s+mejor|que\s+esta\s+bueno|que\s+es\s+lo\s+mas\s+rico|what\s+do\s+you\s+recommend)\b/,
-    () => 'Si es tu primera vez, prueba la Original Torta Tortuga, que trae soda y chips. Si vienen varios, La Special Double T trae 15 rebanadas, 2 sodas y chips. ¿Cuál te anoto?'],
+    () => { const t = masVendidos('Tortas', 2);
+      return t.lista.length ? (t.hoy ? 'Hoy lo que más se está pidiendo es ' : 'Lo que más se ha pedido estos días es ') + juntar(t.lista.map(p => 'la ' + p.n)) + '. ¿Cuál te anoto?'
+        : 'Si es tu primera vez, prueba la Original Torta Tortuga, que trae soda y chips. Si vienen varios, La Special Double T trae 15 rebanadas, 2 sodas y chips. ¿Cuál te anoto?'; }],
   [/\b(?:que\s+(?:tienen|tienes|venden|hay|ofrecen)|(?:ver|dime|cual\s+es)\s+(?:el\s+)?menu|el\s+menu|la\s+carta|what\s+do\s+you\s+have|menu)\b/,
     () => { S.menu = true; return 'Tenemos tortas, bebidas preparadas y botanas. Te abrí el menú completo aquí abajo. ¿Qué se te antoja?'; }],
   [/\b(?:como\s+(?:funciona|ordeno|pido|le\s+hago)|ayuda|ayudame|no\s+se\s+como|help)\b/, () => 'Es fácil: dime lo que quieres, por ejemplo «dos originales triple y una michelada». Yo te repito la orden con el total, y cuando digas «es todo» pasamos al pago.'],
@@ -275,6 +277,12 @@ async function decir(texto){
     if (!SIN_NOMBRE.test(texto)) S.nombre = nombreDicho(texto) || S.nombre;
     nova((S.nombre ? 'Gracias, ' + S.nombre + '. ' : 'Va sin nombre. ') + 'Son ' + money(totalDe(S.cart)) + '. Elige cómo pagar.');
     return confirmar();
+  }
+  // NOVA sugirió algo durante un silencio: «sí» a secas pregunta cuál; «no» sigue con la orden sin cerrarla.
+  if (S.sugiriendo){
+    S.sugiriendo = false;
+    if (SI_SOLO.test(texto)){ nova(S.cart.length ? 'Claro. ¿Cuál te agrego? Hay Miche Tortuga, TopoChico preparado, botana de camarón, botana japonesa y cucumbersitos.' : 'Claro. ¿La quieres triple, doble o sencilla?'); if (!S.cart.length) S.cart.push({id:'original', qty:1, vi:null}); render(); return bajar(); }
+    if (/^\s*(?:no+|nop|nel|no,? gracias|no thanks?)\s*[.!]*\s*$/i.test(texto)){ nova('Claro, sin problema.' + sigue()); render(); return bajar(); }
   }
   // NOVA acaba de ofrecer una bebida o botana: «no» cierra la orden; «sí» a secas pregunta cuál; otra cosa se toma como pedido.
   if (S.ofreciendo){
@@ -457,6 +465,26 @@ function conPregunta(resp){
 const PREPARADAS = ['hangover','miche','topochico','squirt'];
 const NO_QUIERE = /^\s*(?:no+|nop|nel|no,? gracias|as[ií]( nom[aá]s)?( est[aá] bien)?|nada( m[aá]s)?|no,? (?:es|eso es|seria|sería) todo|(?:es|eso es|ser[ií]a) todo|solo eso|no thanks?|that'?s all)\s*[.!]*\s*$/i;
 const SI_SOLO = /^\s*(?:s[ií]+|claro|ok|okay|va|sale|bueno|por favor|s[ií],? por favor|yes|sure)\s*[.!]*\s*$/i;
+// Lo que NOVA propone cuando el cliente se queda callado a media orden: una recomendación, una bebida o una botana.
+function sugerencia(){
+  const hay = f => S.cart.some(f), completo = S.cart.length && S.cart.every(i => i.vi != null);
+  S.sugiriendo = true;
+  if (!S.cart.length){
+    const t = masVendidos('Tortas', 2);
+    if (t.lista.length){ S.sugiriendo = false; return (t.hoy ? 'Hoy lo que más se está pidiendo es ' : 'Lo que más se ha pedido estos días es ') + juntar(t.lista.map(p => 'la ' + p.n)) + '. ¿Te anoto una?'; }
+    return 'Si gustas, te recomiendo la Original Torta Tortuga, que es la favorita y trae soda y chips. ¿Te anoto una?';
+  }
+  if (!completo){ S.sugiriendo = false; return 'Tómate tu tiempo. Nada más me falta la opción de ' + byId(S.cart.find(i => i.vi == null).id).n + '.'; }
+  if (!hay(i => PREPARADAS.includes(i.id))){
+    S.ofrecio = true; const t = masVendidos('Bebidas', 2).lista.filter(p => PREPARADAS.includes(p.id));
+    return t.length ? 'Mientras decides, ¿te ofrezco algo de tomar? Lo que más está saliendo es ' + juntar(t.map(p => p.n)) + '.' : 'Mientras decides, ¿te ofrezco algo de tomar? Tenemos Miche Tortuga y TopoChico preparado.';
+  }
+  if (!hay(i => byId(i.id).c === 'Botanas')){
+    S.ofrecio = true; const t = masVendidos('Botanas', 2).lista;
+    return t.length ? '¿Te gustaría una botana para acompañar? La que más se está pidiendo es ' + juntar(t.map(p => p.n)) + '.' : '¿Te gustaría una botana para acompañar? Hay de camarón, japonesa y cucumbersitos.';
+  }
+  S.sugiriendo = false; return 'Tómate tu tiempo, aquí sigo. Cuando termines, dime «es todo».';
+}
 function ofrecerAlgo(){
   if (S.ofrecio || !S.cart.length || S.cart.some(i => i.vi == null)) return false;
   if (S.cart.some(i => PREPARADAS.includes(i.id) || byId(i.id).c === 'Botanas')) return false;
@@ -473,9 +501,33 @@ let MIAS = [];
 try { const v = JSON.parse(localStorage.getItem(CLAVE_MIAS) || '[]'); if (Array.isArray(v)) MIAS = v.filter(o => o && o.folio && Array.isArray(o.items)).slice(0, MAX_MIAS); } catch (e) {}
 const claveDe = o => o.id || o.folio + '·' + o.creada;
 function guardarMias(){ try { localStorage.setItem(CLAVE_MIAS, JSON.stringify(MIAS)); } catch (e) {} }
+// ───────── Modo vendedor: lo más vendido ─────────
+// Registro de ventas de este dispositivo, por día (se guardan 14 días). Con él NOVA sugiere lo que más se está pidiendo.
+const CLAVE_VENTAS = 'tt-nova-ventas';
+const diaDe = (d = new Date()) => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+function leerVentas(){ try { const v = JSON.parse(localStorage.getItem(CLAVE_VENTAS) || '{}'); return v && typeof v === 'object' ? v : {}; } catch (e) { return {}; } }
+function contarVenta(items){
+  try {
+    const v = leerVentas(), hoy = diaDe(), limite = diaDe(new Date(Date.now() - 14 * 864e5));
+    v[hoy] = v[hoy] || {};
+    for (const i of items) if (i && i.n) v[hoy][i.n] = (v[hoy][i.n] || 0) + (Number(i.qty) || 1);
+    for (const d of Object.keys(v)) if (d < limite) delete v[d];
+    localStorage.setItem(CLAVE_VENTAS, JSON.stringify(v));
+  } catch (e) {}
+}
+// Los más vendidos de una categoría: primero los de hoy; si hoy no hay ventas, los de los últimos 7 días.
+function masVendidos(cat, cuantos){
+  const v = leerVentas(), desde = diaDe(new Date(Date.now() - 7 * 864e5));
+  const suma = dias => { const t = {}; for (const d of dias) for (const [n, q] of Object.entries(v[d] || {})) t[n] = (t[n] || 0) + q; return t; };
+  const orden = t => Object.entries(t).map(([n, q]) => ({p:MENU.find(x => x.n === n), q})).filter(x => x.p && (!cat || x.p.c === cat) && !S.cart.some(i => i.id === x.p.id)).sort((a, b) => b.q - a.q).slice(0, cuantos).map(x => x.p);
+  const hoy = orden(suma([diaDe()]));
+  return hoy.length ? {lista:hoy, hoy:true} : {lista:orden(suma(Object.keys(v).filter(d => d >= desde))), hoy:false};
+}
+const juntar = a => a.length > 1 ? a.slice(0, -1).join(', ') + ' y ' + a[a.length - 1] : a[0];
 function anotarMia(o){
   if (!o || !o.folio) return;
   const copia = {...o, items:o.items.map(L)};
+  if (!MIAS.some(x => claveDe(x) === claveDe(copia))) contarVenta(copia.items);
   MIAS = [copia, ...MIAS.filter(x => claveDe(x) !== claveDe(copia))].slice(0, MAX_MIAS); guardarMias();
 }
 // Pone al día lo guardado: en modo de prueba con lo que pasa en esta página; conectado, con el servidor.
@@ -533,7 +585,7 @@ function pagar(){
   };
   if (m.auto){ S.pagando = true; render(); setTimeout(cerrar, 1400); } else cerrar();
 }
-function nueva(){ SALUDO = nuevaApertura(); aviso = ''; aviso2 = null; clearInterval(relojAviso); if (location.search) history.replaceState(null, '', location.pathname); Object.assign(S, {paso:1, chat:[], cart:[], nombre:'', entrega:'recoger', metodo:null, menu:false, orden:null, t0:null, pideNombre:false, saludado:false, ofrecio:false, ofreciendo:false, pideNota:null}); render(); }
+function nueva(){ SALUDO = nuevaApertura(); aviso = ''; aviso2 = null; clearInterval(relojAviso); if (location.search) history.replaceState(null, '', location.pathname); Object.assign(S, {paso:1, chat:[], cart:[], nombre:'', entrega:'recoger', metodo:null, menu:false, orden:null, t0:null, pideNombre:false, saludado:false, ofrecio:false, ofreciendo:false, pideNota:null, sugiriendo:false}); render(); }
 function textoComprobante(o){
   return ['Tortas Tortuga · Comprobante ' + o.folio, hora(o.creada) + ' · ' + o.nombre + ' · ' + (o.entrega === 'domicilio' ? 'A domicilio' : 'Para recoger'), '',
     ...o.items.map(L).map(i => i.qty + ' x ' + i.n + ' (' + i.v + ') ' + money(i.precio * i.qty) + (i.nota ? '\n   Nota: ' + i.nota : '')), '',
@@ -544,7 +596,7 @@ function textoComprobante(o){
 let rec = null, escuchando = false, vozMsg = '';
 // Conversación continua («en tiempo real»): se toca el micrófono una vez y de ahí NOVA y el cliente platican por turnos;
 // al terminar de hablar NOVA, el micrófono se abre solo. Se detiene al tocar el micrófono, al pasar al pago
-// o tras cinco silencios seguidos (al tercero pregunta si desea continuar). Mientras NOVA habla no se escucha, para que no se oiga a sí misma.
+// o tras seis silencios seguidos (al segundo sugiere algo y al cuarto pregunta si desea continuar). Mientras NOVA habla no se escucha, para que no se oiga a sí misma.
 let continua = false, silencios = 0, oyo = false, espera = null, hablaHasta = 0;
 // Aviso en pantalla «¿Deseas continuar con tu orden?». Sale tras tres silencios. Si nadie contesta y el micrófono
 // se apaga, corre una cuenta regresiva a la vista y al llegar a cero se borra la orden a medias.
@@ -595,11 +647,13 @@ function escuchar(){
     vozMsg = sinPermiso ? 'No hay acceso al micrófono aquí. Escribe tu orden o toca un ejemplo.' : continua ? '' : 'No te escuché bien. Intenta otra vez.'; };
   rec.onend = () => {
     escuchando = false; if (vozMsg.startsWith('Te escucho…')) vozMsg = '';
-    // Silencio: NOVA aguanta tres veces seguidas; entonces pregunta si desea continuar y espera dos más antes de soltar el micrófono.
+    // Silencio: al segundo, NOVA sugiere algo (una recomendación o una bebida); al cuarto pregunta si desea continuar
+    // y muestra el aviso; al sexto suelta el micrófono y corre la cuenta para borrar.
     if (continua && !oyo){
       silencios++;
-      if (silencios === 3){ aviso2 = {quedan:null}; nova(S.cart.length ? '¿Deseas continuar con tu orden?' : '¿Sigues ahí? ¿Deseas ordenar algo?'); }
-      else if (silencios >= 5){
+      if (silencios === 2 && !S.pideNombre && !S.pideNota) nova(sugerencia());
+      else if (silencios === 4){ aviso2 = {quedan:null}; nova(S.cart.length ? '¿Deseas continuar con tu orden?' : '¿Sigues ahí? ¿Deseas ordenar algo?'); }
+      else if (silencios >= 6){
         // Nadie contestó: se suelta el micrófono y, si no confirman en pantalla, la orden se borra sola al acabar la cuenta.
         continua = false;
         hablar(S.cart.length ? 'No te escuché. Si no confirmas en la pantalla, voy a borrar esta orden.' : 'Aquí estoy cuando quieras ordenar. Solo toca el micrófono.');
