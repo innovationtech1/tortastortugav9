@@ -248,6 +248,13 @@ const GUION = [
     () => { const t = masVendidos('Tortas', 2);
       return t.lista.length ? (t.hoy ? 'Hoy lo que más se está pidiendo es ' : 'Lo que más se ha pedido estos días es ') + juntar(t.lista.map(p => 'la ' + p.n)) + '. ¿Cuál te anoto?'
         : 'Si es tu primera vez, prueba la Original Torta Tortuga, que trae soda y chips. Si vienen varios, La Special Double T trae 15 rebanadas, 2 sodas y chips. ¿Cuál te anoto?'; }],
+  // «¿Qué tortas venden?», «¿cuáles tortas tienen?», «¿qué hay de tomar?», «¿qué botanas hay?»: NOVA dice los nombres del menú.
+  [/\b(?:que|cuales?|cuantas)\s+(?:(?:tipos?|clases?|sabores)\s+de\s+)?tortas\b|\btortas\s+(?:tienen|tienes|venden|vendes|hay|manejan|ofrecen)\b|\bde\s+que\s+(?:son|tienen|hay)\s+(?:las\s+)?tortas\b|\bwhat\s+(?:tortas|sandwiches)\b/,
+    () => { S.menu = true; return 'Tenemos ' + delMenu('Tortas').length + ' tortas: ' + juntar(delMenu('Tortas')) + '. ¿Cuál se te antoja?'; }],
+  [/\b(?:que|cuales?)\s+(?:(?:tipos?|clases?)\s+de\s+)?(?:bebidas|refrescos|micheladas)\b|\bque\s+(?:tienen|hay|venden)\s+(?:de|para)\s+(?:tomar|beber)\b|\b(?:bebidas|refrescos)\s+(?:tienen|hay|venden|manejan)\b|\bwhat\s+drinks\b/,
+    () => { S.menu = true; return 'De tomar tenemos: ' + juntar(delMenu('Bebidas')) + '. ¿Cuál te anoto?'; }],
+  [/\b(?:que|cuales?)\s+(?:(?:tipos?|clases?)\s+de\s+)?botanas\b|\bbotanas\s+(?:tienen|hay|venden|manejan)\b|\bque\s+(?:tienen|hay)\s+de\s+botanas?\b/,
+    () => { S.menu = true; return 'De botanas tenemos: ' + juntar(delMenu('Botanas')) + '. ¿Cuál te anoto?'; }],
   [/\b(?:que\s+(?:tienen|tienes|venden|hay|ofrecen)|(?:ver|dime|cual\s+es)\s+(?:el\s+)?menu|el\s+menu|la\s+carta|what\s+do\s+you\s+have|menu)\b/,
     () => { S.menu = true; return 'Tenemos tortas, bebidas preparadas y botanas. Te abrí el menú completo aquí abajo. ¿Qué se te antoja?'; }],
   [/\b(?:como\s+(?:funciona|ordeno|pido|le\s+hago)|ayuda|ayudame|no\s+se\s+como|help)\b/, () => 'Es fácil: dime lo que quieres, por ejemplo «dos originales triple y una michelada». Yo te repito la orden con el total, y cuando digas «es todo» pasamos al pago.'],
@@ -258,9 +265,13 @@ const GUION = [
   [/^(?:no|nop|nel|no\s+gracias|no\s+thanks)\s*$/, () => S.cart.length ? 'De acuerdo. Cuando quieras, di «es todo» y pasamos al pago.' : 'De acuerdo. Aquí estoy cuando quieras ordenar.'],
 ];
 // La respuesta del guion para una frase que NO trae productos del menú; null si no es una de estas frases.
+const delMenu = cat => MENU.filter(p => p.c === cat).map(p => p.n);
 function charla(texto){
   const t = norm(texto).replace(/[¿?¡!.,;:]+/g, ' ').replace(/\s+/g, ' ').trim();
-  if (!t || t.split(' ').length > 12 || MENU.some(p => p.kw.test(t))) return null;
+  if (!t || t.split(' ').length > 12) return null;
+  const pregunta = GUION.slice(3, 6).find(([re]) => re.test(t)); // las tres preguntas del menú (tortas, bebidas, botanas)
+  if (pregunta && !/\b(?:un|una|unos|unas|dos|tres|cuatro|cinco|\d+)\b/.test(t)) return pregunta[1]();
+  if (MENU.some(p => p.kw.test(t))) return null;
   for (const [re, f] of GUION) if (re.test(t)) return (ES_SALUDO.test(t) && !S.saludado ? buenas() + '. ' : '') + f();
   if (ES_SALUDO.test(t) && t.split(' ').length <= 5){ return bienvenida() + sigue(); }
   return null;
