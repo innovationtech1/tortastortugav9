@@ -364,7 +364,7 @@ const bajar = () => { const c = document.querySelector('.chat'); if (c) c.scroll
 // Tono de servicio: las mismas respuestas, dichas con cortesía de mostrador (se aplica a todo lo que NOVA contesta).
 const CORTESIAS = ['Claro que sí. ', 'Con mucho gusto. ', 'Perfecto. '];
 function amable(t){
-  return t.replace(/(^|\. )Llevas /, (m, a) => a + CORTESIAS[S.chat.length % CORTESIAS.length] + 'Llevas ')
+  return t.replace(/(^|\. )Llevas /, (m, a) => a + (/^Anotado/.test(t) ? '' : CORTESIAS[S.chat.length % CORTESIAS.length]) + 'Llevas ')
     .replace('No alcancé a entender eso.', 'Disculpa, no alcancé a entender eso.')
     .replace('¿Algo más o confirmamos?', '¿Te ofrezco algo más, o confirmamos tu orden?')
     .replace('¿A nombre de quién pongo la orden?', '¿A nombre de quién pongo tu orden, por favor?')
@@ -389,6 +389,7 @@ function mejorVoz(){
   return es.sort((a, b) => nota(b) - nota(a))[0] || null;
 }
 function hablar(t){
+  if (pausa) return;
   if (!S.voz || !window.speechSynthesis) return seguirEscuchando(600);
   try {
     speechSynthesis.cancel();
@@ -585,7 +586,7 @@ function pagar(){
   };
   if (m.auto){ S.pagando = true; render(); setTimeout(cerrar, 1400); } else cerrar();
 }
-function nueva(){ SALUDO = nuevaApertura(); aviso = ''; aviso2 = null; clearInterval(relojAviso); if (location.search) history.replaceState(null, '', location.pathname); Object.assign(S, {paso:1, chat:[], cart:[], nombre:'', entrega:'recoger', metodo:null, menu:false, orden:null, t0:null, pideNombre:false, saludado:false, ofrecio:false, ofreciendo:false, pideNota:null, sugiriendo:false}); render(); }
+function nueva(){ pausa = false; SALUDO = nuevaApertura(); aviso = ''; aviso2 = null; clearInterval(relojAviso); if (location.search) history.replaceState(null, '', location.pathname); Object.assign(S, {paso:1, chat:[], cart:[], nombre:'', entrega:'recoger', metodo:null, menu:false, orden:null, t0:null, pideNombre:false, saludado:false, ofrecio:false, ofreciendo:false, pideNota:null, sugiriendo:false}); render(); }
 function textoComprobante(o){
   return ['Tortas Tortuga · Comprobante ' + o.folio, hora(o.creada) + ' · ' + o.nombre + ' · ' + (o.entrega === 'domicilio' ? 'A domicilio' : 'Para recoger'), '',
     ...o.items.map(L).map(i => i.qty + ' x ' + i.n + ' (' + i.v + ') ' + money(i.precio * i.qty) + (i.nota ? '\n   Nota: ' + i.nota : '')), '',
@@ -615,6 +616,7 @@ function cuentaParaBorrar(){
 }
 function seguirEscuchando(ms){
   clearTimeout(espera);
+  if (pausa) return;
   if (!continua || escuchando || S.tab !== 'cliente' || S.paso !== 1) return;
   espera = setTimeout(() => {
     if (!continua || escuchando || S.tab !== 'cliente' || S.paso !== 1) return;
@@ -627,7 +629,21 @@ function seguirEscuchando(ms){
     escuchar();
   }, ms || 250);
 }
+// Pausa: NOVA deja de escuchar y de hablar, y nada se borra. La orden se queda tal cual hasta reanudar.
+let pausa = false, eraContinua = false;
+function pausar(){
+  pausa = true; eraContinua = continua || escuchando; continua = false; clearTimeout(espera); quitarAviso();
+  if (window.speechSynthesis) speechSynthesis.cancel();
+  if (escuchando) try { rec.stop(); } catch (e) {}
+  vozMsg = ''; render();
+}
+function reanudar(){
+  pausa = false; silencios = 0; vozMsg = '';
+  if (eraContinua && S.manos !== false && S.tab === 'cliente' && S.paso === 1){ continua = true; escuchar(); }
+  render();
+}
 function microfono(){
+  if (pausa) return reanudar();
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR){ vozMsg = 'La voz no está disponible en este navegador. Escribe tu orden o toca un ejemplo.'; return render(); }
   if (escuchando || continua){ continua = false; clearTimeout(espera); if (window.speechSynthesis) speechSynthesis.cancel(); if (escuchando) rec.stop(); vozMsg = ''; return render(); }
@@ -696,6 +712,10 @@ function pasoHabla(){
   const listo = S.cart.length > 0 && S.cart.every(i => i.vi != null);
   return h('div',{class:'card'},
     h('h2',{}, 'Dile a NOVA qué quieres'),
+    pausa && h('div',{class:'sigue', role:'status'},
+      h('strong',{}, 'NOVA está en pausa'),
+      h('p',{class:'muted'}, 'No escucha ni habla. Tu orden se queda como está.'),
+      h('button',{class:'btn primary', onclick:reanudar}, 'Reanudar')),
     aviso2 && h('div',{class:'sigue', role:'alertdialog', 'aria-live':'assertive'},
       h('strong',{}, S.cart.length ? '¿Deseas continuar con tu orden?' : '¿Sigues ahí?'),
       aviso2.quedan != null && h('p',{class:'muted'}, (S.cart.length ? 'Si nadie confirma, la orden se borra en ' : 'La pantalla se limpia en ') + aviso2.quedan + ' s.'),
@@ -706,6 +726,7 @@ function pasoHabla(){
     h('div',{class:'talk'}, mic, h('form',{onsubmit:e => { e.preventDefault(); decir(input.value); }}, input, h('button',{class:'btn', type:'submit'}, 'Enviar'))),
     vozMsg && h('p',{class:'muted', role:'status'}, vozMsg),
     h('button',{class:'chip' + (S.voz ? ' pick' : ''), 'aria-pressed':String(S.voz), onclick:() => { S.voz = !S.voz; if (!S.voz && window.speechSynthesis) speechSynthesis.cancel(); render(); }}, S.voz ? 'NOVA habla en voz alta: sí' : 'NOVA habla en voz alta: no'),
+    h('button',{class:'chip' + (pausa ? ' pick' : ''), 'aria-pressed':String(pausa), onclick:() => pausa ? reanudar() : pausar()}, pausa ? '▶ Reanudar a NOVA' : '⏸ Pausar a NOVA'),
     h('button',{class:'chip' + (S.manos !== false ? ' pick' : ''), 'aria-pressed':String(S.manos !== false), title:'Encendida: tocas el micrófono una vez y platican por turnos. Apagada: tocas el micrófono cada vez que hablas.', onclick:() => { S.manos = S.manos === false; if (S.manos === false){ continua = false; clearTimeout(espera); } render(); }}, S.manos !== false ? 'Plática continua: sí' : 'Plática continua: no'),
     !S.cart.length && h('div',{}, h('h3',{}, 'Prueba con un ejemplo'), h('div',{class:'chips', style:'margin-top:8px'}, EJEMPLOS.map(t => h('button',{class:'chip', onclick:() => decir(t)}, t)))),
     h('button',{class:'btn', 'aria-expanded':String(S.menu), onclick:() => { S.menu = !S.menu; render(); }}, S.menu ? 'Ocultar el menú' : 'Ver el menú completo'),
