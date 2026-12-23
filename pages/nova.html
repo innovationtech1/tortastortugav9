@@ -114,6 +114,8 @@ th{color:var(--muted);font-weight:600;border-top:0}
 @keyframes sp{to{transform:rotate(360deg)}}
 .sigue{border:2px solid var(--orange);border-radius:14px;padding:14px;margin:10px 0;display:grid;gap:8px;font-size:1.05rem}
 .sigue p{margin:0}.sigue-b{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.nota{width:100%;margin-top:6px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:9px 11px;color:var(--text);font:inherit;font-size:.92rem}
+.nota-v{color:var(--warn);font-weight:700;font-size:.92rem;margin-top:2px}
 </style>
 </head>
 <body>
@@ -185,7 +187,7 @@ const METODOS = [
 ];
 const money = n => '$' + n.toFixed(2);
 const totalDe = cart => cart.reduce((s,i) => s + (i.vi == null ? 0 : byId(i.id).v[i.vi][1] * i.qty), 0);
-const L = i => i.n ? i : {n:byId(i.id).n, v:byId(i.id).v[i.vi][0], qty:i.qty, precio:byId(i.id).v[i.vi][1]};
+const L = i => i.n ? i : {n:byId(i.id).n, v:byId(i.id).v[i.vi][0], qty:i.qty, precio:byId(i.id).v[i.vi][1], nota:i.nota || ''};
 const seg = ms => ms == null ? '—' : (ms/1000).toFixed(0) + ' s';
 const hora = t => new Date(t).toLocaleTimeString('es-US',{hour:'numeric',minute:'2-digit'});
 
@@ -253,6 +255,31 @@ async function decir(texto){
     if (NO_QUIERE.test(texto)){ if (pedirNombre()) return; nova('Perfecto. Son ' + money(totalDe(S.cart)) + '. Elige cómo pagar.'); return confirmar(); }
     if (SI_SOLO.test(texto)){ nova('Claro. ¿Cuál te agrego? Hay Miche Tortuga, TopoChico preparado, botana de camarón, botana japonesa y cucumbersitos.'); render(); return bajar(); }
   }
+  // Notas para cocina: lo que NOVA preguntó («¿cómo la quieres?») o lo que el cliente dijo por su cuenta («sin cebolla»).
+  const nd = notaDicha(texto), esperaNota = S.pideNota && S.cart.includes(S.pideNota) ? S.pideNota : null;
+  let notaPend = '';
+  S.pideNota = null;
+  if (esperaNota && !nd.nota && COMO_VIENE.test(norm(texto))){ ponerNota(esperaNota, 'con todo'); nova(conPregunta('Anotado: con todo. ¿Algo más o confirmamos?')); render(); return bajar(); }
+  if (nd.nota){
+    const traeProducto = MENU.some(p => p.kw.test(nd.resto)), cierra = CIERRA.test(nd.resto);
+    if (!traeProducto && !cierra){
+      const i = esperaNota || [...S.cart].reverse().find(esTorta) || S.cart[S.cart.length - 1];
+      if (!i){ nova('Con gusto. Primero dime qué torta quieres y le pongo esa nota.'); render(); return bajar(); }
+      ponerNota(i, nd.nota);
+      nova(conPregunta('Anotado en la ' + byId(i.id).n + ': ' + nd.nota + '. ¿Algo más o confirmamos?')); render(); return bajar();
+    }
+    if (cierra) ponerNota(esperaNota || [...S.cart].reverse().find(esTorta), nd.nota); else notaPend = nd.nota;
+    texto = nd.resto;
+  }
+  const antes = S.cart.map(i => ({id:i.id, vi:i.vi, qty:i.qty}));
+  // Pega la nota dicha junto con el pedido a las tortas nuevas de esta frase (o a la última torta).
+  const pegarPend = () => {
+    if (!notaPend) return '';
+    const nuevas = S.cart.filter(i => esTorta(i) && !antes.some(a => a.id === i.id && a.vi === i.vi && a.qty >= i.qty));
+    (nuevas.length ? nuevas : [[...S.cart].reverse().find(esTorta)]).forEach(i => ponerNota(i, notaPend));
+    const dicho = 'Anotado: ' + notaPend + '. '; notaPend = '';
+    return dicho;
+  };
   const platica = charla(texto);
   if (platica){ S.saludado = true; nova(platica); render(); return bajar(); }
   // «Buenas tardes, me das dos originales»: se devuelve el saludo y se toma la orden.
@@ -268,11 +295,13 @@ async function decir(texto){
     pensando = false;
   }
   if (r && Array.isArray(r.carrito)){
-    S.cart = r.carrito.filter(i => byId(i.id));
+    const viejo = S.cart;
+    S.cart = r.carrito.filter(i => byId(i.id)).map(i => { const o = viejo.find(x => x.id === i.id && x.vi === i.vi) || viejo.find(x => x.id === i.id && x.vi == null); return o ? {...i, nota:o.nota, np:o.np} : i; });
+    const conNota = pegarPend();
     if (r.nombre) S.nombre = r.nombre;
     if (r.entrega) S.entrega = r.entrega;
     if (r.confirmar){ if (ofrecerAlgo() || pedirNombre()) return; nova('Perfecto. Son ' + money(totalDe(S.cart)) + '. Elige cómo pagar.'); return confirmar(); }
-    nova(saludo + r.respuesta);
+    nova(saludo + conNota + conPregunta(r.respuesta));
   } else if (CIERRA.test(texto) && texto.split(/\s+/).length <= 6){
     // Sin el cerebro (o si falló): «es todo», «confirmo», «quiero pagar»… cierran la orden igual.
     if (!S.cart.length) nova('Todavía no llevas nada. Dime qué te preparo, por ejemplo: una original triple.');
@@ -290,7 +319,8 @@ async function decir(texto){
       if (igual) igual.qty += x.qty; else S.cart.push(x);
       nuevos++;
     }
-    nova(saludo + respuesta(nuevos));
+    const conNota = pegarPend();
+    nova(saludo + conNota + conPregunta(respuesta(nuevos)));
   }
   render(); bajar();
 }
@@ -348,6 +378,41 @@ function menuCompleto(){
 }
 function confirmar(){ continua = false; clearTimeout(espera); S.pideNombre = false; S.paso = 2; S.tConfirm = Date.now(); render(); }
 // Antes de cobrar, NOVA pregunta a nombre de quién va la orden (una sola vez; se puede contestar «así está bien»).
+// ───────── Notas para cocina ─────────
+// «sin tomate», «sin cebolla ni aguacate», «poco aguacate», «extra queso», «partida a la mitad», «con todo»…
+// Se reconocen aquí mismo, se quitan de la frase (para que no se confundan con un producto) y quedan como nota de la torta.
+const ING = '(?:tomate|jitomate|cebolla|aguacate|jalapenos?|chiles?|picante|lechuga|mayonesa|mayo|mostaza|queso|frijol(?:es)?|crema|repollo|pepinillos?|salsa|catsup|ketchup|sal|pina|hielo|chamoy|tajin|limon|onions?|tomato|avocado|lettuce|cheese|beans|ice)';
+const NOTAS = [
+  new RegExp('\\b(?:sin|con poc[oa]|poc[oa]|con much[oa]|much[oa]|con extra|extra|no|without|light|extra)\\s+' + ING + '(?:\\s*(?:,|y|ni|o|and|or)?\\s*(?:sin\\s+|ni\\s+)?' + ING + ')*', 'g'),
+  /\bcon todo\b|\bwith everything\b/g,
+  /\b(?:partid[ao]s?|cortad[ao]s?)\s+(?:a la mitad|por la mitad|en (?:dos|tres|cuatro|2|3|4)(?: partes| pedazos)?)|\b(?:a|por) la mitad\b|\bcut in half\b/g,
+  /\b(?:bien|poco|muy)\s+(?:dorad[ao]s?|tostad[ao]s?|calient(?:it)?[ae]s?)\b|\bsin tostar\b/g,
+  new RegExp('\\b(?:(?:la|el|los|las)\\s+)?' + ING + '\\s+aparte\\b', 'g'),
+];
+const COMO_VIENE = /^(?:si|no|nada|asi|asi nomas|asi esta bien|normal|completa|como viene|como venga|todo|con todo|no gracias|yes|normal)$/;
+// {nota, resto}: lo que es nota y lo que queda de la frase sin ella.
+function notaDicha(texto){
+  let t = ' ' + norm(texto) + ' '; const partes = [];
+  for (const re of NOTAS) t = t.replace(re, m => { partes.push(m.trim().replace(/^no\s+/, 'sin ').replace(/^without\s+/, 'sin ')); return ' , '; });
+  const resto = t.replace(/\b(?:la quiero|lo quiero|las quiero|que sea|que venga|por favor|porfa|please)\b/g, ' ').replace(/(?:\s*[,.;]\s*|\s+(?:y|and|pero)\s+)+/g, ' , ').replace(/^[\s,]+|[\s,]+$/g, '').replace(/\s+/g, ' ');
+  const ACENTOS = {jalapeno:'jalapeño', jalapenos:'jalapeños', pina:'piña', limon:'limón', tajin:'tajín'};
+  const limpio = resto.replace(/,\s*(?:y|and|pero)\s+/g, ', ').replace(/^(?:y|and|pero)\s+/, '');
+  return {nota:[...new Set(partes)].join(', ').replace(/\b(?:jalapenos?|pina|limon|tajin)\b/g, m => ACENTOS[m]).slice(0, 80), resto:/^(?:y|pero|and|la|el|una?)?$/.test(limpio) ? '' : limpio};
+}
+const esTorta = i => byId(i.id) && byId(i.id).c === 'Tortas';
+function ponerNota(i, nota){
+  if (!i || !nota) return;
+  i.nota = (i.nota && i.nota !== 'con todo' && nota !== 'con todo' ? i.nota + ', ' + nota : nota).slice(0, 80); i.np = true;
+}
+// Si hay una torta ya definida a la que no se le ha preguntado, NOVA cambia el «¿Algo más?» por «¿Cómo la quieres?».
+function conPregunta(resp){
+  S.pideNota = null;
+  if (!/¿Algo más o confirmamos\?\s*$/.test(resp)) return resp;
+  const i = S.cart.find(x => esTorta(x) && x.vi != null && !x.nota && !x.np);
+  if (!i) return resp;
+  i.np = true; S.pideNota = i;
+  return resp.replace(/¿Algo más o confirmamos\?\s*$/, '¿Cómo quieres la ' + byId(i.id).n + '? ¿Con todo, o le quitamos algo?');
+}
 // Venta sugerida: antes de cerrar por voz o texto, NOVA ofrece una sola vez una bebida preparada o una botana,
 // si la orden no trae ninguna. (Las tortas ya incluyen soda, por eso no se ofrece refresco.)
 const PREPARADAS = ['hangover','miche','topochico','squirt'];
@@ -397,7 +462,7 @@ async function pagarReal(m){
   S.pagando = true; aviso = ''; render();
   try {
     const r = await api('pedido', {method:'POST', headers:{'content-type':'application/json'},
-      body:JSON.stringify({items:S.cart.map(i => ({id:i.id, vi:i.vi, qty:i.qty})), nombre:S.nombre, entrega:S.entrega, metodo:m.auto ? 'stripe' : 'efectivo', tOrden:S.tConfirm && S.t0 ? S.tConfirm - S.t0 : null})});
+      body:JSON.stringify({items:S.cart.map(i => ({id:i.id, vi:i.vi, qty:i.qty, nota:i.nota || ''})), nombre:S.nombre, entrega:S.entrega, metodo:m.auto ? 'stripe' : 'efectivo', tOrden:S.tConfirm && S.t0 ? S.tConfirm - S.t0 : null})});
     if (r.url) return location.assign(r.url);
     S.orden = deServidor(await api('pedido/' + r.id), r.id); S.ordenes.unshift(S.orden); anotarMia(S.orden); S.paso = 3; hablar('Orden ' + S.orden.folio.replace('#','número ') + ' recibida. Se paga al entregar.');
   } catch (e) { aviso = e.message === 'Failed to fetch' ? 'No hay conexión con el servidor. Intenta de nuevo.' : e.message; }
@@ -429,10 +494,10 @@ function pagar(){
   };
   if (m.auto){ S.pagando = true; render(); setTimeout(cerrar, 1400); } else cerrar();
 }
-function nueva(){ aviso = ''; aviso2 = null; clearInterval(relojAviso); if (location.search) history.replaceState(null, '', location.pathname); Object.assign(S, {paso:1, chat:[], cart:[], nombre:'', entrega:'recoger', metodo:null, menu:false, orden:null, t0:null, pideNombre:false, saludado:false, ofrecio:false, ofreciendo:false}); render(); }
+function nueva(){ aviso = ''; aviso2 = null; clearInterval(relojAviso); if (location.search) history.replaceState(null, '', location.pathname); Object.assign(S, {paso:1, chat:[], cart:[], nombre:'', entrega:'recoger', metodo:null, menu:false, orden:null, t0:null, pideNombre:false, saludado:false, ofrecio:false, ofreciendo:false, pideNota:null}); render(); }
 function textoComprobante(o){
   return ['Tortas Tortuga · Comprobante ' + o.folio, hora(o.creada) + ' · ' + o.nombre + ' · ' + (o.entrega === 'domicilio' ? 'A domicilio' : 'Para recoger'), '',
-    ...o.items.map(L).map(i => i.qty + ' x ' + i.n + ' (' + i.v + ') ' + money(i.precio * i.qty)), '',
+    ...o.items.map(L).map(i => i.qty + ' x ' + i.n + ' (' + i.v + ') ' + money(i.precio * i.qty) + (i.nota ? '\n   Nota: ' + i.nota : '')), '',
     'Total: ' + money(o.total), 'Pago: ' + o.metodo + ' · ' + (o.pagada ? 'PAGADA' : 'POR COBRAR')].join('\n');
 }
 
@@ -521,8 +586,11 @@ function listaCarrito(editable){
     return h('div',{class:'item'},
       h('div',{class:'row'}, h('b',{}, (editable ? '' : i.qty + ' × ') + p.n), h('span',{class:'price'}, i.vi == null ? '' : money(p.v[i.vi][1] * i.qty))),
       i.vi == null
-        ? h('div',{class:'chips'}, p.v.map((v,vi) => h('button',{class:'chip pick', onclick:() => { i.vi = vi; nova(respuesta(1)); render(); }}, v[0] + ' · ' + money(v[1]))))
+        ? h('div',{class:'chips'}, p.v.map((v,vi) => h('button',{class:'chip pick', onclick:() => { i.vi = vi; nova(conPregunta(respuesta(1))); render(); }}, v[0] + ' · ' + money(v[1]))))
         : h('div',{class:'muted'}, p.v[i.vi][0] + (p.inc ? ' · ' + p.inc : '')),
+      i.vi != null && esTorta(i) && (editable
+        ? h('input',{class:'nota', type:'text', maxlength:'80', value:i.nota || '', placeholder:'Nota para cocina: sin cebolla, partida a la mitad…', 'aria-label':'Nota para cocina de ' + p.n, onchange:e => { i.nota = e.target.value.trim().slice(0, 80); i.np = true; if (S.pideNota === i) S.pideNota = null; }})
+        : i.nota && h('div',{class:'nota-v'}, 'Nota: ' + i.nota)),
       editable && h('div',{class:'qty'},
         h('button',{'aria-label':'Quitar uno de ' + p.n, onclick:() => { i.qty--; if (i.qty < 1) S.cart.splice(S.cart.indexOf(i),1); render(); }}, '−'),
         h('span',{}, String(i.qty)),
@@ -578,8 +646,8 @@ function ticket(o, cocina){
     h('div',{class:'sub'}, hora(o.creada) + ' · ' + o.nombre + ' · ' + (o.entrega === 'domicilio' ? 'A domicilio' : 'Para recoger')),
     h('hr'),
     cocina
-      ? h('div',{class:'lines'}, o.items.map(L).map(i => h('div',{}, i.qty + ' × ' + i.n, h('small',{}, i.v))))
-      : o.items.map(L).map(i => h('div',{class:'row'}, h('span',{}, i.qty + ' × ' + i.n, h('br'), h('span',{class:'sub'}, i.v)), h('span',{class:'price'}, money(i.precio * i.qty)))),
+      ? h('div',{class:'lines'}, o.items.map(L).map(i => h('div',{}, i.qty + ' × ' + i.n, h('small',{}, i.v), i.nota && h('div',{class:'nota-v'}, 'Nota: ' + i.nota))))
+      : o.items.map(L).map(i => h('div',{class:'row'}, h('span',{}, i.qty + ' × ' + i.n, h('br'), h('span',{class:'sub'}, i.v), i.nota && h('div',{class:'nota-v'}, 'Nota: ' + i.nota)), h('span',{class:'price'}, money(i.precio * i.qty)))),
     h('hr'),
     h('div',{class:'row'}, h('b',{}, 'Total'), h('b',{class:'price'}, money(o.total))),
     h('div',{class:'sub'}, 'Pago: ' + o.metodo));
