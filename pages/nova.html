@@ -170,7 +170,8 @@ function variante(p, txt){
 
 // ───────── Estado ─────────
 let S = {voz:true, tab:'cliente', paso:1, chat:[], cart:[], nombre:'', entrega:'recoger', metodo:null, menu:false, pagando:false, orden:null, ordenes:[], folio:0, t0:null};
-const SALUDO = 'Hola, soy NOVA de Tortas Tortuga. ¿Qué te preparo hoy?';
+const buenas = () => { const hh = new Date().getHours(); return hh < 12 ? 'Buenos días' : hh < 19 ? 'Buenas tardes' : 'Buenas noches'; };
+const SALUDO = buenas() + ', soy NOVA de Tortas Tortuga. ¿Qué te preparo hoy?';
 const EJEMPLOS = ['Dos originales triple carne y una michelada con 6 camarones','Una de pavo doble, una kids y dos cocas','Una torta de camarón y un topo chico preparado solo'];
 const METODOS = [
   {id:'tarjeta', n:'Tarjeta', d:'Se confirma sola al instante', auto:true},
@@ -204,6 +205,33 @@ function nombreDicho(t){
 }
 const SIN_NOMBRE = /^\s*(?:no|nop|nel|sin nombre|as[ií]( nom[aá]s)?( est[aá] bien)?|no gracias|ninguno|nadie|no importa|no name|none|skip)\s*[.!]*\s*$/i;
 // Ver las últimas órdenes también se puede pedir hablando.
+// ───────── Guion de servicio ─────────
+// Lo que NOVA contesta a las frases más comunes de un cliente (saludos, cortesías, dudas sencillas) antes y
+// durante la orden. Se resuelve aquí mismo, sin gastar el cerebro, y siempre regresa a tomar la orden.
+const ES_SALUDO = /^(?:hola+|buen(?:as|os)?(?:\s+(?:dias|tardes|noches))?|que\s+tal|que\s+onda|hey|hi|hello|good\s+(?:morning|afternoon|evening))\b/;
+const sigue = () => S.cart.length ? ' ¿Algo más o confirmamos?' : ' ¿Qué te preparo hoy?';
+const GUION = [
+  [/\b(?:como\s+estas?|como\s+te\s+va|como\s+andas?|how\s+are\s+you)\b/, () => 'Muy bien, gracias por preguntar.' + sigue()],
+  [/\b(?:quien\s+eres|como\s+te\s+llamas|eres\s+(?:un\s+)?(?:robot|una?\s+persona|humano)|who\s+are\s+you)\b/, () => 'Soy NOVA, la asistente de Tortas Tortuga. Yo tomo tu orden por voz.' + sigue()],
+  [/\b(?:que\s+me\s+recomiendas?|que\s+recomiendas?|recomiendame|cual\s+es\s+la\s+mejor|que\s+esta\s+bueno|que\s+es\s+lo\s+mas\s+rico|what\s+do\s+you\s+recommend)\b/,
+    () => 'Si es tu primera vez, prueba la Original Torta Tortuga, que trae soda y chips. Si vienen varios, La Special Double T trae 15 rebanadas, 2 sodas y chips. ¿Cuál te anoto?'],
+  [/\b(?:que\s+(?:tienen|tienes|venden|hay|ofrecen)|(?:ver|dime|cual\s+es)\s+(?:el\s+)?menu|el\s+menu|la\s+carta|what\s+do\s+you\s+have|menu)\b/,
+    () => { S.menu = true; return 'Tenemos tortas, bebidas preparadas y botanas. Te abrí el menú completo aquí abajo. ¿Qué se te antoja?'; }],
+  [/\b(?:como\s+(?:funciona|ordeno|pido|le\s+hago)|ayuda|ayudame|no\s+se\s+como|help)\b/, () => 'Es fácil: dime lo que quieres, por ejemplo «dos originales triple y una michelada». Yo te repito la orden con el total, y cuando digas «es todo» pasamos al pago.'],
+  [/\b(?:cuanto\s+(?:se\s+)?tarda|cuanto\s+tiempo|en\s+cuanto\s+tiempo|how\s+long)\b/, () => 'En cuanto confirmes, tu orden pasa directo a cocina.' + sigue()],
+  [/\b(?:(?:muchas\s+)?gracias|te\s+lo\s+agradezco|thank\s+you|thanks)\b/, () => 'Con mucho gusto.' + (S.cart.length ? ' ¿Algo más o confirmamos?' : '')],
+  [/\b(?:adios|hasta\s+luego|nos\s+vemos|bye|goodbye)\b/, () => 'Gracias por venir a Tortas Tortuga. ¡Que te vaya muy bien!'],
+  [/^(?:si|claro|ok|okay|va|sale|por\s+favor|simon|yes|sure)\s*$/, () => S.cart.length ? 'Va. ¿Algo más o confirmamos?' : 'Claro. Dime qué te anoto.'],
+  [/^(?:no|nop|nel|no\s+gracias|no\s+thanks)\s*$/, () => S.cart.length ? 'De acuerdo. Cuando quieras, di «es todo» y pasamos al pago.' : 'De acuerdo. Aquí estoy cuando quieras ordenar.'],
+];
+// La respuesta del guion para una frase que NO trae productos del menú; null si no es una de estas frases.
+function charla(texto){
+  const t = norm(texto).replace(/[¿?¡!.,;:]+/g, ' ').replace(/\s+/g, ' ').trim();
+  if (!t || t.split(' ').length > 12 || MENU.some(p => p.kw.test(t))) return null;
+  for (const [re, f] of GUION) if (re.test(t)) return (ES_SALUDO.test(t) && !S.saludado ? buenas() + '. ' : '') + f();
+  if (ES_SALUDO.test(t) && t.split(' ').length <= 5){ return '¡' + buenas() + '! Bienvenido a Tortas Tortuga.' + sigue(); }
+  return null;
+}
 const CIERRA = /^\s*(?:ya\s+)?(?:(?:eso\s+)?(?:es|ser[ií]a)\s+todo|confirm(?:o|a|ar|amos|ado)?|listo|nada\s+m[aá]s|s[oó]lo\s+eso|es\s+lo\s+[uú]nico|(?:quiero\s+|voy\s+a\s+|vamos\s+a\s+)?pagar|c[oó]brame|that'?s\s+(?:all|it)|checkout|pay)\b/i;
 const PIDE_ORDENES = /\b(?:mis|las|ver|mu[eé]strame|ens[eé][nñ]ame|[uú]ltimas?)\s+(?:[uú]ltimas?\s+)?(?:[oó]rdenes|pedidos|orders)\b/i;
 async function decir(texto){
@@ -217,6 +245,11 @@ async function decir(texto){
     nova((S.nombre ? 'Gracias, ' + S.nombre + '. ' : 'Va sin nombre. ') + 'Son ' + money(totalDe(S.cart)) + '. Elige cómo pagar.');
     return confirmar();
   }
+  const platica = charla(texto);
+  if (platica){ S.saludado = true; nova(platica); render(); return bajar(); }
+  // «Buenas tardes, me das dos originales»: se devuelve el saludo y se toma la orden.
+  const saludo = ES_SALUDO.test(norm(texto)) && !S.saludado ? buenas() + '. ' : '';
+  if (saludo) S.saludado = true;
   if (PIDE_ORDENES.test(texto) && !S.cart.length){ nova(MIAS.length ? 'Estas son tus últimas órdenes.' : 'Todavía no hay órdenes en este dispositivo.'); S.tab = 'ordenes'; return render(); }
   let r = null;
   if (CEREBRO){
@@ -231,7 +264,7 @@ async function decir(texto){
     if (r.nombre) S.nombre = r.nombre;
     if (r.entrega) S.entrega = r.entrega;
     if (r.confirmar){ if (pedirNombre()) return; nova('Perfecto. Son ' + money(totalDe(S.cart)) + '. Elige cómo pagar.'); return confirmar(); }
-    nova(r.respuesta);
+    nova(saludo + r.respuesta);
   } else if (CIERRA.test(texto) && texto.split(/\s+/).length <= 6){
     // Sin el cerebro (o si falló): «es todo», «confirmo», «quiero pagar»… cierran la orden igual.
     if (!S.cart.length) nova('Todavía no llevas nada. Dime qué te preparo, por ejemplo: una original triple.');
@@ -249,7 +282,7 @@ async function decir(texto){
       if (igual) igual.qty += x.qty; else S.cart.push(x);
       nuevos++;
     }
-    nova(respuesta(nuevos));
+    nova(saludo + respuesta(nuevos));
   }
   render(); bajar();
 }
@@ -257,15 +290,16 @@ const bajar = () => { const c = document.querySelector('.chat'); if (c) c.scroll
 // NOVA contesta por escrito y en voz alta.
 function nova(t){ S.chat.push({q:'nova', t}); hablar(t); }
 function hablar(t){
-  if (!S.voz || !window.speechSynthesis) return;
+  if (!S.voz || !window.speechSynthesis) return seguirEscuchando(600);
   try {
     speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(t.replace(/\$(\d+)\.00/g, '$1 dólares').replace(/\$(\d+)\.(\d\d)/g, '$1 dólares con $2').replace(/w\//g, 'con ').replace(/[·#]/g, ' '));
     u.lang = 'es-US'; u.rate = 1.05;
     const v = speechSynthesis.getVoices().find(x => /^es[-_](US|MX)/i.test(x.lang)) || speechSynthesis.getVoices().find(x => /^es/i.test(x.lang));
     if (v) u.voice = v;
+    u.onend = u.onerror = () => seguirEscuchando();
     speechSynthesis.speak(u);
-  } catch (e) {}
+  } catch (e) { seguirEscuchando(); }
 }
 function respuesta(nuevos){
   if (!nuevos) return 'No alcancé a entender eso. Dime el nombre de la torta o la bebida, por ejemplo: una original triple.';
@@ -289,7 +323,7 @@ function menuCompleto(){
         return h('button',{class:'chip' + (n ? ' pick' : ''), 'aria-label':'Agregar ' + p.n + ' ' + v[0], onclick:() => agregar(p.id, vi)}, (n ? n + ' × ' : '+ ') + v[0] + ' · ' + money(v[1])); })))));
   });
 }
-function confirmar(){ S.pideNombre = false; S.paso = 2; S.tConfirm = Date.now(); render(); }
+function confirmar(){ continua = false; clearTimeout(espera); S.pideNombre = false; S.paso = 2; S.tConfirm = Date.now(); render(); }
 // Antes de cobrar, NOVA pregunta a nombre de quién va la orden (una sola vez; se puede contestar «así está bien»).
 function pedirNombre(){
   if (S.nombre.trim() || S.pideNombre) return false;
@@ -361,7 +395,7 @@ function pagar(){
   };
   if (m.auto){ S.pagando = true; render(); setTimeout(cerrar, 1400); } else cerrar();
 }
-function nueva(){ aviso = ''; if (location.search) history.replaceState(null, '', location.pathname); Object.assign(S, {paso:1, chat:[], cart:[], nombre:'', entrega:'recoger', metodo:null, menu:false, orden:null, t0:null, pideNombre:false}); render(); }
+function nueva(){ aviso = ''; if (location.search) history.replaceState(null, '', location.pathname); Object.assign(S, {paso:1, chat:[], cart:[], nombre:'', entrega:'recoger', metodo:null, menu:false, orden:null, t0:null, pideNombre:false, saludado:false}); render(); }
 function textoComprobante(o){
   return ['Tortas Tortuga · Comprobante ' + o.folio, hora(o.creada) + ' · ' + o.nombre + ' · ' + (o.entrega === 'domicilio' ? 'A domicilio' : 'Para recoger'), '',
     ...o.items.map(L).map(i => i.qty + ' x ' + i.n + ' (' + i.v + ') ' + money(i.precio * i.qty)), '',
@@ -370,18 +404,46 @@ function textoComprobante(o){
 
 // ───────── Voz ─────────
 let rec = null, escuchando = false, vozMsg = '';
+// Conversación continua («en tiempo real»): se toca el micrófono una vez y de ahí NOVA y el cliente platican por turnos;
+// al terminar de hablar NOVA, el micrófono se abre solo. Se detiene al tocar el micrófono, al pasar al pago
+// o tras dos silencios seguidos. Mientras NOVA habla no se escucha, para que no se oiga a sí misma.
+let continua = false, silencios = 0, oyo = false, espera = null;
+function seguirEscuchando(ms){
+  clearTimeout(espera);
+  if (!continua || escuchando || S.tab !== 'cliente' || S.paso !== 1) return;
+  espera = setTimeout(() => {
+    if (!continua || escuchando || S.tab !== 'cliente' || S.paso !== 1) return;
+    // Si NOVA sigue hablando o pensando, se espera otro poco (hay navegadores que no avisan cuando termina de hablar).
+    if (pensando || (window.speechSynthesis && speechSynthesis.speaking)) return seguirEscuchando(500);
+    escuchar();
+  }, ms || 250);
+}
 function microfono(){
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR){ vozMsg = 'La voz no está disponible en este navegador. Escribe tu orden o toca un ejemplo.'; return render(); }
-  if (escuchando){ rec.stop(); return; }
+  if (escuchando || continua){ continua = false; clearTimeout(espera); if (window.speechSynthesis) speechSynthesis.cancel(); if (escuchando) rec.stop(); vozMsg = ''; return render(); }
+  continua = S.manos !== false; silencios = 0;
+  // Primera vez en la plática: NOVA saluda en voz alta y después escucha.
+  if (continua && S.voz && window.speechSynthesis && !S.chat.length && !S.saludado){ S.saludado = true; vozMsg = 'NOVA te saluda…'; render(); return hablar(SALUDO); }
   if (window.speechSynthesis) speechSynthesis.cancel();
-  rec = new SR(); rec.lang = 'es-US'; rec.interimResults = false;
-  rec.onstart = () => { escuchando = true; vozMsg = 'Te escucho…'; render(); };
-  rec.onresult = e => { vozMsg = ''; decir(e.results[0][0].transcript); };
-  rec.onerror = e => { vozMsg = (e.error === 'not-allowed' || e.error === 'audio-capture' || e.error === 'service-not-allowed')
-    ? 'No hay acceso al micrófono aquí. Escribe tu orden o toca un ejemplo.' : 'No te escuché bien. Intenta otra vez.'; };
-  rec.onend = () => { escuchando = false; if (vozMsg === 'Te escucho…') vozMsg = ''; render(); };
-  try { rec.start(); } catch (e) { vozMsg = 'No se pudo iniciar el micrófono. Escribe tu orden.'; render(); }
+  escuchar();
+}
+function escuchar(){
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR || escuchando) return;
+  rec = new SR(); rec.lang = 'es-US'; rec.interimResults = false; oyo = false;
+  rec.onstart = () => { escuchando = true; vozMsg = continua ? 'Te escucho… (toca el micrófono para terminar)' : 'Te escucho…'; render(); };
+  rec.onresult = e => { oyo = true; silencios = 0; vozMsg = ''; decir(e.results[0][0].transcript); };
+  rec.onerror = e => {
+    const sinPermiso = e.error === 'not-allowed' || e.error === 'audio-capture' || e.error === 'service-not-allowed';
+    if (sinPermiso) continua = false;
+    vozMsg = sinPermiso ? 'No hay acceso al micrófono aquí. Escribe tu orden o toca un ejemplo.' : continua ? '' : 'No te escuché bien. Intenta otra vez.'; };
+  rec.onend = () => {
+    escuchando = false; if (vozMsg.startsWith('Te escucho…')) vozMsg = '';
+    // Silencio: una oportunidad más; al segundo, se suelta el micrófono.
+    if (continua && !oyo){ if (++silencios >= 2){ continua = false; vozMsg = 'Dejé de escuchar. Toca el micrófono para seguir.'; } else seguirEscuchando(300); }
+    render(); };
+  try { rec.start(); } catch (e) { continua = false; vozMsg = 'No se pudo iniciar el micrófono. Escribe tu orden.'; render(); }
 }
 
 // ───────── Vistas ─────────
@@ -407,7 +469,7 @@ function listaCarrito(editable){
   });
 }
 function pasoHabla(){
-  const mic = h('button',{class:'mic' + (escuchando ? ' live' : ''), 'aria-label': escuchando ? 'Detener' : 'Hablar con NOVA', onclick:microfono}); mic.innerHTML = MIC;
+  const mic = h('button',{class:'mic' + (escuchando || continua ? ' live' : ''), 'aria-label': escuchando || continua ? 'Terminar la plática' : 'Hablar con NOVA', onclick:microfono}); mic.innerHTML = MIC;
   const input = h('input',{type:'text', id:'orden-texto', placeholder:'O escribe tu orden', 'aria-label':'Escribe tu orden', autocomplete:'off'});
   const listo = S.cart.length > 0 && S.cart.every(i => i.vi != null);
   return h('div',{class:'card'},
@@ -416,6 +478,7 @@ function pasoHabla(){
     h('div',{class:'talk'}, mic, h('form',{onsubmit:e => { e.preventDefault(); decir(input.value); }}, input, h('button',{class:'btn', type:'submit'}, 'Enviar'))),
     vozMsg && h('p',{class:'muted', role:'status'}, vozMsg),
     h('button',{class:'chip' + (S.voz ? ' pick' : ''), 'aria-pressed':String(S.voz), onclick:() => { S.voz = !S.voz; if (!S.voz && window.speechSynthesis) speechSynthesis.cancel(); render(); }}, S.voz ? 'NOVA habla en voz alta: sí' : 'NOVA habla en voz alta: no'),
+    h('button',{class:'chip' + (S.manos !== false ? ' pick' : ''), 'aria-pressed':String(S.manos !== false), title:'Encendida: tocas el micrófono una vez y platican por turnos. Apagada: tocas el micrófono cada vez que hablas.', onclick:() => { S.manos = S.manos === false; if (S.manos === false){ continua = false; clearTimeout(espera); } render(); }}, S.manos !== false ? 'Plática continua: sí' : 'Plática continua: no'),
     !S.cart.length && h('div',{}, h('h3',{}, 'Prueba con un ejemplo'), h('div',{class:'chips', style:'margin-top:8px'}, EJEMPLOS.map(t => h('button',{class:'chip', onclick:() => decir(t)}, t)))),
     h('button',{class:'btn', 'aria-expanded':String(S.menu), onclick:() => { S.menu = !S.menu; render(); }}, S.menu ? 'Ocultar el menú' : 'Ver el menú completo'),
     S.menu && menuCompleto(),
