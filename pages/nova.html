@@ -297,6 +297,7 @@ function hablar(t){
     u.lang = 'es-US'; u.rate = 1.05;
     const v = speechSynthesis.getVoices().find(x => /^es[-_](US|MX)/i.test(x.lang)) || speechSynthesis.getVoices().find(x => /^es/i.test(x.lang));
     if (v) u.voice = v;
+    hablaHasta = Date.now() + 4000 + t.length * 110;
     u.onend = u.onerror = () => seguirEscuchando();
     speechSynthesis.speak(u);
   } catch (e) { seguirEscuchando(); }
@@ -407,14 +408,18 @@ let rec = null, escuchando = false, vozMsg = '';
 // Conversación continua («en tiempo real»): se toca el micrófono una vez y de ahí NOVA y el cliente platican por turnos;
 // al terminar de hablar NOVA, el micrófono se abre solo. Se detiene al tocar el micrófono, al pasar al pago
 // o tras dos silencios seguidos. Mientras NOVA habla no se escucha, para que no se oiga a sí misma.
-let continua = false, silencios = 0, oyo = false, espera = null;
+let continua = false, silencios = 0, oyo = false, espera = null, hablaHasta = 0;
 function seguirEscuchando(ms){
   clearTimeout(espera);
   if (!continua || escuchando || S.tab !== 'cliente' || S.paso !== 1) return;
   espera = setTimeout(() => {
     if (!continua || escuchando || S.tab !== 'cliente' || S.paso !== 1) return;
     // Si NOVA sigue hablando o pensando, se espera otro poco (hay navegadores que no avisan cuando termina de hablar).
-    if (pensando || (window.speechSynthesis && speechSynthesis.speaking)) return seguirEscuchando(500);
+    if (pensando) return seguirEscuchando(500);
+    if (window.speechSynthesis && speechSynthesis.speaking){
+      if (Date.now() < hablaHasta) return seguirEscuchando(500);
+      speechSynthesis.cancel(); // se pasó del tiempo razonable: el navegador se atoró
+    }
     escuchar();
   }, ms || 250);
 }
@@ -423,8 +428,6 @@ function microfono(){
   if (!SR){ vozMsg = 'La voz no está disponible en este navegador. Escribe tu orden o toca un ejemplo.'; return render(); }
   if (escuchando || continua){ continua = false; clearTimeout(espera); if (window.speechSynthesis) speechSynthesis.cancel(); if (escuchando) rec.stop(); vozMsg = ''; return render(); }
   continua = S.manos !== false; silencios = 0;
-  // Primera vez en la plática: NOVA saluda en voz alta y después escucha.
-  if (continua && S.voz && window.speechSynthesis && !S.chat.length && !S.saludado){ S.saludado = true; vozMsg = 'NOVA te saluda…'; render(); return hablar(SALUDO); }
   if (window.speechSynthesis) speechSynthesis.cancel();
   escuchar();
 }
@@ -441,7 +444,7 @@ function escuchar(){
   rec.onend = () => {
     escuchando = false; if (vozMsg.startsWith('Te escucho…')) vozMsg = '';
     // Silencio: una oportunidad más; al segundo, se suelta el micrófono.
-    if (continua && !oyo){ if (++silencios >= 2){ continua = false; vozMsg = 'Dejé de escuchar. Toca el micrófono para seguir.'; } else seguirEscuchando(300); }
+    if (continua && !oyo){ if (++silencios >= 2){ continua = false; vozMsg = 'No escuché nada. Revisa que otra app o una llamada no esté usando el micrófono, y tócalo otra vez.'; } else seguirEscuchando(300); }
     render(); };
   try { rec.start(); } catch (e) { continua = false; vozMsg = 'No se pudo iniciar el micrófono. Escribe tu orden.'; render(); }
 }
