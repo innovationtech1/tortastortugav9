@@ -204,6 +204,7 @@ function nombreDicho(t){
 }
 const SIN_NOMBRE = /^\s*(?:no|nop|nel|sin nombre|as[ií]( nom[aá]s)?( est[aá] bien)?|no gracias|ninguno|nadie|no importa|no name|none|skip)\s*[.!]*\s*$/i;
 // Ver las últimas órdenes también se puede pedir hablando.
+const CIERRA = /^\s*(?:ya\s+)?(?:(?:eso\s+)?(?:es|ser[ií]a)\s+todo|confirm(?:o|a|ar|amos|ado)?|listo|nada\s+m[aá]s|s[oó]lo\s+eso|es\s+lo\s+[uú]nico|(?:quiero\s+|voy\s+a\s+|vamos\s+a\s+)?pagar|c[oó]brame|that'?s\s+(?:all|it)|checkout|pay)\b/i;
 const PIDE_ORDENES = /\b(?:mis|las|ver|mu[eé]strame|ens[eé][nñ]ame|[uú]ltimas?)\s+(?:[uú]ltimas?\s+)?(?:[oó]rdenes|pedidos|orders)\b/i;
 async function decir(texto){
   texto = texto.trim(); if (!texto || pensando) return;
@@ -231,6 +232,11 @@ async function decir(texto){
     if (r.entrega) S.entrega = r.entrega;
     if (r.confirmar){ if (pedirNombre()) return; nova('Perfecto. Son ' + money(totalDe(S.cart)) + '. Elige cómo pagar.'); return confirmar(); }
     nova(r.respuesta);
+  } else if (CIERRA.test(texto) && texto.split(/\s+/).length <= 6){
+    // Sin el cerebro (o si falló): «es todo», «confirmo», «quiero pagar»… cierran la orden igual.
+    if (!S.cart.length) nova('Todavía no llevas nada. Dime qué te preparo, por ejemplo: una original triple.');
+    else if (S.cart.some(i => i.vi == null)) nova('Antes de cobrar, elige la opción que falta de ' + byId(S.cart.find(i => i.vi == null).id).n + '.');
+    else { if (pedirNombre()) return; nova('Perfecto. Son ' + money(totalDe(S.cart)) + '. Elige cómo pagar.'); return confirmar(); }
   } else {
     let nuevos = 0;
     for (const x of interpretar(texto)){
@@ -558,8 +564,14 @@ if (hot && hot.ready) hot.ready(arrancar); else arrancar(hot && hot.data);
 (async () => {
   if (!/^https?:$/.test(location.protocol)) return;
   try {
-    const ctl = new AbortController(); setTimeout(() => ctl.abort(), 4000);
-    const r = await fetch('/api/nova/config', {signal:ctl.signal});
+    // El servidor puede tardar en despertar: dos intentos con más paciencia antes de quedarse en modo de prueba.
+    let r = null;
+    for (let n = 0; n < 2 && !r; n++){
+      const ctl = new AbortController(), t = setTimeout(() => ctl.abort(), 9000);
+      try { r = await fetch('/api/nova/config', {signal:ctl.signal}); } catch (e) { r = null; }
+      clearTimeout(t);
+    }
+    if (!r) return;
     const j = r.ok && (r.headers.get('content-type') || '').includes('json') ? await r.json() : null;
     if (!j) return;
     CEREBRO = !!j.cerebro;
