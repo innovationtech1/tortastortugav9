@@ -1,0 +1,360 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NOVA toma tu orden</title>
+<meta name="claude:search" content="Prototipo de la nueva versión de Tortas Tortuga donde NOVA toma la orden por voz o texto, el cliente paga y recibe su comprobante. Incluye la vista de cocina y repartidor con la foto del pedido y una vista de medición con tiempos y ventas. Funciona en modo de prueba: no guarda pedidos reales ni cobra dinero.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,600;12..96,800&family=Figtree:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+/* Un solo tema oscuro, el de la app actual. Columna de teléfono: el cliente hace todo con una mano. */
+:root{
+  color-scheme:dark;
+  --bg:#0d0f14; --surface:#171a22; --raised:#20242e; --line:#2c313d;
+  --text:#f6f4ef; --muted:#a2a8b6;
+  --orange:#FF5A00; --orange-soft:rgba(255,90,0,.14);
+  --good:#2fd17c; --warn:#f5b93a; --bad:#ff5d5d;
+  --display:"Bricolage Grotesque","Figtree",system-ui,sans-serif;
+  --body:"Figtree",system-ui,-apple-system,"Segoe UI",sans-serif;
+}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--text);font-family:var(--body);font-size:16px;line-height:1.45}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer}
+:focus-visible{outline:2px solid var(--orange);outline-offset:2px}
+.app{max-width:520px;margin:0 auto;padding:16px 16px 40px;display:flex;flex-direction:column;gap:16px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.brand{font-family:var(--display);font-weight:800;font-size:1.25rem;letter-spacing:-.01em}
+.brand span{color:var(--orange)}
+.pill{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:4px 10px;font-size:.78rem;font-weight:700;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
+.pill.good{color:var(--good);border-color:rgba(47,209,124,.4);background:rgba(47,209,124,.1)}
+.pill.warn{color:var(--warn);border-color:rgba(245,185,58,.4);background:rgba(245,185,58,.1)}
+.tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;background:var(--surface);padding:5px;border-radius:14px}
+.tabs button{border:0;background:transparent;border-radius:10px;padding:9px 4px;font-weight:700;font-size:.9rem;color:var(--muted)}
+.tabs button[aria-selected="true"]{background:var(--raised);color:var(--text)}
+.steps{display:flex;gap:8px;font-size:.82rem;font-weight:700;color:var(--muted)}
+.steps div{flex:1;border-top:3px solid var(--line);padding-top:6px}
+.steps div.on{border-color:var(--orange);color:var(--text)}
+.steps div.done{border-color:var(--good)}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:16px;padding:16px;display:flex;flex-direction:column;gap:12px}
+h2{font-family:var(--display);font-weight:800;font-size:1.35rem;margin:0;letter-spacing:-.01em;text-wrap:balance}
+h3{margin:0;font-size:.8rem;font-weight:700;color:var(--muted);text-transform:uppercase;letter-spacing:.06em}
+p{margin:0}
+.muted{color:var(--muted);font-size:.9rem}
+.chat{display:flex;flex-direction:column;gap:8px;max-height:210px;overflow-y:auto}
+.msg{max-width:88%;padding:9px 12px;border-radius:14px;font-size:.95rem}
+.msg.nova{background:var(--raised);align-self:flex-start;border-bottom-left-radius:4px}
+.msg.yo{background:var(--orange-soft);border:1px solid rgba(255,90,0,.35);align-self:flex-end;border-bottom-right-radius:4px}
+.talk{display:flex;gap:10px;align-items:center}
+.mic{flex:none;width:64px;height:64px;border-radius:50%;border:0;background:var(--orange);color:#fff;display:grid;place-items:center;box-shadow:0 6px 20px rgba(255,90,0,.35)}
+.mic svg{width:28px;height:28px}
+.mic.live{background:var(--bad);animation:pulse 1.2s infinite}
+@keyframes pulse{50%{box-shadow:0 0 0 12px rgba(255,93,93,.15)}}
+@media (prefers-reduced-motion:reduce){.mic.live{animation:none}}
+.talk form{flex:1;display:flex;gap:8px;min-width:0}
+input[type=text]{flex:1;min-width:0;background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:12px}
+.btn{border:1px solid var(--line);background:var(--raised);border-radius:12px;padding:11px 14px;font-weight:700}
+.btn.primary{background:var(--orange);border-color:var(--orange);color:#fff}
+.btn.big{padding:15px;font-size:1.05rem;width:100%}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1px solid var(--line);background:transparent;border-radius:999px;padding:6px 11px;font-size:.84rem;color:var(--text);text-align:left}
+.chip.pick{border-color:var(--orange);color:var(--orange)}
+.item{display:flex;flex-direction:column;gap:6px;padding:10px 0;border-top:1px solid var(--line)}
+.item:first-of-type{border-top:0}
+.row{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.row b{font-weight:700}
+.price{font-variant-numeric:tabular-nums;font-weight:700;white-space:nowrap}
+.qty{display:flex;align-items:center;gap:8px}
+.qty button{width:30px;height:30px;border-radius:8px;border:1px solid var(--line);background:var(--raised);font-weight:700;line-height:1}
+.total{display:flex;justify-content:space-between;align-items:baseline;border-top:1px dashed var(--line);padding-top:12px;font-weight:700}
+.total .price{font-family:var(--display);font-size:1.7rem;font-weight:800}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.seg button{border:1px solid var(--line);background:transparent;border-radius:10px;padding:10px;font-weight:700;color:var(--muted)}
+.seg button[aria-pressed="true"]{border-color:var(--orange);background:var(--orange-soft);color:var(--text)}
+.pay{display:flex;flex-direction:column;gap:8px}
+.pay button{display:flex;justify-content:space-between;align-items:center;gap:10px;border:1px solid var(--line);background:var(--bg);border-radius:12px;padding:13px 14px;text-align:left;font-weight:700}
+.pay button[aria-pressed="true"]{border-color:var(--orange);background:var(--orange-soft)}
+.pay small{font-weight:500;color:var(--muted)}
+.ticket{background:#fbf7ee;color:#1b1a17;border-radius:14px;padding:18px;display:flex;flex-direction:column;gap:10px;font-variant-numeric:tabular-nums}
+.ticket .folio{font-family:var(--display);font-weight:800;font-size:2.2rem;line-height:1}
+.ticket hr{border:0;border-top:1px dashed #b9b2a2;width:100%;margin:2px 0}
+.ticket .row{font-size:.98rem}
+.ticket .sub{font-size:.82rem;color:#6b665b}
+.stamp{align-self:flex-start;border:2px solid;border-radius:8px;padding:3px 10px;font-weight:800;font-size:.85rem;letter-spacing:.05em}
+.stamp.ok{color:#11834a}.stamp.due{color:#b26a00}
+.foto .lines{font-family:var(--display);font-weight:800;font-size:1.3rem;line-height:1.25}
+.foto .lines small{display:block;font-family:var(--body);font-weight:500;font-size:.85rem;color:#6b665b}
+.kpis{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.kpi{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px}
+.kpi b{display:block;font-family:var(--display);font-weight:800;font-size:1.7rem;font-variant-numeric:tabular-nums}
+.kpi span{font-size:.82rem;color:var(--muted)}
+table{width:100%;border-collapse:collapse;font-size:.88rem;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:8px 6px;border-top:1px solid var(--line)}
+th{color:var(--muted);font-weight:600;border-top:0}
+.scroll{overflow-x:auto}
+.note{font-size:.82rem;color:var(--muted);border-left:3px solid var(--warn);padding-left:10px}
+.spin{width:18px;height:18px;border:3px solid rgba(255,255,255,.3);border-top-color:#fff;border-radius:50%;display:inline-block;animation:sp .8s linear infinite;vertical-align:-3px;margin-right:8px}
+@keyframes sp{to{transform:rotate(360deg)}}
+</style>
+</head>
+<body>
+<div class="app" id="app"></div>
+
+<script>
+// ───────── Menú (copiado del menú inicial de la versión 9; al conectar se lee de Firebase) ─────────
+const ABC = [/triple/, /dobl|double/, /sencill|single|simple/];
+const MENU = [
+  {id:'hangover', n:'The Hangover Monster', kw:/hangover/, v:[['w/ 3 shrimps',13,/camaron|shrimp/],['Plain',11,/sol[ao]|plain|natural/]]},
+  {id:'miche', n:'Miche Tortuga', kw:/miche/, v:[['w/ 6 shrimp',15,/(6|seis|six) (camaron|shrimp)/],['w/ 3 shrimp',13,/(3|tres|three) (camaron|shrimp)/],['w/ japanese nuts & red onions',12,/cebolla|onion/],['w/ cucumber & japanese nuts',11,/pepino|cucumber/],['Plain',10,/sol[ao]|plain|natural|sencill/],['Cup, Ice and Michelada Mix',8,/mix|vaso/]]},
+  {id:'topochico', n:'TopoChico Preparado', kw:/topo ?chico/, v:[['w/ 6 shrimp & botana',12,/(6|seis|six) (camaron|shrimp)/],['w/ 3 shrimps & top',10,/(3|tres|three) (camaron|shrimp)/],['Plain',7,/sol[ao]|plain|natural|sencill/]]},
+  {id:'squirt', n:'El Squirt Ruso', kw:/squirt|ruso/, v:[['w/ 3 shrimps & red onions',12,/camaron|shrimp/],['Plain',10,/sol[ao]|plain|natural|sencill/]]},
+  {id:'shrimp-botana', n:'Shrimp Botana', kw:/botana de camaron|shrimp botana/, v:[['LG (15 shrimps)',20,/grande|large|15/],['MD (10 shrimps)',14,/median|medium|10|chic/]]},
+  {id:'botana-platter', n:'Botana Platter', kw:/platter|plato de botana/, v:[['LG',12,/grande|large/],['SM',8,/chic|small|pequen/]]},
+  {id:'botana-japonesa', n:'Botana Japonesa', kw:/japonesa|cacahuate/, v:[['LG',10,/grande|large/],['SM',6,/chic|small|pequen/]]},
+  {id:'cucumbersitos', n:'Cucumbersitos', kw:/cucumbersito|pepinito|pepinos/, v:[['LG',8,/grande|large/],['SM',4,/chic|small|pequen/]]},
+  {id:'double-t', n:'La Special Double T', kw:/(double|doble) t\b|special|especial/, inc:'2 sodas y chips incluidos', v:[['COMBO · 15 Slices',20]]},
+  {id:'kids', n:'Kids Tortuga', kw:/kids|nino|infantil/, inc:'Soda y chips incluidos', v:[['COMBO',9]]},
+  {id:'vegan', n:'Vegan Tortuga', kw:/vegan|vegetarian/, inc:'Soda y chips incluidos', v:[['COMBO A',13]]},
+  {id:'allmeat', n:'Only Meat No Veggies', kw:/pura carne|only meat|sin verdura|solo carne/, inc:'Soda y chips incluidos', v:[['A TRIPLE MEAT · 15 Slices',16,ABC[0]],['B DOUBLE MEAT · 12 Slices',15,ABC[1]],['C SINGLE MEAT · 9 Slices',13,ABC[2]]]},
+  {id:'pork', n:'Pork Head Chz Tortuga', kw:/pork|puerco|head/, inc:'Soda y chips incluidos', v:[['A TRIPLE MEAT · 12 Slices',17,ABC[0]],['B DOUBLE MEAT · 8 Slices',16,ABC[1]],['C SINGLE MEAT · 4 Slices',14,ABC[2]]]},
+  {id:'turkey', n:'Turkey or Ham Tortuga', kw:/turkey|pavo|ham\b|jamon/, inc:'Soda y chips incluidos', v:[['A TRIPLE MEAT · 9 Slices',17,ABC[0]],['B DOUBLE MEAT · 6 Slices',16,ABC[1]],['C SINGLE MEAT · 3 Slices',14,ABC[2]]]},
+  {id:'shrimp', n:'Shrimp Tortuga', kw:/camaron|shrimp/, inc:'Soda y chips incluidos', v:[['A DOUBLE SHRIMP · 10 Shrimps',20,/dobl|double|10|diez/],['B SINGLE · 5 Shrimps',17,/sencill|single|5|cinco/]]},
+  {id:'original', n:'Original Torta Tortuga', kw:/original/, inc:'Soda y chips incluidos', v:[['A TRIPLE MEAT · 9 Slices',17,ABC[0]],['B DOUBLE MEAT · 6 Slices',16,ABC[1]],['C SINGLE MEAT · 3 Slices',14,ABC[2]]]},
+  {id:'monster', n:'Monster', kw:/monster/, v:[['Bottle',4]]},
+  {id:'coke', n:'Mexican Coke', kw:/coca|coke/, v:[['Bottle',4]]},
+  {id:'gatorade', n:'Gatorade', kw:/gatorade/, v:[['Bottle',3]]},
+  {id:'soda', n:'Can Soda', kw:/soda|refresco/, v:[['Can',2]]},
+  {id:'water', n:'Water Bottle', kw:/agua|water/, v:[['Bottle',2]]},
+  {id:'chips', n:'Chips', kw:/chips|papas/, v:[['Bag',2]]}
+];
+const byId = id => MENU.find(p => p.id === id);
+const NUMS = {un:1,una:1,uno:1,one:1,a:1,dos:2,two:2,tres:3,three:3,cuatro:4,four:4,cinco:5,five:5,seis:6,six:6,siete:7,ocho:8,nueve:9,diez:10};
+const norm = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9,.; ]/g,' ').replace(/\s+/g,' ').trim();
+
+// Intérprete sencillo para el prototipo. En la versión conectada, esto lo hace el cerebro de NOVA.
+function interpretar(texto){
+  const out = [];
+  for (const seg of norm(texto).split(/\s*(?:[,.;]| y | and | tambien | mas )\s*/).filter(Boolean)){
+    let p = null, m = null;
+    for (const cand of MENU){ m = seg.match(cand.kw); if (m){ p = cand; break; } }
+    if (!p){ out.push({extra:seg}); continue; }
+    const antes = seg.slice(0, m.index).trim().split(' ').reverse();
+    let qty = 1;
+    for (const w of antes){ if (NUMS[w]){ qty = NUMS[w]; break; } if (/^\d+$/.test(w)){ qty = Math.min(+w, 20); break; } }
+    out.push({id:p.id, qty, vi:variante(p, seg.slice(m.index + m[0].length))});
+  }
+  return out;
+}
+function variante(p, txt){
+  if (p.v.length === 1) return 0;
+  const i = p.v.findIndex(v => v[2] && v[2].test(txt));
+  return i < 0 ? null : i;
+}
+
+// ───────── Estado ─────────
+let S = {tab:'cliente', paso:1, chat:[], cart:[], nombre:'', entrega:'recoger', metodo:null, pagando:false, orden:null, ordenes:[], folio:0, t0:null};
+const SALUDO = 'Hola, soy NOVA de Tortas Tortuga. ¿Qué te preparo hoy?';
+const EJEMPLOS = ['Dos originales triple carne y una michelada con 6 camarones','Una de pavo doble, una kids y dos cocas','Una torta de camarón y un topo chico preparado solo'];
+const METODOS = [
+  {id:'tarjeta', n:'Tarjeta', d:'Se confirma sola al instante', auto:true},
+  {id:'applepay', n:'Apple Pay', d:'Incluye Apple Cash', auto:true},
+  {id:'cashapp', n:'Cash App', d:'Se confirma sola al instante', auto:true},
+  {id:'efectivo', n:'Efectivo', d:'Pagas al recibir tu orden', auto:false},
+  {id:'venmo', n:'Venmo', d:'Próximamente', off:true},
+  {id:'zelle', n:'Zelle', d:'Próximamente', off:true}
+];
+const money = n => '$' + n.toFixed(2);
+const totalDe = cart => cart.reduce((s,i) => s + (i.vi == null ? 0 : byId(i.id).v[i.vi][1] * i.qty), 0);
+const seg = ms => ms == null ? '—' : (ms/1000).toFixed(0) + ' s';
+const hora = t => new Date(t).toLocaleTimeString('es-US',{hour:'numeric',minute:'2-digit'});
+
+function h(tag, attrs, ...kids){
+  const el = document.createElement(tag);
+  for (const [k,v] of Object.entries(attrs || {})){
+    if (k === 'class') el.className = v; else if (k.startsWith('on')) el.addEventListener(k.slice(2), v);
+    else if (v === true) el.setAttribute(k,''); else if (v !== false && v != null) el.setAttribute(k, v);
+  }
+  for (const k of kids.flat()) if (k != null && k !== false) el.append(k.nodeType ? k : document.createTextNode(k));
+  return el;
+}
+
+// ───────── Acciones ─────────
+function decir(texto){
+  texto = texto.trim(); if (!texto) return;
+  if (!S.t0) S.t0 = Date.now();
+  S.chat.push({q:'yo', t:texto});
+  const r = interpretar(texto); let nuevos = 0;
+  for (const x of r){
+    if (x.extra){
+      const ult = S.cart[S.cart.length - 1];
+      if (ult && ult.vi == null){ const vi = variante(byId(ult.id), ' ' + x.extra); if (vi != null){ ult.vi = vi; nuevos++; } }
+      continue;
+    }
+    const igual = S.cart.find(i => i.id === x.id && i.vi === x.vi && x.vi != null);
+    if (igual) igual.qty += x.qty; else S.cart.push(x);
+    nuevos++;
+  }
+  S.chat.push({q:'nova', t:respuesta(nuevos)});
+  render(); const c = document.querySelector('.chat'); if (c) c.scrollTop = c.scrollHeight;
+}
+function respuesta(nuevos){
+  if (!nuevos) return 'No alcancé a entender eso. Dime el nombre de la torta o la bebida, por ejemplo: una original triple.';
+  const falta = S.cart.find(i => i.vi == null);
+  if (falta) return 'Anotado. ¿Cuál ' + byId(falta.id).n + ' quieres? Elige una opción abajo.';
+  const n = S.cart.reduce((s,i) => s + i.qty, 0);
+  return 'Listo, llevas ' + n + (n === 1 ? ' producto' : ' productos') + ' por ' + money(totalDe(S.cart)) + '. ¿Algo más o confirmamos?';
+}
+function confirmar(){ S.paso = 2; S.tConfirm = Date.now(); render(); }
+function pagar(){
+  const m = METODOS.find(x => x.id === S.metodo);
+  const cerrar = () => {
+    S.folio++;
+    S.orden = {folio:'#' + String(S.folio).padStart(3,'0'), nombre:S.nombre.trim() || 'Cliente', entrega:S.entrega, items:S.cart, total:totalDe(S.cart),
+      metodo:m.n, pagada:m.auto, estado:'Nueva', creada:Date.now(), tOrden:S.tConfirm - S.t0, tPago:Date.now() - S.tConfirm};
+    S.ordenes.unshift(S.orden); S.pagando = false; S.paso = 3; render();
+  };
+  if (m.auto){ S.pagando = true; render(); setTimeout(cerrar, 1400); } else cerrar();
+}
+function nueva(){ Object.assign(S, {paso:1, chat:[], cart:[], nombre:'', entrega:'recoger', metodo:null, orden:null, t0:null}); render(); }
+function textoComprobante(o){
+  return ['Tortas Tortuga · Comprobante ' + o.folio, hora(o.creada) + ' · ' + o.nombre + ' · ' + (o.entrega === 'domicilio' ? 'A domicilio' : 'Para recoger'), '',
+    ...o.items.map(i => i.qty + ' x ' + byId(i.id).n + ' (' + byId(i.id).v[i.vi][0] + ') ' + money(byId(i.id).v[i.vi][1] * i.qty)), '',
+    'Total: ' + money(o.total), 'Pago: ' + o.metodo + ' · ' + (o.pagada ? 'PAGADA' : 'POR COBRAR')].join('\n');
+}
+
+// ───────── Voz ─────────
+let rec = null, escuchando = false, vozMsg = '';
+function microfono(){
+  const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SR){ vozMsg = 'La voz no está disponible en este navegador. Escribe tu orden o toca un ejemplo.'; return render(); }
+  if (escuchando){ rec.stop(); return; }
+  rec = new SR(); rec.lang = 'es-US'; rec.interimResults = false;
+  rec.onstart = () => { escuchando = true; vozMsg = 'Te escucho…'; render(); };
+  rec.onresult = e => { vozMsg = ''; decir(e.results[0][0].transcript); };
+  rec.onerror = e => { vozMsg = (e.error === 'not-allowed' || e.error === 'audio-capture' || e.error === 'service-not-allowed')
+    ? 'No hay acceso al micrófono aquí. Escribe tu orden o toca un ejemplo.' : 'No te escuché bien. Intenta otra vez.'; };
+  rec.onend = () => { escuchando = false; if (vozMsg === 'Te escucho…') vozMsg = ''; render(); };
+  try { rec.start(); } catch (e) { vozMsg = 'No se pudo iniciar el micrófono. Escribe tu orden.'; render(); }
+}
+
+// ───────── Vistas ─────────
+const MIC = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>';
+
+function vistaCliente(){
+  const pasos = h('div',{class:'steps'}, ['1 · Habla','2 · Paga','3 · Comprobante'].map((t,i) => h('div',{class: S.paso === i+1 ? 'on' : S.paso > i+1 ? 'done' : ''}, t)));
+  if (S.paso === 1) return [pasos, pasoHabla()];
+  if (S.paso === 2) return [pasos, pasoPaga()];
+  return [pasos, pasoComprobante()];
+}
+function listaCarrito(editable){
+  return S.cart.map(i => { const p = byId(i.id);
+    return h('div',{class:'item'},
+      h('div',{class:'row'}, h('b',{}, (editable ? '' : i.qty + ' × ') + p.n), h('span',{class:'price'}, i.vi == null ? '' : money(p.v[i.vi][1] * i.qty))),
+      i.vi == null
+        ? h('div',{class:'chips'}, p.v.map((v,vi) => h('button',{class:'chip pick', onclick:() => { i.vi = vi; S.chat.push({q:'nova', t:respuesta(1)}); render(); }}, v[0] + ' · ' + money(v[1]))))
+        : h('div',{class:'muted'}, p.v[i.vi][0] + (p.inc ? ' · ' + p.inc : '')),
+      editable && h('div',{class:'qty'},
+        h('button',{'aria-label':'Quitar uno de ' + p.n, onclick:() => { i.qty--; if (i.qty < 1) S.cart.splice(S.cart.indexOf(i),1); render(); }}, '−'),
+        h('span',{}, String(i.qty)),
+        h('button',{'aria-label':'Agregar uno de ' + p.n, onclick:() => { i.qty++; render(); }}, '+')));
+  });
+}
+function pasoHabla(){
+  const mic = h('button',{class:'mic' + (escuchando ? ' live' : ''), 'aria-label': escuchando ? 'Detener' : 'Hablar con NOVA', onclick:microfono}); mic.innerHTML = MIC;
+  const input = h('input',{type:'text', id:'orden-texto', placeholder:'O escribe tu orden', 'aria-label':'Escribe tu orden', autocomplete:'off'});
+  const listo = S.cart.length > 0 && S.cart.every(i => i.vi != null);
+  return h('div',{class:'card'},
+    h('h2',{}, 'Dile a NOVA qué quieres'),
+    h('div',{class:'chat'}, [{q:'nova', t:SALUDO}, ...S.chat].map(m => h('div',{class:'msg ' + m.q}, m.t))),
+    h('div',{class:'talk'}, mic, h('form',{onsubmit:e => { e.preventDefault(); decir(input.value); }}, input, h('button',{class:'btn', type:'submit'}, 'Enviar'))),
+    vozMsg && h('p',{class:'muted', role:'status'}, vozMsg),
+    !S.cart.length && h('div',{}, h('h3',{}, 'Prueba con un ejemplo'), h('div',{class:'chips', style:'margin-top:8px'}, EJEMPLOS.map(t => h('button',{class:'chip', onclick:() => decir(t)}, t)))),
+    S.cart.length > 0 && h('div',{}, h('h3',{}, 'Tu orden'), listaCarrito(true),
+      h('div',{class:'total'}, h('span',{}, 'Total'), h('span',{class:'price'}, money(totalDe(S.cart))))),
+    S.cart.length > 0 && h('input',{type:'text', id:'nombre', placeholder:'Tu nombre para la orden', 'aria-label':'Tu nombre', value:S.nombre, oninput:e => S.nombre = e.target.value}),
+    S.cart.length > 0 && h('div',{class:'seg'}, [['recoger','Para recoger'],['domicilio','A domicilio']].map(([k,t]) => h('button',{'aria-pressed':String(S.entrega === k), onclick:() => { S.entrega = k; render(); }}, t))),
+    S.entrega === 'domicilio' && S.cart.length > 0 && h('p',{class:'muted'}, 'El cargo de entrega ($5 o $10 según la distancia) se suma al conectar la ubicación.'),
+    S.cart.length > 0 && h('button',{class:'btn primary big', disabled:!listo, onclick:confirmar}, listo ? 'Confirmar y pagar ' + money(totalDe(S.cart)) : 'Elige las opciones que faltan'));
+}
+function pasoPaga(){
+  const m = METODOS.find(x => x.id === S.metodo);
+  const btn = h('button',{class:'btn primary big', disabled:!m || S.pagando, onclick:pagar});
+  if (S.pagando) btn.append(h('span',{class:'spin'}), 'Validando pago…');
+  else btn.append(!m ? 'Elige cómo pagar' : m.auto ? 'Pagar ' + money(totalDe(S.cart)) : 'Confirmar orden, pago al recibir');
+  return h('div',{class:'card'},
+    h('h2',{}, '¿Cómo quieres pagar?'),
+    h('div',{class:'total', style:'border:0;padding:0'}, h('span',{}, S.cart.reduce((s,i) => s + i.qty, 0) + ' productos'), h('span',{class:'price'}, money(totalDe(S.cart)))),
+    h('div',{class:'pay'}, METODOS.map(x => h('button',{'aria-pressed':String(S.metodo === x.id), disabled:!!x.off || S.pagando, onclick:() => { S.metodo = x.id; render(); }},
+      h('span',{}, x.n, h('br'), h('small',{}, x.d)), x.auto ? h('span',{class:'pill good'}, 'Automático') : x.off ? h('span',{class:'pill'}, 'Pendiente') : h('span',{class:'pill warn'}, 'Al entregar')))),
+    btn,
+    h('button',{class:'btn', disabled:S.pagando, onclick:() => { S.paso = 1; render(); }}, 'Cambiar mi orden'),
+    h('p',{class:'note'}, 'Modo de prueba: el pago es simulado y no se cobra dinero. Al conectar Stripe, aquí se abre el cobro real.'));
+}
+function ticket(o, cocina){
+  return h('div',{class:'ticket' + (cocina ? ' foto' : '')},
+    h('div',{class:'row'}, h('span',{class:'folio'}, o.folio), h('span',{class:'stamp ' + (o.pagada ? 'ok' : 'due')}, o.pagada ? 'PAGADA' : 'POR COBRAR')),
+    h('div',{class:'sub'}, hora(o.creada) + ' · ' + o.nombre + ' · ' + (o.entrega === 'domicilio' ? 'A domicilio' : 'Para recoger')),
+    h('hr'),
+    cocina
+      ? h('div',{class:'lines'}, o.items.map(i => h('div',{}, i.qty + ' × ' + byId(i.id).n, h('small',{}, byId(i.id).v[i.vi][0]))))
+      : o.items.map(i => h('div',{class:'row'}, h('span',{}, i.qty + ' × ' + byId(i.id).n, h('br'), h('span',{class:'sub'}, byId(i.id).v[i.vi][0])), h('span',{class:'price'}, money(byId(i.id).v[i.vi][1] * i.qty)))),
+    h('hr'),
+    h('div',{class:'row'}, h('b',{}, 'Total'), h('b',{class:'price'}, money(o.total))),
+    h('div',{class:'sub'}, 'Pago: ' + o.metodo));
+}
+function pasoComprobante(){
+  const o = S.orden; const copiar = h('button',{class:'btn', onclick:async () => {
+    try { await navigator.clipboard.writeText(textoComprobante(o)); copiar.textContent = 'Comprobante copiado'; } catch (e) { copiar.textContent = 'No se pudo copiar aquí'; } }}, 'Copiar comprobante');
+  return h('div',{class:'card'},
+    h('h2',{}, o.pagada ? 'Pago recibido. Tu orden ya está en cocina.' : 'Orden recibida. Pagas al recibirla.'),
+    ticket(o), copiar,
+    h('button',{class:'btn', onclick:() => { S.tab = 'cocina'; render(); }}, 'Ver cómo le llega a cocina'),
+    h('button',{class:'btn primary big', onclick:nueva}, 'Nueva orden'));
+}
+const SIG = {Nueva:'En cocina', 'En cocina':'Lista', Lista:'Entregada'};
+function vistaCocina(){
+  if (!S.ordenes.length) return h('div',{class:'card'}, h('h2',{}, 'Cocina y repartidor'), h('p',{class:'muted'}, 'Aquí aparece la foto de cada pedido en cuanto el cliente confirma. Haz una orden en la pestaña Cliente para verla.'));
+  return S.ordenes.map(o => h('div',{class:'card'},
+    h('div',{class:'row'}, h('h3',{}, 'Foto del pedido'), h('span',{class:'pill' + (o.estado === 'Entregada' ? ' good' : '')}, o.estado)),
+    ticket(o, true),
+    SIG[o.estado] && h('button',{class:'btn primary', onclick:() => { o.estado = SIG[o.estado]; if (o.estado === 'Entregada') o.tEntrega = Date.now() - o.creada; render(); }}, 'Pasar a: ' + SIG[o.estado]),
+    !o.pagada && h('button',{class:'btn', onclick:() => { o.pagada = true; render(); }}, 'Marcar cobrado en efectivo ' + money(o.total))));
+}
+function vistaMedicion(){
+  const os = S.ordenes, prom = k => os.length ? os.reduce((s,o) => s + (o[k] || 0), 0) / os.length : null;
+  const cobrado = os.filter(o => o.pagada).reduce((s,o) => s + o.total, 0), porCobrar = os.filter(o => !o.pagada).reduce((s,o) => s + o.total, 0);
+  return [
+    h('div',{class:'kpis'},
+      h('div',{class:'kpi'}, h('b',{}, String(os.length)), h('span',{}, 'Órdenes')),
+      h('div',{class:'kpi'}, h('b',{}, money(cobrado)), h('span',{}, 'Cobrado')),
+      h('div',{class:'kpi'}, h('b',{}, money(porCobrar)), h('span',{}, 'Por cobrar')),
+      h('div',{class:'kpi'}, h('b',{}, os.length ? money((cobrado + porCobrar) / os.length) : '—'), h('span',{}, 'Ticket promedio')),
+      h('div',{class:'kpi'}, h('b',{}, seg(prom('tOrden'))), h('span',{}, 'Tiempo para ordenar')),
+      h('div',{class:'kpi'}, h('b',{}, seg(prom('tPago'))), h('span',{}, 'Tiempo para pagar'))),
+    h('div',{class:'card'}, h('h3',{}, 'Cada orden'),
+      os.length ? h('div',{class:'scroll'}, h('table',{},
+        h('tr',{}, ['Folio','Total','Pago','Ordenar','Pagar','Estado'].map(t => h('th',{}, t))),
+        os.map(o => h('tr',{}, [o.folio, money(o.total), o.metodo + (o.pagada ? '' : ' (pend.)'), seg(o.tOrden), seg(o.tPago), o.estado].map(t => h('td',{}, t))))))
+      : h('p',{class:'muted'}, 'Todavía no hay órdenes en esta prueba.'),
+      h('p',{class:'note'}, 'Estos números son de esta prueba y se borran al cerrar la página. En la versión conectada salen de los pedidos reales.'))];
+}
+function render(){
+  const app = document.getElementById('app'), foco = document.activeElement && document.activeElement.id;
+  const vista = S.tab === 'cliente' ? vistaCliente() : S.tab === 'cocina' ? vistaCocina() : vistaMedicion();
+  app.replaceChildren(
+    h('header',{}, h('div',{class:'brand'}, 'Tortas Tortuga ', h('span',{}, '· NOVA')), h('span',{class:'pill warn'}, 'Modo de prueba')),
+    h('div',{class:'tabs', role:'tablist'}, [['cliente','Cliente'],['cocina','Cocina' + (S.ordenes.length ? ' (' + S.ordenes.length + ')' : '')],['medicion','Medición']].map(([k,t]) =>
+      h('button',{role:'tab', 'aria-selected':String(S.tab === k), onclick:() => { S.tab = k; render(); }}, t))),
+    ...[vista].flat());
+  if (foco && document.getElementById(foco)) document.getElementById(foco).focus();
+}
+// Conserva la prueba en curso si la página se vuelve a publicar mientras está abierta.
+const hot = window.claude && window.claude.hot;
+if (hot && hot.snapshot) hot.snapshot(() => ({...S, pagando:false}));
+const arrancar = d => { if (d && d.cart){ Object.assign(S, d); S.orden = S.ordenes.find(o => S.orden && o.folio === S.orden.folio) || null; } render(); };
+if (hot && hot.ready) hot.ready(arrancar); else arrancar(hot && hot.data);
+</script>
+</body>
+</html>
