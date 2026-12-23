@@ -247,6 +247,12 @@ async function decir(texto){
     nova((S.nombre ? 'Gracias, ' + S.nombre + '. ' : 'Va sin nombre. ') + 'Son ' + money(totalDe(S.cart)) + '. Elige cómo pagar.');
     return confirmar();
   }
+  // NOVA acaba de ofrecer una bebida o botana: «no» cierra la orden; «sí» a secas pregunta cuál; otra cosa se toma como pedido.
+  if (S.ofreciendo){
+    S.ofreciendo = false;
+    if (NO_QUIERE.test(texto)){ if (pedirNombre()) return; nova('Perfecto. Son ' + money(totalDe(S.cart)) + '. Elige cómo pagar.'); return confirmar(); }
+    if (SI_SOLO.test(texto)){ nova('Claro. ¿Cuál te agrego? Hay Miche Tortuga, TopoChico preparado, botana de camarón, botana japonesa y cucumbersitos.'); render(); return bajar(); }
+  }
   const platica = charla(texto);
   if (platica){ S.saludado = true; nova(platica); render(); return bajar(); }
   // «Buenas tardes, me das dos originales»: se devuelve el saludo y se toma la orden.
@@ -265,13 +271,13 @@ async function decir(texto){
     S.cart = r.carrito.filter(i => byId(i.id));
     if (r.nombre) S.nombre = r.nombre;
     if (r.entrega) S.entrega = r.entrega;
-    if (r.confirmar){ if (pedirNombre()) return; nova('Perfecto. Son ' + money(totalDe(S.cart)) + '. Elige cómo pagar.'); return confirmar(); }
+    if (r.confirmar){ if (ofrecerAlgo() || pedirNombre()) return; nova('Perfecto. Son ' + money(totalDe(S.cart)) + '. Elige cómo pagar.'); return confirmar(); }
     nova(saludo + r.respuesta);
   } else if (CIERRA.test(texto) && texto.split(/\s+/).length <= 6){
     // Sin el cerebro (o si falló): «es todo», «confirmo», «quiero pagar»… cierran la orden igual.
     if (!S.cart.length) nova('Todavía no llevas nada. Dime qué te preparo, por ejemplo: una original triple.');
     else if (S.cart.some(i => i.vi == null)) nova('Antes de cobrar, elige la opción que falta de ' + byId(S.cart.find(i => i.vi == null).id).n + '.');
-    else { if (pedirNombre()) return; nova('Perfecto. Son ' + money(totalDe(S.cart)) + '. Elige cómo pagar.'); return confirmar(); }
+    else { if (ofrecerAlgo() || pedirNombre()) return; nova('Perfecto. Son ' + money(totalDe(S.cart)) + '. Elige cómo pagar.'); return confirmar(); }
   } else {
     let nuevos = 0;
     for (const x of interpretar(texto)){
@@ -328,6 +334,17 @@ function menuCompleto(){
 }
 function confirmar(){ continua = false; clearTimeout(espera); S.pideNombre = false; S.paso = 2; S.tConfirm = Date.now(); render(); }
 // Antes de cobrar, NOVA pregunta a nombre de quién va la orden (una sola vez; se puede contestar «así está bien»).
+// Venta sugerida: antes de cerrar por voz o texto, NOVA ofrece una sola vez una bebida preparada o una botana,
+// si la orden no trae ninguna. (Las tortas ya incluyen soda, por eso no se ofrece refresco.)
+const PREPARADAS = ['hangover','miche','topochico','squirt'];
+const NO_QUIERE = /^\s*(?:no+|nop|nel|no,? gracias|as[ií]( nom[aá]s)?( est[aá] bien)?|nada( m[aá]s)?|no,? (?:es|eso es|seria|sería) todo|(?:es|eso es|ser[ií]a) todo|solo eso|no thanks?|that'?s all)\s*[.!]*\s*$/i;
+const SI_SOLO = /^\s*(?:s[ií]+|claro|ok|okay|va|sale|bueno|por favor|s[ií],? por favor|yes|sure)\s*[.!]*\s*$/i;
+function ofrecerAlgo(){
+  if (S.ofrecio || !S.cart.length || S.cart.some(i => i.vi == null)) return false;
+  if (S.cart.some(i => PREPARADAS.includes(i.id) || byId(i.id).c === 'Botanas')) return false;
+  S.ofrecio = true; S.ofreciendo = true;
+  nova('Antes de cerrar, ¿te agrego una Miche Tortuga o una botana?'); render(); bajar(); return true;
+}
 function pedirNombre(){
   if (S.nombre.trim() || S.pideNombre) return false;
   S.pideNombre = true; nova('Perfecto. ¿A nombre de quién pongo la orden?'); render(); bajar(); return true;
@@ -398,7 +415,7 @@ function pagar(){
   };
   if (m.auto){ S.pagando = true; render(); setTimeout(cerrar, 1400); } else cerrar();
 }
-function nueva(){ aviso = ''; aviso2 = null; clearInterval(relojAviso); if (location.search) history.replaceState(null, '', location.pathname); Object.assign(S, {paso:1, chat:[], cart:[], nombre:'', entrega:'recoger', metodo:null, menu:false, orden:null, t0:null, pideNombre:false, saludado:false}); render(); }
+function nueva(){ aviso = ''; aviso2 = null; clearInterval(relojAviso); if (location.search) history.replaceState(null, '', location.pathname); Object.assign(S, {paso:1, chat:[], cart:[], nombre:'', entrega:'recoger', metodo:null, menu:false, orden:null, t0:null, pideNombre:false, saludado:false, ofrecio:false, ofreciendo:false}); render(); }
 function textoComprobante(o){
   return ['Tortas Tortuga · Comprobante ' + o.folio, hora(o.creada) + ' · ' + o.nombre + ' · ' + (o.entrega === 'domicilio' ? 'A domicilio' : 'Para recoger'), '',
     ...o.items.map(L).map(i => i.qty + ' x ' + i.n + ' (' + i.v + ') ' + money(i.precio * i.qty)), '',
