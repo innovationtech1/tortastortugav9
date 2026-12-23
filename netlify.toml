@@ -1,0 +1,7 @@
+# Nueva versión de Tortas Tortuga (NOVA pedidos). La app publicada en GitHub Pages no usa este archivo.
+[build]
+  publish = "."
+
+[functions]
+  directory = "netlify/functions"
+  node_bundler = "esbuild"

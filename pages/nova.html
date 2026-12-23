@@ -169,6 +169,7 @@ const METODOS = [
 ];
 const money = n => '$' + n.toFixed(2);
 const totalDe = cart => cart.reduce((s,i) => s + (i.vi == null ? 0 : byId(i.id).v[i.vi][1] * i.qty), 0);
+const L = i => i.n ? i : {n:byId(i.id).n, v:byId(i.id).v[i.vi][0], qty:i.qty, precio:byId(i.id).v[i.vi][1]};
 const seg = ms => ms == null ? '—' : (ms/1000).toFixed(0) + ' s';
 const hora = t => new Date(t).toLocaleTimeString('es-US',{hour:'numeric',minute:'2-digit'});
 
@@ -225,8 +226,38 @@ function menuCompleto(){
   });
 }
 function confirmar(){ S.paso = 2; S.tConfirm = Date.now(); render(); }
+// REAL se llena cuando el servidor de cobros responde; sin él la página trabaja en modo de prueba.
+let REAL = null, aviso = '';
+const api = async (ruta, init) => { const r = await fetch('/api/nova/' + ruta, init); const j = await r.json(); if (!r.ok) throw new Error(j.error || 'Error'); return j; };
+const deServidor = (j, id) => ({...j, id, creada:j.creada || Date.now(), tOrden:S.tConfirm && S.t0 ? S.tConfirm - S.t0 : null, tPago:S.tConfirm ? Date.now() - S.tConfirm : null});
+async function pagarReal(m){
+  S.pagando = true; aviso = ''; render();
+  try {
+    const r = await api('pedido', {method:'POST', headers:{'content-type':'application/json'},
+      body:JSON.stringify({items:S.cart.map(i => ({id:i.id, vi:i.vi, qty:i.qty})), nombre:S.nombre, entrega:S.entrega, metodo:m.auto ? 'stripe' : 'efectivo'})});
+    if (r.url) return location.assign(r.url);
+    S.orden = deServidor(await api('pedido/' + r.id), r.id); S.ordenes.unshift(S.orden); S.paso = 3;
+  } catch (e) { aviso = e.message === 'Failed to fetch' ? 'No hay conexión con el servidor. Intenta de nuevo.' : e.message; }
+  S.pagando = false; render();
+}
+// Al volver de Stripe: espera la confirmación automática del pago y muestra el comprobante.
+async function volverDeStripe(id, cancelado){
+  S.paso = 3; S.orden = null; aviso = cancelado ? '' : 'Validando tu pago…'; render();
+  for (let n = 0; n < 20; n++){
+    try {
+      const j = await api('pedido/' + encodeURIComponent(id));
+      S.orden = deServidor(j, id);
+      if (j.pagada || cancelado) break;
+    } catch (e) { if (n > 2){ aviso = e.message; break; } }
+    await new Promise(r => setTimeout(r, 1500));
+  }
+  if (S.orden){ aviso = cancelado ? 'No se completó el pago. Tu orden quedó por cobrar.' : S.orden.pagada ? '' : 'Tu pago sigue en proceso. Esta pantalla no lo ha confirmado todavía.'; S.ordenes.unshift(S.orden); }
+  else if (!aviso) aviso = 'No encontré esa orden.';
+  render();
+}
 function pagar(){
   const m = METODOS.find(x => x.id === S.metodo);
+  if (REAL) return pagarReal(m);
   const cerrar = () => {
     S.folio++;
     S.orden = {folio:'#' + String(S.folio).padStart(3,'0'), nombre:S.nombre.trim() || 'Cliente', entrega:S.entrega, items:S.cart, total:totalDe(S.cart),
@@ -235,10 +266,10 @@ function pagar(){
   };
   if (m.auto){ S.pagando = true; render(); setTimeout(cerrar, 1400); } else cerrar();
 }
-function nueva(){ Object.assign(S, {paso:1, chat:[], cart:[], nombre:'', entrega:'recoger', metodo:null, menu:false, orden:null, t0:null}); render(); }
+function nueva(){ aviso = ''; if (location.search) history.replaceState(null, '', location.pathname); Object.assign(S, {paso:1, chat:[], cart:[], nombre:'', entrega:'recoger', metodo:null, menu:false, orden:null, t0:null}); render(); }
 function textoComprobante(o){
   return ['Tortas Tortuga · Comprobante ' + o.folio, hora(o.creada) + ' · ' + o.nombre + ' · ' + (o.entrega === 'domicilio' ? 'A domicilio' : 'Para recoger'), '',
-    ...o.items.map(i => i.qty + ' x ' + byId(i.id).n + ' (' + byId(i.id).v[i.vi][0] + ') ' + money(byId(i.id).v[i.vi][1] * i.qty)), '',
+    ...o.items.map(L).map(i => i.qty + ' x ' + i.n + ' (' + i.v + ') ' + money(i.precio * i.qty)), '',
     'Total: ' + money(o.total), 'Pago: ' + o.metodo + ' · ' + (o.pagada ? 'PAGADA' : 'POR COBRAR')].join('\n');
 }
 
@@ -310,7 +341,9 @@ function pasoPaga(){
       h('span',{}, x.n, h('br'), h('small',{}, x.d)), x.auto ? h('span',{class:'pill good'}, 'Automático') : x.off ? h('span',{class:'pill'}, 'Pendiente') : h('span',{class:'pill warn'}, 'Al entregar')))),
     btn,
     h('button',{class:'btn', disabled:S.pagando, onclick:() => { S.paso = 1; render(); }}, 'Cambiar mi orden'),
-    h('p',{class:'note'}, 'Modo de prueba: el pago es simulado y no se cobra dinero. Al conectar Stripe, aquí se abre el cobro real.'));
+    aviso && h('p',{class:'note', role:'alert'}, aviso),
+    !REAL && h('p',{class:'note'}, 'Modo de prueba: el pago es simulado y no se cobra dinero. Al conectar Stripe, aquí se abre el cobro real.'),
+    REAL && !REAL.cobroReal && h('p',{class:'note'}, 'Stripe en modo de prueba: usa la tarjeta 4242 4242 4242 4242. No se cobra dinero.'));
 }
 function ticket(o, cocina){
   return h('div',{class:'ticket' + (cocina ? ' foto' : '')},
@@ -318,17 +351,20 @@ function ticket(o, cocina){
     h('div',{class:'sub'}, hora(o.creada) + ' · ' + o.nombre + ' · ' + (o.entrega === 'domicilio' ? 'A domicilio' : 'Para recoger')),
     h('hr'),
     cocina
-      ? h('div',{class:'lines'}, o.items.map(i => h('div',{}, i.qty + ' × ' + byId(i.id).n, h('small',{}, byId(i.id).v[i.vi][0]))))
-      : o.items.map(i => h('div',{class:'row'}, h('span',{}, i.qty + ' × ' + byId(i.id).n, h('br'), h('span',{class:'sub'}, byId(i.id).v[i.vi][0])), h('span',{class:'price'}, money(byId(i.id).v[i.vi][1] * i.qty)))),
+      ? h('div',{class:'lines'}, o.items.map(L).map(i => h('div',{}, i.qty + ' × ' + i.n, h('small',{}, i.v))))
+      : o.items.map(L).map(i => h('div',{class:'row'}, h('span',{}, i.qty + ' × ' + i.n, h('br'), h('span',{class:'sub'}, i.v)), h('span',{class:'price'}, money(i.precio * i.qty)))),
     h('hr'),
     h('div',{class:'row'}, h('b',{}, 'Total'), h('b',{class:'price'}, money(o.total))),
     h('div',{class:'sub'}, 'Pago: ' + o.metodo));
 }
 function pasoComprobante(){
-  const o = S.orden; const copiar = h('button',{class:'btn', onclick:async () => {
+  const o = S.orden;
+  if (!o) return h('div',{class:'card'}, h('h2',{}, aviso || 'Buscando tu orden…'), h('button',{class:'btn primary big', onclick:nueva}, 'Nueva orden'));
+  const copiar = h('button',{class:'btn', onclick:async () => {
     try { await navigator.clipboard.writeText(textoComprobante(o)); copiar.textContent = 'Comprobante copiado'; } catch (e) { copiar.textContent = 'No se pudo copiar aquí'; } }}, 'Copiar comprobante');
   return h('div',{class:'card'},
     h('h2',{}, o.pagada ? 'Pago recibido. Tu orden ya está en cocina.' : 'Orden recibida. Pagas al recibirla.'),
+    aviso && h('p',{class:'note', role:'status'}, aviso),
     ticket(o), copiar,
     h('button',{class:'btn', onclick:() => { S.tab = 'cocina'; render(); }}, 'Ver cómo le llega a cocina'),
     h('button',{class:'btn primary big', onclick:nueva}, 'Nueva orden'));
@@ -364,7 +400,7 @@ function render(){
   const app = document.getElementById('app'), foco = document.activeElement && document.activeElement.id;
   const vista = S.tab === 'cliente' ? vistaCliente() : S.tab === 'cocina' ? vistaCocina() : vistaMedicion();
   app.replaceChildren(
-    h('header',{}, h('div',{class:'brand'}, 'Tortas Tortuga ', h('span',{}, '· NOVA')), h('span',{class:'pill warn'}, 'Modo de prueba')),
+    h('header',{}, h('div',{class:'brand'}, 'Tortas Tortuga ', h('span',{}, '· NOVA')), h('span',{class:'pill ' + (REAL && REAL.cobroReal ? 'good' : 'warn')}, !REAL ? 'Modo de prueba' : REAL.cobroReal ? 'Cobro real' : 'Stripe de prueba')),
     h('div',{class:'tabs', role:'tablist'}, [['cliente','Cliente'],['cocina','Cocina' + (S.ordenes.length ? ' (' + S.ordenes.length + ')' : '')],['medicion','Medición']].map(([k,t]) =>
       h('button',{role:'tab', 'aria-selected':String(S.tab === k), onclick:() => { S.tab = k; render(); }}, t))),
     ...[vista].flat());
@@ -375,6 +411,19 @@ const hot = window.claude && window.claude.hot;
 if (hot && hot.snapshot) hot.snapshot(() => ({...S, pagando:false}));
 const arrancar = d => { if (d && d.cart){ Object.assign(S, d); S.orden = S.ordenes.find(o => S.orden && o.folio === S.orden.folio) || null; } render(); };
 if (hot && hot.ready) hot.ready(arrancar); else arrancar(hot && hot.data);
+// Busca el servidor de cobros. Si no contesta (por ejemplo, en la vista previa), la página sigue en modo de prueba.
+(async () => {
+  if (!/^https?:$/.test(location.protocol)) return;
+  try {
+    const ctl = new AbortController(); setTimeout(() => ctl.abort(), 4000);
+    const r = await fetch('/api/nova/config', {signal:ctl.signal});
+    const j = r.ok && (r.headers.get('content-type') || '').includes('json') ? await r.json() : null;
+    if (!j || !j.conectado) return;
+    REAL = j; render();
+    const q = new URLSearchParams(location.search);
+    if (q.get('pedido')) volverDeStripe(q.get('pedido'), q.get('cancelado') === '1');
+  } catch (e) {}
+})();
 </script>
 </body>
 </html>
