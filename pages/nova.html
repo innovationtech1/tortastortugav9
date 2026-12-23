@@ -30,8 +30,21 @@ header{display:flex;align-items:center;justify-content:space-between;gap:12px;fl
 .pill{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:4px 10px;font-size:.78rem;font-weight:700;border:1px solid var(--line);color:var(--muted);white-space:nowrap}
 .pill.good{color:var(--good);border-color:rgba(47,209,124,.4);background:rgba(47,209,124,.1)}
 .pill.warn{color:var(--warn);border-color:rgba(245,185,58,.4);background:rgba(245,185,58,.1)}
-.tabs{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;background:var(--surface);padding:5px;border-radius:14px}
-.tabs button{border:0;background:transparent;border-radius:10px;padding:9px 4px;font-weight:700;font-size:.9rem;color:var(--muted)}
+.tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:4px;background:var(--surface);padding:5px;border-radius:14px}
+.tabs button{border:0;background:transparent;border-radius:10px;padding:9px 2px;font-weight:700;font-size:.82rem;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mia{border-top:1px solid rgba(255,255,255,.09);padding:10px 0}
+.mia summary{display:flex;align-items:center;gap:10px;cursor:pointer;list-style:none}
+.mia summary::-webkit-details-marker{display:none}
+.mia-folio{font-family:var(--display);font-weight:800;font-size:1.15rem;min-width:3.2ch}
+.mia-quien{flex:1 1 auto;min-width:0;display:flex;flex-direction:column}
+.mia-quien b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mia[open] summary{margin-bottom:10px}
+.mia .mia-quien .sub{font-size:.8rem;color:var(--muted)}
+.mia summary .stamp{font-size:.68rem;padding:2px 6px;border-width:1.5px;white-space:nowrap}
+.mia summary .stamp.ok{color:#3ddc84}.mia summary .stamp.due{color:#ffb454}
+.mia summary .pill{white-space:nowrap}
+.mia-estado{flex:none;display:flex;flex-direction:column;align-items:flex-end;gap:5px}
+.mia-estado .stamp{align-self:flex-end}
 .tabs button[aria-selected="true"]{background:var(--raised);color:var(--text)}
 .steps{display:flex;gap:8px;font-size:.82rem;font-weight:700;color:var(--muted)}
 .steps div{flex:1;border-top:3px solid var(--line);padding-top:6px}
@@ -184,10 +197,26 @@ function h(tag, attrs, ...kids){
 }
 
 // ───────── Acciones ─────────
+// El nombre que dictan para la orden: sin «a nombre de», «me llamo», «soy»…; máximo 40 letras.
+function nombreDicho(t){
+  const n = t.replace(/[.,;:!¡?¿]+/g, ' ').replace(/^\s*(?:(?:est[aá]\s+)?a\s+nombre\s+de|pon(?:la|le|lo)?\s+a\s+nombre\s+de|mi\s+nombre\s+es|me\s+llamo|yo\s+soy|soy|es\s+para|para|my\s+name\s+is|it'?s\s+for|i\s+am|i'?m)\s+/i, '').replace(/\s+/g, ' ').trim();
+  return n.split(' ').slice(0, 4).map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ').slice(0, 40);
+}
+const SIN_NOMBRE = /^\s*(?:no|nop|nel|sin nombre|as[ií]( nom[aá]s)?( est[aá] bien)?|no gracias|ninguno|nadie|no importa|no name|none|skip)\s*[.!]*\s*$/i;
+// Ver las últimas órdenes también se puede pedir hablando.
+const PIDE_ORDENES = /\b(?:mis|las|ver|mu[eé]strame|ens[eé][nñ]ame|[uú]ltimas?)\s+(?:[uú]ltimas?\s+)?(?:[oó]rdenes|pedidos|orders)\b/i;
 async function decir(texto){
   texto = texto.trim(); if (!texto || pensando) return;
   if (!S.t0) S.t0 = Date.now();
   S.chat.push({q:'yo', t:texto});
+  // NOVA preguntó a nombre de quién va la orden: lo que sigue es el nombre (o «así está bien»).
+  if (S.pideNombre){
+    S.pideNombre = false;
+    if (!SIN_NOMBRE.test(texto)) S.nombre = nombreDicho(texto) || S.nombre;
+    nova((S.nombre ? 'Gracias, ' + S.nombre + '. ' : 'Va sin nombre. ') + 'Son ' + money(totalDe(S.cart)) + '. Elige cómo pagar.');
+    return confirmar();
+  }
+  if (PIDE_ORDENES.test(texto) && !S.cart.length){ nova(MIAS.length ? 'Estas son tus últimas órdenes.' : 'Todavía no hay órdenes en este dispositivo.'); S.tab = 'ordenes'; return render(); }
   let r = null;
   if (CEREBRO){
     pensando = true; render(); bajar();
@@ -200,7 +229,7 @@ async function decir(texto){
     S.cart = r.carrito.filter(i => byId(i.id));
     if (r.nombre) S.nombre = r.nombre;
     if (r.entrega) S.entrega = r.entrega;
-    if (r.confirmar){ nova('Perfecto. Son ' + money(totalDe(S.cart)) + '. Elige cómo pagar.'); return confirmar(); }
+    if (r.confirmar){ if (pedirNombre()) return; nova('Perfecto. Son ' + money(totalDe(S.cart)) + '. Elige cómo pagar.'); return confirmar(); }
     nova(r.respuesta);
   } else {
     let nuevos = 0;
@@ -254,7 +283,38 @@ function menuCompleto(){
         return h('button',{class:'chip' + (n ? ' pick' : ''), 'aria-label':'Agregar ' + p.n + ' ' + v[0], onclick:() => agregar(p.id, vi)}, (n ? n + ' × ' : '+ ') + v[0] + ' · ' + money(v[1])); })))));
   });
 }
-function confirmar(){ S.paso = 2; S.tConfirm = Date.now(); render(); }
+function confirmar(){ S.pideNombre = false; S.paso = 2; S.tConfirm = Date.now(); render(); }
+// Antes de cobrar, NOVA pregunta a nombre de quién va la orden (una sola vez; se puede contestar «así está bien»).
+function pedirNombre(){
+  if (S.nombre.trim() || S.pideNombre) return false;
+  S.pideNombre = true; nova('Perfecto. ¿A nombre de quién pongo la orden?'); render(); bajar(); return true;
+}
+// Las últimas órdenes tomadas en este dispositivo: se guardan aquí mismo para poder revisarlas después.
+const CLAVE_MIAS = 'tt-nova-ordenes', MAX_MIAS = 5;
+let MIAS = [];
+try { const v = JSON.parse(localStorage.getItem(CLAVE_MIAS) || '[]'); if (Array.isArray(v)) MIAS = v.filter(o => o && o.folio && Array.isArray(o.items)).slice(0, MAX_MIAS); } catch (e) {}
+const claveDe = o => o.id || o.folio + '·' + o.creada;
+function guardarMias(){ try { localStorage.setItem(CLAVE_MIAS, JSON.stringify(MIAS)); } catch (e) {} }
+function anotarMia(o){
+  if (!o || !o.folio) return;
+  const copia = {...o, items:o.items.map(L)};
+  MIAS = [copia, ...MIAS.filter(x => claveDe(x) !== claveDe(copia))].slice(0, MAX_MIAS); guardarMias();
+}
+// Pone al día lo guardado: en modo de prueba con lo que pasa en esta página; conectado, con el servidor.
+function refrescarMias(){
+  let cambio = false;
+  MIAS = MIAS.map(m => { const o = S.ordenes.find(x => claveDe(x) === claveDe(m)); if (!o || (o.estado === m.estado && o.pagada === m.pagada)) return m; cambio = true; return {...m, estado:o.estado, pagada:o.pagada}; });
+  if (cambio) guardarMias();
+}
+let miasPedidas = 0;
+async function traerMias(){
+  if (!REAL || Date.now() - miasPedidas < 8000) return; miasPedidas = Date.now();
+  let cambio = false;
+  for (const m of MIAS.filter(x => x.id)){
+    try { const j = await api('pedido/' + encodeURIComponent(m.id)); if (j.estado !== m.estado || j.pagada !== m.pagada){ m.estado = j.estado; m.pagada = j.pagada; cambio = true; } } catch (e) {}
+  }
+  if (cambio){ guardarMias(); if (S.tab === 'ordenes') render(); }
+}
 // REAL se llena cuando el servidor de cobros responde; sin él la página trabaja en modo de prueba.
 let REAL = null, CEREBRO = false, pensando = false, aviso = '';
 const api = async (ruta, init) => { const r = await fetch('/api/nova/' + ruta, init); const j = await r.json(); if (!r.ok) throw new Error(j.error || 'Error'); return j; };
@@ -265,7 +325,7 @@ async function pagarReal(m){
     const r = await api('pedido', {method:'POST', headers:{'content-type':'application/json'},
       body:JSON.stringify({items:S.cart.map(i => ({id:i.id, vi:i.vi, qty:i.qty})), nombre:S.nombre, entrega:S.entrega, metodo:m.auto ? 'stripe' : 'efectivo', tOrden:S.tConfirm && S.t0 ? S.tConfirm - S.t0 : null})});
     if (r.url) return location.assign(r.url);
-    S.orden = deServidor(await api('pedido/' + r.id), r.id); S.ordenes.unshift(S.orden); S.paso = 3; hablar('Orden ' + S.orden.folio.replace('#','número ') + ' recibida. Se paga al entregar.');
+    S.orden = deServidor(await api('pedido/' + r.id), r.id); S.ordenes.unshift(S.orden); anotarMia(S.orden); S.paso = 3; hablar('Orden ' + S.orden.folio.replace('#','número ') + ' recibida. Se paga al entregar.');
   } catch (e) { aviso = e.message === 'Failed to fetch' ? 'No hay conexión con el servidor. Intenta de nuevo.' : e.message; }
   S.pagando = false; render();
 }
@@ -280,7 +340,7 @@ async function volverDeStripe(id, cancelado){
     } catch (e) { if (n > 2){ aviso = e.message; break; } }
     await new Promise(r => setTimeout(r, 1500));
   }
-  if (S.orden){ aviso = cancelado ? 'No se completó el pago. Tu orden quedó por cobrar.' : S.orden.pagada ? '' : 'Tu pago sigue en proceso. Esta pantalla no lo ha confirmado todavía.'; S.ordenes.unshift(S.orden); }
+  if (S.orden){ aviso = cancelado ? 'No se completó el pago. Tu orden quedó por cobrar.' : S.orden.pagada ? '' : 'Tu pago sigue en proceso. Esta pantalla no lo ha confirmado todavía.'; S.ordenes.unshift(S.orden); anotarMia(S.orden); }
   else if (!aviso) aviso = 'No encontré esa orden.';
   render();
 }
@@ -291,11 +351,11 @@ function pagar(){
     S.folio++;
     S.orden = {folio:'#' + String(S.folio).padStart(3,'0'), nombre:S.nombre.trim() || 'Cliente', entrega:S.entrega, items:S.cart, total:totalDe(S.cart),
       metodo:m.n, pagada:m.auto, estado:'Nueva', creada:Date.now(), tOrden:S.tConfirm - S.t0, tPago:Date.now() - S.tConfirm};
-    S.ordenes.unshift(S.orden); S.pagando = false; S.paso = 3; render();
+    S.ordenes.unshift(S.orden); anotarMia(S.orden); S.pagando = false; S.paso = 3; render();
   };
   if (m.auto){ S.pagando = true; render(); setTimeout(cerrar, 1400); } else cerrar();
 }
-function nueva(){ aviso = ''; if (location.search) history.replaceState(null, '', location.pathname); Object.assign(S, {paso:1, chat:[], cart:[], nombre:'', entrega:'recoger', metodo:null, menu:false, orden:null, t0:null}); render(); }
+function nueva(){ aviso = ''; if (location.search) history.replaceState(null, '', location.pathname); Object.assign(S, {paso:1, chat:[], cart:[], nombre:'', entrega:'recoger', metodo:null, menu:false, orden:null, t0:null, pideNombre:false}); render(); }
 function textoComprobante(o){
   return ['Tortas Tortuga · Comprobante ' + o.folio, hora(o.creada) + ' · ' + o.nombre + ' · ' + (o.entrega === 'domicilio' ? 'A domicilio' : 'Para recoger'), '',
     ...o.items.map(L).map(i => i.qty + ' x ' + i.n + ' (' + i.v + ') ' + money(i.precio * i.qty)), '',
@@ -358,7 +418,7 @@ function pasoHabla(){
     S.cart.length > 0 && h('input',{type:'text', id:'nombre', placeholder:'Tu nombre para la orden', 'aria-label':'Tu nombre', value:S.nombre, oninput:e => S.nombre = e.target.value}),
     S.cart.length > 0 && h('div',{class:'seg'}, [['recoger','Para recoger'],['domicilio','A domicilio']].map(([k,t]) => h('button',{'aria-pressed':String(S.entrega === k), onclick:() => { S.entrega = k; render(); }}, t))),
     S.entrega === 'domicilio' && S.cart.length > 0 && h('p',{class:'muted'}, 'El cargo de entrega ($5 o $10 según la distancia) se suma al conectar la ubicación.'),
-    S.cart.length > 0 && h('button',{class:'btn primary big', disabled:!listo, onclick:confirmar}, listo ? 'Confirmar y pagar ' + money(totalDe(S.cart)) : 'Elige las opciones que faltan'));
+    S.cart.length > 0 && h('button',{class:'btn primary big', disabled:!listo, onclick:() => { if (!pedirNombre()) confirmar(); }}, listo ? 'Confirmar y pagar ' + money(totalDe(S.cart)) : 'Elige las opciones que faltan'));
 }
 function pasoPaga(){
   const m = METODOS.find(x => x.id === S.metodo);
@@ -431,6 +491,23 @@ function pedirPin(){
     REAL.cocina && h('form',{class:'talk', onsubmit:e => { e.preventDefault(); PIN = input.value.trim(); try { sessionStorage.setItem('nova-pin', PIN); } catch (x) {} cocinaMsg = ''; render(); }}, input, h('button',{class:'btn primary', type:'submit'}, 'Entrar')),
     cocinaMsg && h('p',{class:'note', role:'alert'}, cocinaMsg));
 }
+// Últimas órdenes de este dispositivo: de un vistazo quién la pidió, cuánto es y cómo va; al abrirla, su comprobante.
+function vistaOrdenes(){
+  refrescarMias(); traerMias();
+  if (!MIAS.length) return h('div',{class:'card'}, h('h2',{}, 'Últimas órdenes'), h('p',{class:'muted'}, 'Aquí aparecen las últimas ' + MAX_MIAS + ' órdenes tomadas en este dispositivo. Haz una en la pestaña Cliente para verla.'));
+  return h('div',{class:'card'},
+    h('h2',{}, 'Últimas órdenes'),
+    h('p',{class:'muted'}, 'Las últimas ' + MAX_MIAS + ' tomadas en este dispositivo. Toca una para ver su comprobante.'),
+    MIAS.map(o => h('details',{class:'mia'},
+      h('summary',{},
+        h('span',{class:'mia-folio'}, o.folio),
+        h('span',{class:'mia-quien'}, h('b',{}, o.nombre || 'Cliente'), h('span',{class:'sub'}, hora(o.creada) + ' · ' + o.items.reduce((s,i) => s + i.qty, 0) + ' art. · ' + money(o.total))),
+        h('span',{class:'mia-estado'},
+          h('span',{class:'pill' + (o.estado === 'Entregada' ? ' good' : '')}, o.estado || 'Nueva'),
+          h('span',{class:'stamp ' + (o.pagada ? 'ok' : 'due')}, o.pagada ? 'PAGADA' : 'POR COBRAR'))),
+      ticket(o))),
+    h('button',{class:'btn primary big', onclick:() => { S.tab = 'cliente'; nueva(); }}, 'Nueva orden'));
+}
 function vistaCocina(){
   if (REAL && !PIN) return pedirPin();
   const aviso2 = cocinaMsg && h('p',{class:'note', role:'alert'}, cocinaMsg);
@@ -463,10 +540,10 @@ function vistaMedicion(){
 }
 function render(){
   const app = document.getElementById('app'), foco = document.activeElement && document.activeElement.id;
-  const vista = S.tab === 'cliente' ? vistaCliente() : S.tab === 'cocina' ? vistaCocina() : vistaMedicion();
+  const vista = S.tab === 'cliente' ? vistaCliente() : S.tab === 'ordenes' ? vistaOrdenes() : S.tab === 'cocina' ? vistaCocina() : vistaMedicion();
   app.replaceChildren(
     h('header',{}, h('div',{class:'brand'}, 'Tortas Tortuga ', h('span',{}, '· NOVA')), h('span',{class:'pill ' + (REAL && REAL.cobroReal ? 'good' : 'warn')}, !REAL ? 'Modo de prueba' : REAL.cobroReal ? 'Cobro real' : 'Stripe de prueba'), CEREBRO && h('span',{class:'pill good'}, 'NOVA conectada')),
-    h('div',{class:'tabs', role:'tablist'}, [['cliente','Cliente'],['cocina','Cocina' + (S.ordenes.length ? ' (' + S.ordenes.length + ')' : '')],['medicion','Medición']].map(([k,t]) =>
+    h('div',{class:'tabs', role:'tablist'}, [['cliente','Cliente'],['ordenes','Órdenes' + (MIAS.length ? ' (' + MIAS.length + ')' : '')],['cocina','Cocina' + (S.ordenes.length ? ' (' + S.ordenes.length + ')' : '')],['medicion','Medición']].map(([k,t]) =>
       h('button',{role:'tab', 'aria-selected':String(S.tab === k), onclick:() => { S.tab = k; render(); }}, t))),
     ...[vista].flat());
   if (foco && document.getElementById(foco)) document.getElementById(foco).focus();
