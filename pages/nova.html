@@ -175,7 +175,33 @@ function variante(p, txt){
 // ───────── Estado ─────────
 let S = {voz:true, tab:'cliente', paso:1, chat:[], cart:[], nombre:'', entrega:'recoger', metodo:null, menu:false, pagando:false, orden:null, ordenes:[], folio:0, t0:null};
 const buenas = () => { const hh = new Date().getHours(); return hh < 12 ? 'Buenos días' : hh < 19 ? 'Buenas tardes' : 'Buenas noches'; };
-const SALUDO = buenas() + ', bienvenido a Tortas Tortuga. Soy NOVA y con gusto te atiendo. ¿Qué te preparo hoy?';
+// Ocho maneras de abrir una orden: NOVA escoge una al azar en cada orden nueva, sin repetir la anterior.
+const APERTURAS = [
+  b => b + ', bienvenido a Tortas Tortuga. Soy NOVA y con gusto te atiendo. ¿Qué te preparo hoy?',
+  b => '¡' + b + '! Qué gusto tenerte en Tortas Tortuga. Soy NOVA. ¿Qué se te antoja hoy?',
+  b => b + ', gracias por venir a Tortas Tortuga. Soy NOVA, ¿con qué empezamos tu orden?',
+  b => '¡Hola, ' + b.toLowerCase() + '! Soy NOVA de Tortas Tortuga. Dime qué te preparo y yo lo anoto.',
+  b => b + ' y bienvenido. Aquí NOVA, a tus órdenes. ¿Qué te vamos a preparar?',
+  b => '¡' + b + '! Soy NOVA, de Tortas Tortuga. ¿Ya sabes qué vas a pedir, o te recomiendo algo?',
+  b => b + ', pásale. Soy NOVA y estoy para servirte. ¿Qué torta se te antoja?',
+  b => '¡Bienvenido a Tortas Tortuga! ' + b + ', soy NOVA. Cuando gustes, dime tu orden.',
+];
+// Lo mismo cuando el cliente saluda primero.
+const BIENVENIDAS = [
+  b => '¡' + b + '! Bienvenido a Tortas Tortuga.',
+  b => '¡' + b + '! Qué gusto saludarte.',
+  b => '¡Hola, ' + b.toLowerCase() + '! Con gusto te atiendo.',
+  b => '¡' + b + '! Gracias por venir.',
+  b => '¡' + b + '! Estoy para servirte.',
+  b => '¡Hola! ' + b + ', bienvenido.',
+  b => '¡' + b + '! Aquí NOVA, a tus órdenes.',
+  b => '¡' + b + '! Qué bueno que viniste.',
+];
+let ultApertura = -1, ultBienvenida = -1;
+const alAzar = (lista, ult) => { let k; do { k = Math.floor(Math.random() * lista.length); } while (k === ult && lista.length > 1); return k; };
+function nuevaApertura(){ ultApertura = alAzar(APERTURAS, ultApertura); return APERTURAS[ultApertura](buenas()); }
+function bienvenida(){ ultBienvenida = alAzar(BIENVENIDAS, ultBienvenida); return BIENVENIDAS[ultBienvenida](buenas()); }
+let SALUDO = nuevaApertura();
 const EJEMPLOS = ['Dos originales triple carne y una michelada con 6 camarones','Una de pavo doble, una kids y dos cocas','Una torta de camarón y un topo chico preparado solo'];
 const METODOS = [
   {id:'tarjeta', n:'Tarjeta', d:'Se confirma sola al instante', auto:true},
@@ -213,7 +239,8 @@ const SIN_NOMBRE = /^\s*(?:no|nop|nel|sin nombre|as[ií]( nom[aá]s)?( est[aá] 
 // Lo que NOVA contesta a las frases más comunes de un cliente (saludos, cortesías, dudas sencillas) antes y
 // durante la orden. Se resuelve aquí mismo, sin gastar el cerebro, y siempre regresa a tomar la orden.
 const ES_SALUDO = /^(?:hola+|buen(?:as|os)?(?:\s+(?:dias|tardes|noches))?|que\s+tal|que\s+onda|hey|hi|hello|good\s+(?:morning|afternoon|evening))\b/;
-const sigue = () => S.cart.length ? ' ¿Algo más o confirmamos?' : ' ¿Qué te preparo hoy?';
+const QUE_PIDES = [' ¿Qué te preparo hoy?', ' ¿Qué se te antoja?', ' ¿Con qué empezamos tu orden?', ' Dime qué te anoto.'];
+const sigue = () => S.cart.length ? ' ¿Algo más o confirmamos?' : QUE_PIDES[Math.floor(Math.random() * QUE_PIDES.length)];
 const GUION = [
   [/\b(?:como\s+estas?|como\s+te\s+va|como\s+andas?|how\s+are\s+you)\b/, () => 'Muy bien, gracias por preguntar.' + sigue()],
   [/\b(?:quien\s+eres|como\s+te\s+llamas|eres\s+(?:un\s+)?(?:robot|una?\s+persona|humano)|who\s+are\s+you)\b/, () => 'Soy NOVA, la asistente de Tortas Tortuga. Yo tomo tu orden por voz.' + sigue()],
@@ -233,7 +260,7 @@ function charla(texto){
   const t = norm(texto).replace(/[¿?¡!.,;:]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (!t || t.split(' ').length > 12 || MENU.some(p => p.kw.test(t))) return null;
   for (const [re, f] of GUION) if (re.test(t)) return (ES_SALUDO.test(t) && !S.saludado ? buenas() + '. ' : '') + f();
-  if (ES_SALUDO.test(t) && t.split(' ').length <= 5){ return '¡' + buenas() + '! Bienvenido a Tortas Tortuga.' + sigue(); }
+  if (ES_SALUDO.test(t) && t.split(' ').length <= 5){ return bienvenida() + sigue(); }
   return null;
 }
 const CIERRA = /^\s*(?:ya\s+)?(?:(?:eso\s+)?(?:es|ser[ií]a)\s+todo|confirm(?:o|a|ar|amos|ado)?|listo|nada\s+m[aá]s|s[oó]lo\s+eso|es\s+lo\s+[uú]nico|(?:quiero\s+|voy\s+a\s+|vamos\s+a\s+)?pagar|c[oó]brame|that'?s\s+(?:all|it)|checkout|pay)\b/i;
@@ -506,7 +533,7 @@ function pagar(){
   };
   if (m.auto){ S.pagando = true; render(); setTimeout(cerrar, 1400); } else cerrar();
 }
-function nueva(){ aviso = ''; aviso2 = null; clearInterval(relojAviso); if (location.search) history.replaceState(null, '', location.pathname); Object.assign(S, {paso:1, chat:[], cart:[], nombre:'', entrega:'recoger', metodo:null, menu:false, orden:null, t0:null, pideNombre:false, saludado:false, ofrecio:false, ofreciendo:false, pideNota:null}); render(); }
+function nueva(){ SALUDO = nuevaApertura(); aviso = ''; aviso2 = null; clearInterval(relojAviso); if (location.search) history.replaceState(null, '', location.pathname); Object.assign(S, {paso:1, chat:[], cart:[], nombre:'', entrega:'recoger', metodo:null, menu:false, orden:null, t0:null, pideNombre:false, saludado:false, ofrecio:false, ofreciendo:false, pideNota:null}); render(); }
 function textoComprobante(o){
   return ['Tortas Tortuga · Comprobante ' + o.folio, hora(o.creada) + ' · ' + o.nombre + ' · ' + (o.entrega === 'domicilio' ? 'A domicilio' : 'Para recoger'), '',
     ...o.items.map(L).map(i => i.qty + ' x ' + i.n + ' (' + i.v + ') ' + money(i.precio * i.qty) + (i.nota ? '\n   Nota: ' + i.nota : '')), '',
