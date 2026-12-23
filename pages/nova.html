@@ -175,7 +175,7 @@ function variante(p, txt){
 // ───────── Estado ─────────
 let S = {voz:true, tab:'cliente', paso:1, chat:[], cart:[], nombre:'', entrega:'recoger', metodo:null, menu:false, pagando:false, orden:null, ordenes:[], folio:0, t0:null};
 const buenas = () => { const hh = new Date().getHours(); return hh < 12 ? 'Buenos días' : hh < 19 ? 'Buenas tardes' : 'Buenas noches'; };
-const SALUDO = buenas() + ', soy NOVA de Tortas Tortuga. ¿Qué te preparo hoy?';
+const SALUDO = buenas() + ', bienvenido a Tortas Tortuga. Soy NOVA y con gusto te atiendo. ¿Qué te preparo hoy?';
 const EJEMPLOS = ['Dos originales triple carne y una michelada con 6 camarones','Una de pavo doble, una kids y dos cocas','Una torta de camarón y un topo chico preparado solo'];
 const METODOS = [
   {id:'tarjeta', n:'Tarjeta', d:'Se confirma sola al instante', auto:true},
@@ -326,7 +326,19 @@ async function decir(texto){
 }
 const bajar = () => { const c = document.querySelector('.chat'); if (c) c.scrollTop = c.scrollHeight; };
 // NOVA contesta por escrito y en voz alta.
-function nova(t){ S.chat.push({q:'nova', t}); hablar(t); }
+// Tono de servicio: las mismas respuestas, dichas con cortesía de mostrador (se aplica a todo lo que NOVA contesta).
+const CORTESIAS = ['Claro que sí. ', 'Con mucho gusto. ', 'Perfecto. '];
+function amable(t){
+  return t.replace(/(^|\. )Llevas /, (m, a) => a + CORTESIAS[S.chat.length % CORTESIAS.length] + 'Llevas ')
+    .replace('No alcancé a entender eso.', 'Disculpa, no alcancé a entender eso.')
+    .replace('¿Algo más o confirmamos?', '¿Te ofrezco algo más, o confirmamos tu orden?')
+    .replace('¿A nombre de quién pongo la orden?', '¿A nombre de quién pongo tu orden, por favor?')
+    .replace('Elige cómo pagar.', 'Elige cómo pagar, por favor.')
+    .replace(/^Gracias, /, 'Muchas gracias, ')
+    .replace(/^Anotado/, 'Con gusto, anotado')
+    .replace('Todavía no llevas nada.', 'Con gusto te atiendo; todavía no llevas nada.');
+}
+function nova(t){ t = amable(t); S.chat.push({q:'nova', t}); hablar(t); }
 // Lo que NOVA dice en voz alta es más corto que lo que escribe: sin el número de rebanadas ni las letras del combo,
 // para que la orden avance rápido. En pantalla se sigue viendo el detalle completo.
 function paraVoz(t){
@@ -346,7 +358,7 @@ function hablar(t){
   try {
     speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(paraVoz(t));
-    u.lang = 'es-US'; u.rate = 1.2;
+    u.lang = 'es-US'; u.rate = 1.2; u.pitch = 1.08;
     const v = mejorVoz();
     if (v) u.voice = v;
     hablaHasta = Date.now() + 4000 + t.length * 95;
