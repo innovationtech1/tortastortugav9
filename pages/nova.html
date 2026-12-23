@@ -297,15 +297,29 @@ async function decir(texto){
 const bajar = () => { const c = document.querySelector('.chat'); if (c) c.scrollTop = c.scrollHeight; };
 // NOVA contesta por escrito y en voz alta.
 function nova(t){ S.chat.push({q:'nova', t}); hablar(t); }
+// Lo que NOVA dice en voz alta es más corto que lo que escribe: sin el número de rebanadas ni las letras del combo,
+// para que la orden avance rápido. En pantalla se sigue viendo el detalle completo.
+function paraVoz(t){
+  return t.replace(/\s*·\s*\d+\s*Slices/gi, '')
+    .replace(/\bA TRIPLE MEAT\b/g, 'triple').replace(/\bB DOUBLE MEAT\b/g, 'doble').replace(/\bC SINGLE MEAT\b/g, 'sencilla')
+    .replace(/\bCOMBO( [A-C])?\b/g, '').replace(/\b(LG|MD|SM)\b/g, m => ({LG:'grande', MD:'mediana', SM:'chica'}[m])).replace(/\bPlain\b/g, 'sola').replace(/\bBottle\b/g, '')
+    .replace(/\$(\d+)\.00/g, '$1 dólares').replace(/\$(\d+)\.(\d\d)/g, '$1 dólares con $2').replace(/w\//g, 'con ').replace(/[·#«»]/g, ' ').replace(/\s+([.,])/g, '$1').replace(/\s+/g, ' ');
+}
+// La voz más natural que tenga el aparato: primero las «naturales» o de Google en español de EE. UU. o México.
+function mejorVoz(){
+  const es = speechSynthesis.getVoices().filter(x => /^es/i.test(x.lang));
+  const nota = x => (/natural|neural|online/i.test(x.name) ? 4 : 0) + (/google/i.test(x.name) ? 2 : 0) + (/^es[-_](US|MX)/i.test(x.lang) ? 3 : /^es[-_]419/i.test(x.lang) ? 2 : 0);
+  return es.sort((a, b) => nota(b) - nota(a))[0] || null;
+}
 function hablar(t){
   if (!S.voz || !window.speechSynthesis) return seguirEscuchando(600);
   try {
     speechSynthesis.cancel();
-    const u = new SpeechSynthesisUtterance(t.replace(/\$(\d+)\.00/g, '$1 dólares').replace(/\$(\d+)\.(\d\d)/g, '$1 dólares con $2').replace(/w\//g, 'con ').replace(/[·#]/g, ' '));
-    u.lang = 'es-US'; u.rate = 1.05;
-    const v = speechSynthesis.getVoices().find(x => /^es[-_](US|MX)/i.test(x.lang)) || speechSynthesis.getVoices().find(x => /^es/i.test(x.lang));
+    const u = new SpeechSynthesisUtterance(paraVoz(t));
+    u.lang = 'es-US'; u.rate = 1.2;
+    const v = mejorVoz();
     if (v) u.voice = v;
-    hablaHasta = Date.now() + 4000 + t.length * 110;
+    hablaHasta = Date.now() + 4000 + t.length * 95;
     u.onend = u.onerror = () => seguirEscuchando();
     speechSynthesis.speak(u);
   } catch (e) { seguirEscuchando(); }
