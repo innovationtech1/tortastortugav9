@@ -175,6 +175,7 @@ async function cargar() {
     // Agregar pedidos activos que NO esten ya en ventas (evitar duplicados)
     snapPed.forEach(d => {
       if (idsCerrados.has(d.id)) return;
+      if (d.data().prueba === true) return; // órdenes de prueba de NOVA: no cuentan en reportes
       _todosPedidos.push({ id: d.id, _origen: 'pedidos', ...d.data() });
     });
     // Agregar todas las ventas cerradas
