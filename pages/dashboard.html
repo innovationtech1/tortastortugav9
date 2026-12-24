@@ -181,7 +181,7 @@ document.getElementById('dash-fecha').textContent = _fechaBonita();
 
 // ── Calcular métricas del día ──
 function _calcular(pedidos) {
-    var hoy = pedidos.filter(function(p){ return esHoy(tsDe(p)) && !p.archivado; });
+    var hoy = pedidos.filter(function(p){ return esHoy(tsDe(p)) && !p.archivado && p.prueba !== true; }); // sin las órdenes de prueba de NOVA
 
     var ventasTotal = 0;
     var numVentas = 0;
