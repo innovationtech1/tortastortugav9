@@ -545,13 +545,22 @@ function anotarMia(o){
 // Pone al día lo guardado: en modo de prueba con lo que pasa en esta página; conectado, con el servidor.
 function refrescarMias(){
   let cambio = false;
-  MIAS = MIAS.map(m => { const o = S.ordenes.find(x => claveDe(x) === claveDe(m)); if (!o || (o.estado === m.estado && o.pagada === m.pagada)) return m; cambio = true; return {...m, estado:o.estado, pagada:o.pagada}; });
+  MIAS = MIAS.map(m => { const o = S.ordenes.find(x => claveDe(x) === claveDe(m)); if (!o || m.enBase || (o.estado === m.estado && o.pagada === m.pagada)) return m; cambio = true; return {...m, estado:o.estado, pagada:o.pagada}; });
   if (cambio) guardarMias();
 }
 let miasPedidas = 0;
 async function traerMias(){
-  if (!REAL || Date.now() - miasPedidas < 8000) return; miasPedidas = Date.now();
+  if (Date.now() - miasPedidas < 8000) return; miasPedidas = Date.now();
   let cambio = false;
+  if (!REAL){
+    const enBase = MIAS.filter(x => x.id && x.enBase); if (!enBase.length) return;
+    try { const F = await fb();
+      for (const m of enBase){ try { const d = await F.getDoc(F.doc(F.db, 'pedidos', m.id)); if (!d.exists()) continue; const e = estadoCorto(d.data().estado), pg = d.data().estadoPago === 'Pagado';
+        if (e !== m.estado || pg !== m.pagada){ m.estado = e; m.pagada = pg; cambio = true; const o = S.ordenes.find(x => x.id === m.id); if (o){ o.estado = e; o.pagada = pg; } } } catch (e) {} }
+    } catch (e) {}
+    if (cambio){ guardarMias(); if (S.tab === 'ordenes') render(); }
+    return;
+  }
   for (const m of MIAS.filter(x => x.id)){
     try { const j = await api('pedido/' + encodeURIComponent(m.id)); if (j.estado !== m.estado || j.pagada !== m.pagada){ m.estado = j.estado; m.pagada = j.pagada; cambio = true; } } catch (e) {}
   }
@@ -586,16 +595,63 @@ async function volverDeStripe(id, cancelado){
   else if (!aviso) aviso = 'No encontré esa orden.';
   render();
 }
+// ───────── Base real de Tortas Tortuga ─────────
+// Sin servidor de cobros, la orden se guarda directo en la base de datos real (colección «pedidos»), con el mismo
+// formato y el mismo folio del día que la pantalla Ordenar, para que salga en la Cocina real. El pago es simulado:
+// queda «Por pagar». Cada orden va marcada prueba:true para poder distinguirla y borrarla.
+// Con ?local=1 en la dirección no se toca la base (todo queda en este dispositivo).
+const SOLO_LOCAL = /[?&]local=1\b/.test(location.search);
+let _fb = null, BASE = null; // BASE: null = sin probar, true = guardando en la base real, false = no se pudo
+function fb(){
+  if (SOLO_LOCAL) return Promise.reject(new Error('local'));
+  return _fb || (_fb = Promise.all([import('../js/firebase-config.js'), import('https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js')]).then(([c, f]) => ({db:c.db, ...f})));
+}
+const diaLocal = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
+const estadoCorto = e => { const t = String(e || '').toLowerCase(); return t.includes('entreg') ? 'Entregada' : t.includes('listo') || t.includes('lista') ? 'Lista' : (t.includes('prepar') || t.includes('cocina')) ? 'En cocina' : 'Nueva'; };
+async function guardarEnBase(m){
+  const F = await fb();
+  const itemsData = [], novaItems = [];
+  for (const i of S.cart){
+    const x = L(i), nota = String(i.nota || '').replace(/[^\p{L}\p{N} ,.\-/]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 80);
+    novaItems.push({id:i.id, n:x.n, v:x.v, qty:i.qty, precio:x.precio, nota});
+    for (let k = 0; k < i.qty; k++) itemsData.push({nombre:x.n + ' (' + x.v + ')', precio:x.precio, modificaciones:nota ? [nota] : []});
+  }
+  const total = Math.round(totalDe(S.cart) * 100) / 100, nombre = S.nombre.trim().slice(0, 50) || 'Cliente';
+  // Folio del día: el mismo contador que usa la app real.
+  const ref = F.doc(F.db, 'contadores', 'folio_' + diaLocal());
+  const folio = await F.runTransaction(F.db, async t => { const d = await t.get(ref); const n = (d.exists() ? (d.data().valor || 0) : 0) + 1; t.set(ref, {valor:n, fecha:diaLocal()}, {merge:true}); return n; });
+  const folioStr = '#' + String(folio).padStart(3, '0');
+  const doc = await F.addDoc(F.collection(F.db, 'pedidos'), {
+    cliente:nombre + ' (PRUEBA NOVA)', tipoEntrega:S.entrega === 'domicilio' ? 'A domicilio' : 'Para recoger',
+    itemsData, novaItems, items:itemsData.map(i => i.nombre + (i.modificaciones.length ? ' (' + i.modificaciones.join(', ') + ')' : '') + ' - $' + i.precio.toFixed(2)).join(' | '),
+    total:'$' + total.toFixed(2), totalNum:total, desglose:{subtotal:total, descuento:0, impuesto:0, propina:0, total},
+    folio, folioStr, metodoPago:m.auto ? 'simulado' : 'efectivo', pagoSimulado:m.n, estadoPago:'Por pagar', estado:'Nuevo 🆕',
+    origen:'nova', prueba:true, uid:'nova', tOrden:S.tConfirm && S.t0 ? S.tConfirm - S.t0 : null,
+    tiempos:{recibida:Date.now(), enCocina:null, lista:null, entregada:null}, creado:F.serverTimestamp()});
+  return {id:doc.id, folio:folioStr};
+}
+// Borra de la base real las órdenes de prueba tomadas en este dispositivo (la regla pide archivarlas antes de borrar).
+let borrando = 0;
+async function borrarPruebas(){
+  const mias = MIAS.filter(o => o.id && o.enBase); let ok = 0;
+  try { const F = await fb();
+    for (const o of mias){ try { const r = F.doc(F.db, 'pedidos', o.id); await F.updateDoc(r, {archivado:true}); await F.deleteDoc(r); ok++; MIAS = MIAS.filter(x => x !== o); S.ordenes = S.ordenes.filter(x => x.id !== o.id); } catch (e) {} }
+  } catch (e) {}
+  guardarMias(); borrando = 0; aviso = ok === mias.length ? 'Listo: se borraron ' + ok + ' órdenes de prueba de la base.' : 'Se borraron ' + ok + ' de ' + mias.length + '. Las demás no se pudieron borrar; inténtalo otra vez.'; render();
+}
 function pagar(){
   const m = METODOS.find(x => x.id === S.metodo);
   if (REAL) return pagarReal(m);
-  const cerrar = () => {
-    S.folio++;
-    S.orden = {folio:'#' + String(S.folio).padStart(3,'0'), nombre:S.nombre.trim() || 'Cliente', entrega:S.entrega, items:S.cart, total:totalDe(S.cart),
-      metodo:m.n, pagada:m.auto, estado:'Nueva', creada:Date.now(), tOrden:S.tConfirm - S.t0, tPago:Date.now() - S.tConfirm};
+  const cerrar = async () => {
+    let guardada = null;
+    try { guardada = await guardarEnBase(m); BASE = true; } catch (e) { BASE = SOLO_LOCAL ? null : false; console.warn('NOVA: la orden no se guardó en la base', e); }
+    if (!guardada) S.folio++;
+    S.orden = {...(guardada ? {id:guardada.id, enBase:true} : {}), folio:guardada ? guardada.folio : '#' + String(S.folio).padStart(3,'0'), nombre:S.nombre.trim() || 'Cliente', entrega:S.entrega, items:S.cart, total:totalDe(S.cart),
+      metodo:m.n, pagada:guardada ? false : m.auto, estado:'Nueva', creada:Date.now(), tOrden:S.tConfirm - S.t0, tPago:Date.now() - S.tConfirm};
+    aviso = guardada ? '' : SOLO_LOCAL ? '' : 'No se pudo guardar en la base de datos. Esta orden quedó solo en este dispositivo y NO llegó a la cocina.';
     S.ordenes.unshift(S.orden); anotarMia(S.orden); S.pagando = false; S.paso = 3; render();
   };
-  if (m.auto){ S.pagando = true; render(); setTimeout(cerrar, 1400); } else cerrar();
+  S.pagando = true; render(); cerrar();
 }
 function nueva(){ pausa = false; SALUDO = nuevaApertura(); aviso = ''; aviso2 = null; clearInterval(relojAviso); if (location.search) history.replaceState(null, '', location.pathname); Object.assign(S, {paso:1, chat:[], cart:[], nombre:'', entrega:'recoger', metodo:null, menu:false, orden:null, t0:null, pideNombre:false, saludado:false, ofrecio:false, ofreciendo:false, pideNota:null, sugiriendo:false}); render(); }
 function textoComprobante(o){
@@ -762,7 +818,7 @@ function pasoPaga(){
     btn,
     h('button',{class:'btn', disabled:S.pagando, onclick:() => { S.paso = 1; render(); }}, 'Cambiar mi orden'),
     aviso && h('p',{class:'note', role:'alert'}, aviso),
-    !REAL && h('p',{class:'note'}, 'Modo de prueba: el pago es simulado y no se cobra dinero. Al conectar Stripe, aquí se abre el cobro real.'),
+    !REAL && h('p',{class:'note'}, SOLO_LOCAL ? 'Modo de prueba: el pago es simulado y la orden se queda en este dispositivo.' : 'El pago es simulado y no se cobra dinero. La orden sí se guarda en la base de datos real y sale en la Cocina, marcada como PRUEBA NOVA y «Por pagar».'),
     REAL && !REAL.cobroReal && h('p',{class:'note'}, 'Stripe en modo de prueba: usa la tarjeta 4242 4242 4242 4242. No se cobra dinero.'));
 }
 function ticket(o, cocina){
@@ -827,6 +883,8 @@ function vistaOrdenes(){
   return h('div',{class:'card'},
     h('h2',{}, 'Últimas órdenes'),
     h('p',{class:'muted'}, 'Las últimas ' + MAX_MIAS + ' tomadas en este dispositivo. Toca una para ver su comprobante.'),
+    aviso && h('p',{class:'note'}, aviso),
+    MIAS.some(o => o.enBase) && h('p',{class:'note'}, 'Estas órdenes están en la base de datos real, marcadas como PRUEBA NOVA. ', h('a',{href:'cocina.html', target:'_blank', rel:'noopener'}, 'Abrir la Cocina real')),
     MIAS.map(o => h('details',{class:'mia'},
       h('summary',{},
         h('span',{class:'mia-folio'}, o.folio),
@@ -835,7 +893,11 @@ function vistaOrdenes(){
           h('span',{class:'pill' + (o.estado === 'Entregada' ? ' good' : '')}, o.estado || 'Nueva'),
           h('span',{class:'stamp ' + (o.pagada ? 'ok' : 'due')}, o.pagada ? 'PAGADA' : 'POR COBRAR'))),
       ticket(o))),
-    h('button',{class:'btn primary big', onclick:() => { S.tab = 'cliente'; nueva(); }}, 'Nueva orden'));
+    h('button',{class:'btn primary big', onclick:() => { S.tab = 'cliente'; nueva(); }}, 'Nueva orden'),
+    MIAS.some(o => o.enBase) && (borrando === 1
+      ? h('div',{class:'sigue'}, h('strong',{}, '¿Borrar de la base las órdenes de prueba de esta lista?'), h('p',{class:'muted'}, 'Se quitan de la Cocina real y no se pueden recuperar.'),
+          h('div',{class:'sigue-b'}, h('button',{class:'btn', onclick:() => { borrando = 0; render(); }}, 'No, dejarlas'), h('button',{class:'btn primary', onclick:() => { borrando = 2; render(); borrarPruebas(); }}, 'Sí, borrarlas')))
+      : h('button',{class:'btn', disabled:borrando === 2, onclick:() => { borrando = 1; aviso = ''; render(); }}, borrando === 2 ? 'Borrando…' : 'Borrar mis órdenes de prueba de la base')));
 }
 function vistaCocina(){
   if (REAL && !PIN) return pedirPin();
@@ -871,7 +933,7 @@ function render(){
   const app = document.getElementById('app'), foco = document.activeElement && document.activeElement.id;
   const vista = S.tab === 'cliente' ? vistaCliente() : S.tab === 'ordenes' ? vistaOrdenes() : S.tab === 'cocina' ? vistaCocina() : vistaMedicion();
   app.replaceChildren(
-    h('header',{}, h('div',{class:'brand'}, 'Tortas Tortuga ', h('span',{}, '· NOVA')), h('span',{class:'pill ' + (REAL && REAL.cobroReal ? 'good' : 'warn')}, !REAL ? 'Modo de prueba' : REAL.cobroReal ? 'Cobro real' : 'Stripe de prueba'), CEREBRO && h('span',{class:'pill good'}, 'NOVA conectada')),
+    h('header',{}, h('div',{class:'brand'}, 'Tortas Tortuga ', h('span',{}, '· NOVA')), h('span',{class:'pill ' + (REAL && REAL.cobroReal ? 'good' : 'warn')}, !REAL ? (SOLO_LOCAL ? 'Modo de prueba' : BASE === false ? 'Sin base de datos' : 'Base real · pago simulado') : REAL.cobroReal ? 'Cobro real' : 'Stripe de prueba'), CEREBRO && h('span',{class:'pill good'}, 'NOVA conectada')),
     h('div',{class:'tabs', role:'tablist'}, [['cliente','Cliente'],['ordenes','Órdenes' + (MIAS.length ? ' (' + MIAS.length + ')' : '')],['cocina','Cocina' + (S.ordenes.length ? ' (' + S.ordenes.length + ')' : '')],['medicion','Medición']].map(([k,t]) =>
       h('button',{role:'tab', 'aria-selected':String(S.tab === k), onclick:() => { S.tab = k; render(); }}, t))),
     ...[vista].flat());
