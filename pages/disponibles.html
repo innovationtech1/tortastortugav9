@@ -853,7 +853,9 @@ function render(disp) {
             '</div>' +
             (p.telefono ? '<div class="pn-linea">📞 <a href="tel:'+p.telefono+'">'+p.telefono+'</a></div>' : '') +
             (textoTiempo(p) ? '<div class="pn-linea" style="color:#5B9BFF;">⏱️ Llegada aprox: ' + textoTiempo(p) + '</div>' : '') +
-            ((p.ubicacionCliente && p.ubicacionCliente.lat) ? '<div class="pn-linea" id="pn-dir-' + p.id + '" style="color:#aaa;font-size:.8rem;">🏠 buscando dirección…</div>' : '') +
+            // Dirección escrita al tomar la orden (por ejemplo, con NOVA): se muestra tal cual.
+            ((p.ubicacionCliente && p.ubicacionCliente.direccion) ? '<div class="pn-linea">🏠 ' + String(p.ubicacionCliente.direccion).replace(/[<>&"']/g, ' ') + '</div>' : '') +
+            ((p.ubicacionCliente && p.ubicacionCliente.lat && !p.ubicacionCliente.direccion) ? '<div class="pn-linea" id="pn-dir-' + p.id + '" style="color:#aaa;font-size:.8rem;">🏠 buscando dirección…</div>' : '') +
             _tarifaLinea(p) +
             _listaProductos(p) +
             _fotoReferencia(p) +
@@ -875,8 +877,7 @@ function render(disp) {
         var lat = p.ubicacionCliente && p.ubicacionCliente.lat;
         var lng = p.ubicacionCliente && p.ubicacionCliente.lng;
         if (!lat || !lng) return;
-        var el = document.getElementById('pn-dir-' + p.id);
-        if (!el) return;
+        // (sin renglón «buscando dirección» cuando la orden ya trae la dirección escrita; la zona sí se detecta)
         obtenerDireccion(lat, lng).then(function(res){
             var el2 = document.getElementById('pn-dir-' + p.id);
             if (el2 && res && res.texto) el2.innerHTML = '🏠 ' + res.texto;
