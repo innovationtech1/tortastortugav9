@@ -116,6 +116,20 @@ th{color:var(--muted);font-weight:600;border-top:0}
 .sigue p{margin:0}.sigue-b{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .nota{width:100%;margin-top:6px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:9px 11px;color:var(--text);font:inherit;font-size:.92rem}
 .nota-v{color:var(--warn);font-weight:700;font-size:.92rem;margin-top:2px}
+.seg.tres{grid-template-columns:repeat(3,1fr)}
+.seg.tres button{padding:10px 4px;font-size:.92rem}
+.sigue .seg button{background:var(--bg);color:var(--text)}
+.repaso{list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:.98rem}
+.repaso li{display:flex;justify-content:space-between;gap:10px;align-items:baseline}
+.repaso small{display:block;color:var(--warn);font-weight:700}
+.avance{border:1px solid var(--line);border-radius:14px;padding:14px;display:grid;gap:12px;background:var(--bg)}
+.ruta{list-style:none;margin:0;padding:0;display:grid;gap:10px}
+.ruta li{display:flex;align-items:center;gap:10px;color:var(--muted);font-weight:600}
+.ruta li::before{content:"";flex:none;width:14px;height:14px;border-radius:50%;border:2px solid var(--line)}
+.ruta li.hecho{color:var(--text)}
+.ruta li.hecho::before{background:var(--good);border-color:var(--good)}
+.ruta li.ahora{color:var(--text);font-weight:800}
+.ruta li.ahora::before{background:var(--orange);border-color:var(--orange);box-shadow:0 0 0 4px var(--orange-soft)}
 /* Menú con fotos, siempre a la vista. En pantalla ancha (tableta del mostrador) va al lado de NOVA. */
 .dos{display:flex;flex-direction:column;gap:16px}
 .menu-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
@@ -198,7 +212,7 @@ function variante(p, txt){
 }
 
 // ───────── Estado ─────────
-let S = {voz:true, tab:'cliente', paso:1, chat:[], cart:[], nombre:'', entrega:'recoger', metodo:null, menu:true, cat:'Tortas', pagando:false, orden:null, ordenes:[], folio:0, t0:null};
+let S = {voz:true, tab:'cliente', paso:1, chat:[], cart:[], nombre:'', entrega:'', pideServicio:false, confirmando:false, ubicacion:null, ubicando:false, gpsFallo:false, calleGps:'', metodo:null, menu:true, cat:'Tortas', pagando:false, orden:null, ordenes:[], folio:0, t0:null};
 const buenas = () => { const hh = new Date().getHours(); return hh < 12 ? 'Buenos días' : hh < 19 ? 'Buenas tardes' : 'Buenas noches'; };
 // Ocho maneras de abrir una orden: NOVA escoge una al azar en cada orden nueva, sin repetir la anterior.
 const APERTURAS = [
@@ -282,7 +296,7 @@ const GUION = [
     () => { S.menu = true; S.cat = 'Botanas'; return 'De botanas tenemos: ' + juntar(delMenu('Botanas')) + '. ¿Cuál te anoto?'; }],
   [/\b(?:que\s+(?:tienen|tienes|venden|hay|ofrecen)|(?:ver|dime|cual\s+es)\s+(?:el\s+)?menu|el\s+menu|la\s+carta|what\s+do\s+you\s+have|menu)\b/,
     () => { S.menu = true; return 'Tenemos tortas, bebidas preparadas y botanas. Aquí tienes el menú con fotos en la pantalla. ¿Qué se te antoja?'; }],
-  [/\b(?:como\s+(?:funciona|ordeno|pido|le\s+hago)|ayuda|ayudame|no\s+se\s+como|help)\b/, () => 'Es fácil: dime lo que quieres, por ejemplo «dos originales triple y una michelada». Yo te repito la orden con el total, y cuando digas «es todo» pasamos al pago.'],
+  [/\b(?:como\s+(?:funciona|ordeno|pido|le\s+hago)|ayuda|ayudame|no\s+se\s+como|help)\b/, () => 'Es fácil: dime lo que quieres, por ejemplo «dos originales triple y una michelada». Cuando digas «es todo» te repito la orden completa y, si está bien, pasamos al pago.'],
   [/\b(?:cuanto\s+(?:se\s+)?tarda|cuanto\s+tiempo|en\s+cuanto\s+tiempo|how\s+long)\b/, () => 'En cuanto confirmes, tu orden pasa directo a cocina.' + sigue()],
   [/\b(?:(?:muchas\s+)?gracias|te\s+lo\s+agradezco|thank\s+you|thanks)\b/, () => 'Con mucho gusto.' + (S.cart.length ? ' ¿Algo más o confirmamos?' : '')],
   [/\b(?:adios|hasta\s+luego|nos\s+vemos|bye|goodbye)\b/, () => 'Gracias por venir a Tortas Tortuga. ¡Que te vaya muy bien!'],
@@ -361,35 +375,108 @@ function charla(texto){
 }
 const A_DOMICILIO = /\b(?:a\s+domicilio|entrega\s+a\s+domicilio|para\s+entrega|que\s+(?:me\s+)?l[ao]s?\s+(?:lleven|traigan|manden|envien)|me\s+l[ao]s?\s+(?:llevan|traen|mandan|envian)|delivery)\b/;
 const A_RECOGER = /\b(?:para\s+recoger|paso\s+por\s+(?:ella|el|ellas|ellos)|yo\s+l[ao]s?\s+recojo|pick\s?up|para\s+llevar|aqui\s+l[ao]s?\s+(?:espero|recojo))\b/;
+const PARA_AQUI = /\b(?:(?:para\s+)?(?:comer|comerl[ao]s?|consumir)\s+(?:aqui|aca)|para\s+(?:aqui|aca)|aqui\s+(?:mismo|me\s+l[ao]s?\s+como)|me\s+l[ao]s?\s+como\s+aqui|en\s+(?:el\s+local|la\s+mesa|el\s+restaurante)|(?:for|eat(?:ing)?)\s+here|dine\s?in)\b/;
+// Cómo se sirve la orden. Solo «a domicilio» necesita saber dónde está el cliente.
+const SERVICIO = {aqui:'Comer aquí', recoger:'Para llevar', domicilio:'A domicilio'};
+const servicioDe = e => SERVICIO[e] || SERVICIO.recoger;
+const PREGUNTA_SERVICIO = '¿Es para comer aquí, para llevar o a domicilio?';
+const limpio = t => norm(t).replace(/[,.;]+/g, ' ').replace(/\s+/g, ' ').trim();
+// La respuesta a esa pregunta, aunque venga a secas: «aquí», «llevar», «a mi casa».
+function servicioDicho(tn){
+  tn = tn.replace(/\b(?:por favor|porfa|gracias|please|mejor|pues|creo que)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  if (A_DOMICILIO.test(tn) || /^(?:(?:es\s+)?(?:a|al|en|para)\s+)?(?:domicilio|mi\s+casa|la\s+casa|casa|mi\s+trabajo|la\s+oficina)$/.test(tn)) return 'domicilio';
+  if (A_RECOGER.test(tn) || /^(?:(?:es\s+)?para\s+)?(?:llevar|recoger|to\s+go|take\s?out)$/.test(tn)) return 'recoger';
+  if (PARA_AQUI.test(tn) || /^(?:(?:es\s+)?para\s+)?(?:aqui|aca|comer|here)(?:\s+mismo)?$/.test(tn)) return 'aqui';
+  return '';
+}
+// «Sí» y «no» cuando NOVA repite la orden y pregunta si es correcta.
+const ES_SI = /^(?:(?:si+|sip|simon|claro que si|claro|es correcto|esta correcto|correcto|esta bien|todo bien|todo correcto|asi es|asi esta bien|exacto|perfecto|okay|ok|va|sale|de acuerdo|adelante|confirmo|confirmado|yes|yep|yeah|correct|right)(?:\s+|$))+(?:(?:gracias|por favor)\s*)?$/;
+const ES_NO = /^(?:no+|nop|nel|incorrecto|esta mal|falta algo|me falto algo|espera|wait)\b/;
+const OTRA_DIR = /\b(?:otra\s+direccion|cambia(?:r|me|le)?\s+(?:la|de)\s+direccion|(?:la|mi)\s+direccion\s+(?:es|esta\s+mal|no\s+es)|no\s+es\s+(?:esa|mi|la)\s+direccion|esa\s+no\s+es\s+mi\s+direccion|no\s+estoy\s+ahi)\b/;
+// «Quita la coca», «ya no quiero la michelada», «sin la soda»: se quita de la orden. Lo que venga después de
+// «y agrega…» se sigue tomando como pedido. Devuelve null si la frase no habla de un producto del menú.
+const QUITA = /^(?:(?:no|mejor|ya)\s+)*(?:quita(?:me|le)?|quitar|elimina|borra|saca|cancela|ya\s+no\s+quiero|sin)\s+(.+)$/;
+function quitarDicho(texto){
+  const m = limpio(texto).match(QUITA); if (!m) return null;
+  const corte = m[1].search(/\s(?:y\s+)?(?:pero\s+)?(?:agrega(?:me)?|pon(?:me|le)?|dame|quiero|mejor|cambia(?:la|lo)?\s+por|en\s+su\s+lugar)\b/);
+  const quitar = corte < 0 ? m[1] : m[1].slice(0, corte), resto = corte < 0 ? '' : m[1].slice(corte).replace(/^\s*(?:y\s+)?(?:pero\s+)?/, '');
+  const del = [...new Set(quitar.split(/\s+y\s+/).map(seg => MENU.find(p => p.kw.test(seg))).filter(Boolean))];
+  if (!del.length) return null;
+  const hechos = [], noHay = [];
+  for (const p of del){
+    const i = [...S.cart].reverse().find(x => x.id === p.id);
+    if (!i){ noHay.push(p.n); continue; }
+    const todo = i.qty <= 1 || /\b(?:todas?|todos?|l[ao]s\s+(?:dos|tres|cuatro|cinco))\b/.test(quitar);
+    hechos.push((todo ? i.qty : 1) + ' ' + p.n);
+    if (todo){ S.cart.splice(S.cart.indexOf(i), 1); if (S.pideNota === i) S.pideNota = null; } else i.qty--;
+  }
+  return {dicho:(hechos.length ? 'Listo, quité ' + juntar(hechos) + '. ' : '') + (noHay.length ? 'No llevas ' + juntar(noHay) + ' en tu orden. ' : ''), resto};
+}
 const CIERRA = /^\s*(?:ya\s+)?(?:(?:eso\s+)?(?:es|ser[ií]a)\s+todo|confirm(?:o|a|ar|amos|ado)?|listo|nada\s+m[aá]s|s[oó]lo\s+eso|es\s+lo\s+[uú]nico|(?:quiero\s+|voy\s+a\s+|vamos\s+a\s+)?pagar|c[oó]brame|that'?s\s+(?:all|it)|checkout|pay)\b/i;
 const PIDE_ORDENES = /\b(?:mis|las|ver|mu[eé]strame|ens[eé][nñ]ame|[uú]ltimas?)\s+(?:[uú]ltimas?\s+)?(?:[oó]rdenes|pedidos|orders)\b/i;
 async function decir(texto){
   texto = texto.trim(); if (!texto || pensando) return;
   if (!S.t0) S.t0 = Date.now();
   S.chat.push({q:'yo', t:texto}); quitarAviso();
+  // En la pantalla de pago solo se entiende la forma de pago (o «cambiar mi orden»).
+  if (S.paso === 2) return pagoDicho(texto);
+  if (S.paso !== 1) return;
+  // «Mejor para llevar», «mejor para aquí»: si NOVA estaba con lo de la entrega a domicilio, el cambio se respeta.
+  if (S.ubicando || S.pideDir || S.pideTel){
+    const k = servicioDicho(limpio(texto));
+    if (k && k !== 'domicilio'){ ponerServicio(k); return cerrarOrden('Claro. '); }
+  }
+  // NOVA está tomando la ubicación: una dirección dictada o escrita mientras tanto también sirve.
+  if (S.ubicando){
+    const d = direccionDicha(texto);
+    if (/\d/.test(d) && d.split(/\s+/).length >= 2){ S.ubicando = false; S.direccion = d; return cerrarOrden('Anotado. '); }
+    nova('Dame un momento, estoy tomando tu ubicación.'); render(); return bajar();
+  }
   // NOVA preguntó a nombre de quién va la orden: lo que sigue es el nombre (o «así está bien»).
   if (S.pideNombre){
     S.pideNombre = false;
     if (!SIN_NOMBRE.test(texto)) S.nombre = nombreDicho(texto) || S.nombre;
     if (!S.nombre) S.sinNombre = true;
-    const gracias = S.nombre ? 'Gracias, ' + S.nombre + '. ' : 'Va sin nombre. ';
-    if (pedirEntrega(gracias)) return;
-    nova(gracias + 'Son ' + money(totalDe(S.cart)) + '. Elige cómo pagar.');
-    return confirmar();
+    return cerrarOrden(S.nombre ? 'Gracias, ' + S.nombre + '. ' : 'Va sin nombre. ');
+  }
+  // NOVA preguntó cómo va a ser la orden. Una duda se contesta y se vuelve a preguntar; un producto se anota.
+  if (S.pideServicio){
+    const k = servicioDicho(limpio(texto));
+    if (k){ ponerServicio(k); return cerrarOrden(''); }
+    const duda = charla(texto);
+    if (duda){ nova(duda.replace(/ ¿Algo más o confirmamos\?$/, '') + ' ' + PREGUNTA_SERVICIO); render(); return bajar(); }
+    if (!MENU.some(p => p.kw.test(norm(texto))) && !notaDicha(texto).nota){ nova('Disculpa, no alcancé. ' + PREGUNTA_SERVICIO); render(); return bajar(); }
+    S.pideServicio = false;
   }
   // A domicilio: lo que sigue es la dirección, y después el teléfono.
   if (S.pideDir){
     const d = direccionDicha(texto);
     if (d.length < 5 && !S.dirVez){ S.dirVez = 1; nova('No alcancé la dirección. Dímela con número y calle, por favor.'); render(); return bajar(); }
-    S.pideDir = false; S.direccion = d || texto.trim().slice(0, 120);
-    if (pedirEntrega('Anotado. ')) return;
-    nova('Anotado. Son ' + money(totalDe(S.cart)) + '. Elige cómo pagar.'); return confirmar();
+    S.pideDir = false; S.direccion = d || texto.trim().slice(0, 120); S.ubicacion = null;
+    return cerrarOrden('Anotado. ');
   }
   if (S.pideTel){
     const tel = telefonoDicho(texto);
     if (!tel && !/\b(?:no|sin)\b/i.test(texto) && !S.telVez){ S.telVez = 1; nova('No alcancé el número. Dímelo otra vez, o di «sin teléfono».'); render(); return bajar(); }
     S.pideTel = false; if (tel) S.telefono = tel; else S.sinTel = true;
-    nova((tel ? 'Gracias. ' : 'Va sin teléfono. ') + 'Son ' + money(totalDe(S.cart)) + '. El envío te lo confirma el repartidor. Elige cómo pagar.'); return confirmar();
+    return cerrarOrden(tel ? 'Gracias. ' : 'Va sin teléfono. ');
+  }
+  // NOVA repitió la orden y preguntó «¿Es correcto?»: «sí» pasa al pago; «no», o cualquier cambio, regresa a la orden.
+  if (S.confirmando){
+    const tn = limpio(texto);
+    if (ES_SI.test(tn) || (CIERRA.test(texto) && tn.split(' ').length <= 4)) return confirmado();
+    S.confirmando = false;
+    const sinNo = tn.replace(/^(?:no+|nop|nel)\b\s*/, '');
+    if (ES_NO.test(tn) && (!sinNo || sinNo === tn || /^(?:es correcto|esta bien|esta correcto|gracias|asi no)$/.test(sinNo))){ nova('Claro. Dime qué te cambio, o corrígelo en la pantalla.'); render(); return bajar(); }
+    // «No, quita la coca» → «quita la coca».
+    if (sinNo !== tn && (/^\s*no+\s*[,.;:!]/i.test(texto) || /^(?:quita|agrega|pon|falta|cambia|mejor|tambien|dame|quiero|sin|con|la direccion|es a|a domicilio|para)\b/.test(sinNo))) texto = texto.replace(/^\s*(?:no+|nop|nel)\b[\s,.;:!]*/i, '');
+  }
+  // «Es a otra dirección», «la dirección es…»: cambia a dónde se lleva.
+  if (S.entrega === 'domicilio' && OTRA_DIR.test(limpio(texto))){
+    S.ubicacion = null; S.gpsFallo = true;
+    const d = direccionDicha(texto.replace(/^.*?direcci[oó]n\s*(?:es\s+|:\s*)?/i, ''));
+    if (/\d/.test(d) && d.split(/\s+/).length >= 2){ S.direccion = d; nova('Anotado, la llevamos a ' + d + '.' + sigue()); render(); return bajar(); }
+    S.direccion = ''; S.pideDir = true; nova('Claro. ¿A qué dirección te la llevamos?'); render(); return bajar();
   }
   // NOVA sugirió algo durante un silencio: «sí» a secas pregunta cuál; «no» sigue con la orden sin cerrarla.
   if (S.sugiriendo){
@@ -400,7 +487,7 @@ async function decir(texto){
   // NOVA acaba de ofrecer una bebida o botana: «no» cierra la orden; «sí» a secas pregunta cuál; otra cosa se toma como pedido.
   if (S.ofreciendo){
     S.ofreciendo = false;
-    if (NO_QUIERE.test(texto)){ if (pedirNombre()) return; nova('Perfecto. Son ' + money(totalDe(S.cart)) + '. Elige cómo pagar.'); return confirmar(); }
+    if (NO_QUIERE.test(texto)) return cerrarOrden('');
     if (SI_SOLO.test(texto)){ nova('Claro. ¿Cuál te agrego? Hay Miche Tortuga, TopoChico preparado, botana de camarón, botana japonesa y cucumbersitos.'); render(); return bajar(); }
   }
   // Notas para cocina: lo que NOVA preguntó («¿cómo la quieres?») o lo que el cliente dijo por su cuenta («sin cebolla»).
@@ -435,17 +522,24 @@ async function decir(texto){
     if (esperaNota) S.pideNota = esperaNota;
     nova(esperaNota ? platica.replace(/ ¿Algo más o confirmamos\?$/, ' ¿La quieres con todo, o le quitamos algo?') : platica); render(); return bajar();
   }
-  // «A domicilio» o «para recoger»: se anota la forma de entrega; si la frase no trae nada más, NOVA lo confirma.
-  { const tn = norm(texto), dom = A_DOMICILIO.test(tn), rec = !dom && A_RECOGER.test(tn);
-    if (dom || rec){
-      S.entrega = dom ? 'domicilio' : 'recoger';
-      const resto = tn.replace(new RegExp(A_DOMICILIO.source, 'g'), ' ').replace(new RegExp(A_RECOGER.source, 'g'), ' ').replace(/\b(?:la|lo|las|los|es|seria|quiero|por favor|va|que sea|mejor|y)\b/g, ' ').replace(/[\s,.]+/g, ' ').trim();
-      if (!resto || !MENU.some(p => p.kw.test(resto))){ nova((dom ? 'Claro, a domicilio. Antes de cobrar te pido la dirección y un teléfono.' : 'Claro, para recoger.') + sigue()); render(); return bajar(); }
+  // «A domicilio», «para llevar» o «para comer aquí»: se anota cómo va la orden; si la frase no trae nada más, NOVA lo confirma.
+  { const tn = norm(texto), dom = A_DOMICILIO.test(tn), rec = !dom && A_RECOGER.test(tn), aqui = !dom && !rec && PARA_AQUI.test(tn);
+    if (dom || rec || aqui){
+      ponerServicio(dom ? 'domicilio' : rec ? 'recoger' : 'aqui');
+      const resto = tn.replace(new RegExp(A_DOMICILIO.source, 'g'), ' ').replace(new RegExp(A_RECOGER.source, 'g'), ' ').replace(new RegExp(PARA_AQUI.source, 'g'), ' ').replace(/\b(?:la|lo|las|los|es|seria|quiero|por favor|va|que sea|mejor|y)\b/g, ' ').replace(/[\s,.]+/g, ' ').trim();
+      if (!resto || !MENU.some(p => p.kw.test(resto))){ nova((dom ? 'Claro, a domicilio. Antes de cobrar tomo tu ubicación y un teléfono.' : rec ? 'Claro, para llevar.' : 'Claro, para comer aquí.') + sigue()); render(); return bajar(); }
     } }
   // «Buenas tardes, me das dos originales»: se devuelve el saludo y se toma la orden.
   const saludo = ES_SALUDO.test(norm(texto)) && !S.saludado ? buenas() + '. ' : '';
   if (saludo) S.saludado = true;
   if (PIDE_ORDENES.test(texto) && !S.cart.length){ nova(MIAS.length ? 'Estas son tus últimas órdenes.' : 'Todavía no hay órdenes en este dispositivo.'); S.tab = 'ordenes'; return render(); }
+  // «Quita la coca»: se quita aquí mismo. Si la frase sigue con «y agrega…», eso se toma como pedido.
+  let quitado = '';
+  if (!CEREBRO){
+    const q = quitarDicho(texto);
+    if (q && !q.resto){ nova(q.dicho + (S.cart.length ? conPregunta(respuesta(1)) : 'Tu orden quedó vacía. ¿Qué te preparo?')); render(); return bajar(); }
+    if (q){ quitado = q.dicho; texto = q.resto; }
+  }
   let r = null;
   if (CEREBRO){
     pensando = true; render(); bajar();
@@ -460,13 +554,11 @@ async function decir(texto){
     const conNota = pegarPend();
     if (r.nombre) S.nombre = r.nombre;
     if (r.entrega) S.entrega = r.entrega;
-    if (r.confirmar){ if (ofrecerAlgo() || pedirNombre()) return; nova('Perfecto. Son ' + money(totalDe(S.cart)) + '. Elige cómo pagar.'); return confirmar(); }
+    if (r.confirmar) return cerrarOrden('');
     nova(saludo + conNota + conPregunta(r.respuesta));
   } else if (CIERRA.test(texto) && texto.split(/\s+/).length <= 6){
     // Sin el cerebro (o si falló): «es todo», «confirmo», «quiero pagar»… cierran la orden igual.
-    if (!S.cart.length) nova('Todavía no llevas nada. Dime qué te preparo, por ejemplo: una original triple.');
-    else if (S.cart.some(i => i.vi == null)) nova('Antes de cobrar, elige la opción que falta de ' + byId(S.cart.find(i => i.vi == null).id).n + '.');
-    else { if (ofrecerAlgo() || pedirNombre()) return; nova('Perfecto. Son ' + money(totalDe(S.cart)) + '. Elige cómo pagar.'); return confirmar(); }
+    return cerrarOrden('');
   } else {
     let nuevos = 0;
     for (const x of interpretar(texto)){
@@ -480,7 +572,7 @@ async function decir(texto){
       nuevos++;
     }
     const conNota = pegarPend();
-    nova(saludo + conNota + conPregunta(respuesta(nuevos)));
+    nova(saludo + quitado + conNota + conPregunta(respuesta(nuevos)));
   }
   render(); bajar();
 }
@@ -493,7 +585,6 @@ function amable(t){
     .replace('No alcancé a entender eso.', 'Disculpa, no alcancé a entender eso.')
     .replace('¿Algo más o confirmamos?', '¿Te ofrezco algo más, o confirmamos tu orden?')
     .replace('¿A nombre de quién pongo la orden?', '¿A nombre de quién pongo tu orden, por favor?')
-    .replace('Elige cómo pagar.', 'Elige cómo pagar, por favor.')
     .replace(/^Gracias, /, 'Muchas gracias, ')
     .replace(/^Anotado/, 'Con gusto, anotado')
     .replace('Todavía no llevas nada.', 'Con gusto te atiendo; todavía no llevas nada.');
@@ -570,8 +661,58 @@ function menuCompleto(){
             return h('button',{class:'chip' + (n ? ' pick' : ''), 'aria-label':'Agregar ' + p.n + ' ' + v[0], onclick:() => agregar(p.id, vi)}, (n ? n + ' × ' : '+ ') + v[0] + ' · ' + money(v[1])); })))); }))
   ];
 }
-function confirmar(){ continua = false; clearTimeout(espera); S.pideNombre = S.pideDir = S.pideTel = false; S.paso = 2; S.tConfirm = Date.now(); render(); }
-// Antes de cobrar, NOVA pregunta a nombre de quién va la orden (una sola vez; se puede contestar «así está bien»).
+// Pasa a la pantalla de pago. Si venían platicando, el micrófono sigue abierto para oír la forma de pago.
+function confirmar(){ clearTimeout(espera); S.pideNombre = S.pideDir = S.pideTel = S.pideServicio = S.confirmando = false; S.paso = 2; S.tConfirm = Date.now(); silencios = 0; render(); }
+// ───────── El cierre de la orden, como lo haría un mesero ─────────
+// Al decir «es todo» (o tocar el botón), NOVA va por pasos: ofrece algo una vez, pregunta a nombre de quién, pregunta
+// cómo va a ser la orden y, SOLO si es a domicilio, toma la ubicación y un teléfono. Al final repite la orden completa
+// y espera el «sí» antes de pasar al pago. Cada llamada hace una sola pregunta; al contestarla se vuelve a llamar.
+function cerrarOrden(antes, sinOferta){
+  antes = antes || '';
+  const di = t => { nova(antes + t); render(); bajar(); };
+  S.confirmando = false;
+  if (!S.cart.length) return di('Todavía no llevas nada. Dime qué te preparo, por ejemplo: una original triple.');
+  const falta = S.cart.find(i => i.vi == null);
+  if (falta) return di('Antes de cerrar, elige la opción que falta de ' + byId(falta.id).n + '.');
+  if (sinOferta) S.ofrecio = true;   // quien cierra tocando el botón ya decidió: no se le ofrece nada más
+  if (ofrecerAlgo()) return;
+  S.ofreciendo = false;
+  if (!S.nombre.trim() && !S.sinNombre){ S.pideNombre = true; return di((antes ? '' : 'Perfecto. ') + '¿A nombre de quién pongo la orden?'); }
+  if (!S.entrega){ S.pideServicio = true; return di(PREGUNTA_SERVICIO); }
+  if (S.entrega === 'domicilio'){
+    if (!tieneDestino()) return pedirUbicacion(antes, cerrarOrden);
+    if (!(S.telefono || '').trim() && !S.sinTel){ S.pideTel = true; return di('¿Y un teléfono de contacto, por favor?'); }
+  }
+  repetirOrden(antes);
+}
+// NOVA repite la orden completa y pregunta si es correcta. Sin el «sí» (dicho o tocado) no se pasa al pago.
+function repetirOrden(antes){
+  S.pideNombre = S.pideDir = S.pideTel = S.pideServicio = false; S.pideNota = null; S.confirmando = true;
+  const cosas = S.cart.map(i => { const p = byId(i.id); return i.qty + ' ' + p.n + (p.v.length > 1 ? ' ' + p.v[i.vi][0] : '') + (i.nota && i.nota !== 'con todo' ? ', ' + i.nota : ''); });
+  const dir = (S.direccion || '').trim(), nombre = S.nombre.trim().split(' ')[0];
+  const donde = S.entrega === 'domicilio' ? 'A domicilio' + (dir ? ', en ' + dir : ', a tu ubicación') + '.' : S.entrega === 'aqui' ? 'Para comer aquí.' : 'Para llevar.';
+  nova((antes || '') + 'Te repito tu orden' + (nombre && !/Gracias, /.test(antes || '') ? ', ' + nombre : '') + ': ' + cosas.join('; ') + '. ' + donde
+    + ' Son ' + money(totalDe(S.cart)) + (S.entrega === 'domicilio' ? ', más el envío que te confirma el repartidor' : '') + '. ¿Es correcto?');
+  render(); bajar();
+}
+function confirmado(){
+  if (!S.cart.length || S.cart.some(i => i.vi == null)) return cerrarOrden('', true);
+  nova('Perfecto. ¿Cómo vas a pagar? Puede ser con tarjeta, Apple Pay, Cash App o en efectivo.');
+  confirmar();
+}
+function cambiarAlgo(){ S.confirmando = false; nova('Claro. Dime qué te cambio, o corrígelo en la pantalla.'); render(); bajar(); }
+// En la pantalla de pago, la forma de pago también se puede decir, y con eso basta para registrar la orden: el
+// cliente ya la confirmó con su «sí», y con tarjeta el cobro se termina en la pantalla del banco.
+function pagoDicho(texto){
+  if (S.pagando) return;
+  const tn = limpio(texto);
+  const id = /\b(?:efectivo|cash(?!\s*app)|al\s+recibir|contra\s+entrega|en\s+la\s+entrega)\b/.test(tn) ? 'efectivo' : /\bapple\s*(?:pay|cash)\b/.test(tn) ? 'applepay'
+    : /\bcash\s*app\b/.test(tn) ? 'cashapp' : /\b(?:tarjeta|credito|debito|card|visa|master\s?card)\b/.test(tn) ? 'tarjeta' : '';
+  if (id){ S.metodo = id; return pagar(); }
+  if (/\b(?:venmo|zelle)\b/.test(tn)){ nova('Ese pago todavía no está disponible. Puede ser tarjeta, Apple Pay, Cash App o efectivo.'); return render(); }
+  if (/\b(?:cambia|cambiar|cambio|regresa|atras|espera|agrega|quita|falta|otra\s+cosa|todavia\s+no)\b/.test(tn)){ S.paso = 1; nova('Claro. Dime qué te cambio.'); render(); return bajar(); }
+  nova('¿Cómo vas a pagar? Tarjeta, Apple Pay, Cash App o efectivo.'); render();
+}
 // ───────── Notas para cocina ─────────
 // «sin tomate», «sin cebolla ni aguacate», «poco aguacate», «extra queso», «partida a la mitad», «con todo»…
 // Se reconocen aquí mismo, se quitan de la frase (para que no se confundan con un producto) y quedan como nota de la torta.
@@ -586,7 +727,7 @@ const NOTAS = [
 const COMO_VIENE = /^(?:si|no|nada|asi|asi nomas|asi esta bien|normal|completa|como viene|como venga|todo|con todo|no gracias|yes|normal)$/;
 // {nota, resto}: lo que es nota y lo que queda de la frase sin ella.
 function notaDicha(texto){
-  let t = ' ' + norm(texto) + ' '; const partes = [];
+  let t = (' ' + norm(texto) + ' ').replace(new RegExp('\\bquita(?:le|me|r)?\\s+(?:(?:la|el|los|las)\\s+)?(?=' + ING + '\\b)', 'g'), 'sin '); const partes = [];
   for (const re of NOTAS) t = t.replace(re, m => { partes.push(m.trim().replace(/^no\s+/, 'sin ').replace(/^without\s+/, 'sin ')); return ' , '; });
   const resto = t.replace(/\b(?:la quiero|lo quiero|las quiero|que sea|que venga|por favor|porfa|please)\b/g, ' ').replace(/(?:\s*[,.;]\s*|\s+(?:y|and|pero)\s+)+/g, ' , ').replace(/^[\s,]+|[\s,]+$/g, '').replace(/\s+/g, ' ');
   const ACENTOS = {jalapeno:'jalapeño', jalapenos:'jalapeños', pina:'piña', limon:'limón', tajin:'tajín'};
@@ -638,16 +779,62 @@ function ofrecerAlgo(){
   S.ofrecio = true; S.ofreciendo = true;
   nova('Antes de cerrar, ¿te agrego una Miche Tortuga o una botana?'); render(); bajar(); return true;
 }
-function pedirNombre(){
-  if (!S.nombre.trim() && !S.pideNombre && !S.sinNombre){ S.pideNombre = true; nova('Perfecto. ¿A nombre de quién pongo la orden?'); render(); bajar(); return true; }
-  return pedirEntrega('');
+// ───────── Cómo va la orden y, solo a domicilio, a dónde ─────────
+// La ubicación se pide y se guarda únicamente para entregas a domicilio. Para comer aquí o para llevar no se pide,
+// y si el cliente cambia de idea después de darla, se borra.
+const tieneDestino = () => !!((S.ubicacion && S.ubicacion.lat) || (S.direccion || '').trim());
+function ponerServicio(k){
+  S.entrega = k; S.pideServicio = false;
+  if (k !== 'domicilio'){ S.ubicacion = null; S.calleGps = ''; S.ubicando = S.pideDir = S.pideTel = false; }
 }
-// A domicilio: antes de cobrar, NOVA pide la dirección y un teléfono (el teléfono se puede saltar con «sin teléfono»).
-function pedirEntrega(antes){
-  if (S.entrega !== 'domicilio') return false;
-  if (!(S.direccion || '').trim()){ S.pideDir = true; nova((antes || '') + '¿A qué dirección te la llevamos?'); render(); bajar(); return true; }
-  if (!(S.telefono || '').trim() && !S.sinTel){ S.pideTel = true; nova((antes || '') + '¿Y un teléfono de contacto, por favor?'); render(); bajar(); return true; }
-  return false;
+// El servicio elegido tocando la pantalla.
+function elegirServicio(k){
+  const esperaba = S.pideServicio, repasaba = S.confirmando && S.entrega !== k;
+  ponerServicio(k);
+  if (esperaba || repasaba) return cerrarOrden('');
+  render();
+}
+// NOVA toma la ubicación sola con el GPS del aparato (el navegador pide permiso la primera vez). Si no hay GPS, no
+// dan permiso, tarda demasiado o sale imprecisa, pide la dirección hablada o escrita.
+// «luego» recibe la frase con que NOVA sigue: en el cierre de la orden es cerrarOrden.
+const GPS_PRECISO = 150; // metros
+function pedirUbicacion(antes, luego){
+  if (S.ubicando) return;
+  if (!navigator.geolocation || S.gpsFallo){ S.pideDir = true; nova((antes || '') + '¿A qué dirección te la llevamos?'); render(); return bajar(); }
+  S.ubicando = true; const turno = S.turnoGps = (S.turnoGps || 0) + 1;
+  const sigo = () => S.ubicando && S.turnoGps === turno && S.entrega === 'domicilio';
+  const sinGps = frase => { S.ubicando = false; S.gpsFallo = true; S.pideDir = true; nova(frase + 'Dime la dirección con número y calle, por favor.'); render(); bajar(); };
+  nova((antes || '') + 'Para llevártela voy a tomar tu ubicación. Si tu teléfono pide permiso, toca «Permitir».');
+  render(); bajar();
+  // Si el permiso se queda sin contestar, el navegador no avisa nunca: a los 20 segundos se pide la dirección.
+  setTimeout(() => { if (sigo()) sinGps('No pude tomar tu ubicación. '); }, 20000);
+  navigator.geolocation.getCurrentPosition(async pos => {
+    if (!sigo()) return;
+    const lat = pos.coords.latitude, lng = pos.coords.longitude, precision = Math.round(pos.coords.accuracy || 0);
+    if (precision > GPS_PRECISO) return sinGps('Tu ubicación no salió exacta. ');
+    const calle = await calleDe(lat, lng);
+    if (!sigo()) return;
+    S.ubicando = false; S.ubicacion = {lat, lng, precision, compartidaEn:new Date().toISOString()};
+    S.calleGps = calle.split(',')[0].replace(/^\d+\s+/, ''); if (calle) S.direccion = calle;
+    luego(calle ? 'Listo, te ubiqué en ' + calle + '. ' : 'Listo, ya tengo tu ubicación. ');
+  }, err => { if (sigo()) sinGps(err && err.code === 1 ? 'No tengo permiso para ver tu ubicación. ' : 'No pude tomar tu ubicación. '); },
+  {enableHighAccuracy:true, timeout:12000, maximumAge:60000});
+}
+function escribirDireccion(){ S.ubicando = false; S.gpsFallo = true; S.pideDir = true; nova('¿A qué dirección te la llevamos?'); render(); bajar(); }
+// Si escriben una dirección que ya no es la calle donde está el aparato, el punto del GPS deja de valer.
+function alEscribirDireccion(v){
+  S.direccion = v;
+  if (S.ubicacion && S.calleGps && !norm(v).includes(norm(S.calleGps))) S.ubicacion = null;
+}
+// El nombre de la calle de un punto del mapa (el mismo servicio que usa la app). Vacío si no contesta.
+async function calleDe(lat, lng){
+  try {
+    const c = new AbortController(), t = setTimeout(() => c.abort(), 5000);
+    const r = await fetch('https://nominatim.openstreetmap.org/reverse?format=json&zoom=18&addressdetails=1&lat=' + lat + '&lon=' + lng, {signal:c.signal, headers:{'Accept-Language':'es'}});
+    clearTimeout(t);
+    const a = (await r.json()).address || {};
+    return [((a.house_number ? a.house_number + ' ' : '') + (a.road || a.pedestrian || '')).trim(), a.neighbourhood || a.suburb || '', a.city || a.town || a.village || ''].filter(Boolean).join(', ').slice(0, 120);
+  } catch (e) { return ''; }
 }
 const DIGITOS = {cero:0, uno:1, una:1, dos:2, tres:3, cuatro:4, cinco:5, seis:6, siete:7, ocho:8, nueve:9, zero:0, one:1, two:2, three:3, four:4, five:5, six:6, seven:7, eight:8, nine:9};
 // Teléfono dicho o escrito: se quedan solo los números («dos uno cero…» también cuenta). Vacío si no hay al menos 7.
@@ -699,24 +886,57 @@ function refrescarMias(){
   MIAS = MIAS.map(m => { const o = S.ordenes.find(x => claveDe(x) === claveDe(m)); if (!o || m.enBase || (o.estado === m.estado && o.pagada === m.pagada)) return m; cambio = true; return {...m, estado:o.estado, pagada:o.pagada}; });
   if (cambio) guardarMias();
 }
-let miasPedidas = 0;
-setInterval(() => { if (S.tab === 'ordenes' && !document.hidden) traerMias(); }, 10000);
-async function traerMias(){
-  if (Date.now() - miasPedidas < 8000) return; miasPedidas = Date.now();
-  let cambio = false;
-  if (!REAL){
-    const enBase = MIAS.filter(x => x.id && x.enBase); if (!enBase.length) return;
-    try { const F = await fb();
-      for (const m of enBase){ try { const d = await F.getDoc(F.doc(F.db, 'pedidos', m.id)); if (!d.exists()) continue; const e = estadoCorto(d.data().estado), pg = d.data().estadoPago === 'Pagado';
-        if (e !== m.estado || pg !== m.pagada){ m.estado = e; m.pagada = pg; cambio = true; const o = S.ordenes.find(x => x.id === m.id); if (o){ o.estado = e; o.pagada = pg; } } } catch (e) {} }
-    } catch (e) {}
-    if (cambio){ guardarMias(); if (S.tab === 'ordenes') render(); }
-    return;
+// ───────── Seguimiento en vivo ─────────
+// La pantalla del cliente escucha SU pedido en la base de datos (un solo documento, por su id) y avanza sola cuando
+// cocina o el repartidor cambian el estado: nadie tiene que tocar ni recargar. Con el servidor de cobros conectado no
+// hay oyente, así que se pregunta cada 5 segundos. Se deja de escuchar cuando la orden se entrega o se cancela.
+const FINAL = e => e === 'Entregada' || e === 'Cancelada';
+const folioVoz = o => 'número ' + (parseInt(String(o.folio).replace(/\D/g, ''), 10) || '');
+// Lo que la pantalla (y la voz) le dicen al cliente en cada estado.
+function fraseDeEstado(o){
+  const dom = o.entrega === 'domicilio';
+  return ({Nueva:'Recibimos tu orden.', 'En cocina':'Tu orden se está preparando.',
+    Lista:dom ? 'Tu orden está lista y espera a su repartidor.' : o.entrega === 'aqui' ? 'Tu orden está lista.' : 'Tu orden está lista. Pasa por ella.',
+    'En camino':'Tu orden va en camino' + (o.repartidor ? ' con ' + o.repartidor : '') + '.', Entregada:'Orden entregada. ¡Buen provecho!', Cancelada:'Esta orden se canceló.'})[o.estado] || 'Recibimos tu orden.';
+}
+const oyentes = new Map(); // id del pedido → función que deja de escuchar
+let vivoFallo = false;
+function alCambiar(id, d){
+  let cambio = false, avisar = false;
+  for (const o of new Set([S.orden, ...S.ordenes, ...MIAS])){
+    if (!o || o.id !== id) continue;
+    const rep = d.repartidor || o.repartidor || '';
+    if (o.estado === d.estado && !!o.pagada === !!d.pagada && (o.repartidor || '') === rep) continue;
+    if (o === S.orden && o.estado !== d.estado) avisar = true;
+    o.estado = d.estado; o.pagada = !!d.pagada; if (rep) o.repartidor = rep; cambio = true;
   }
-  for (const m of MIAS.filter(x => x.id)){
-    try { const j = await api('pedido/' + encodeURIComponent(m.id)); if (j.estado !== m.estado || j.pagada !== m.pagada){ m.estado = j.estado; m.pagada = j.pagada; cambio = true; } } catch (e) {}
-  }
-  if (cambio){ guardarMias(); if (S.tab === 'ordenes') render(); }
+  if (!cambio) return;
+  guardarMias();
+  if (avisar) hablar('Orden ' + folioVoz(S.orden) + '. ' + fraseDeEstado(S.orden));
+  render();
+}
+function escucharPedido(id, enBase){
+  let fin = () => {}, vivo = true;
+  if (!enBase){
+    const reloj = setInterval(async () => { if (document.hidden) return; try { const j = await api('pedido/' + encodeURIComponent(id)); if (vivo) alCambiar(id, {estado:j.estado, pagada:j.pagada}); } catch (e) {} }, 5000);
+    fin = () => clearInterval(reloj);
+  } else fb().then(F => {
+    if (!vivo) return;
+    fin = F.onSnapshot(F.doc(F.db, 'pedidos', id), snap => {
+      if (!snap.exists()) return;
+      const p = snap.data(); vivoFallo = false;
+      alCambiar(id, {estado:estadoCorto(p.estado), pagada:p.estadoPago === 'Pagado', repartidor:String(p.repartidorNombre || '').slice(0, 40)});
+    }, () => { vivoFallo = true; if (S.paso === 3) render(); });
+  }).catch(() => { vivoFallo = true; });
+  return () => { vivo = false; fin(); };
+}
+// Deja escuchando solo lo que hace falta: la orden que el cliente acaba de hacer y, con la pestaña Órdenes abierta, las de la lista.
+function vigilarPedidos(){
+  const quiero = new Map(), o = S.orden;
+  if (o && o.id && !FINAL(o.estado) && (o.enBase || REAL)) quiero.set(o.id, !!o.enBase);
+  if (S.tab === 'ordenes') for (const m of MIAS) if (m.id && !FINAL(m.estado) && (m.enBase || REAL)) quiero.set(m.id, !!m.enBase);
+  for (const [id, fin] of oyentes) if (!quiero.has(id)){ fin(); oyentes.delete(id); }
+  for (const [id, enBase] of quiero) if (!oyentes.has(id)) oyentes.set(id, escucharPedido(id, enBase));
 }
 // REAL se llena cuando el servidor de cobros responde; sin él la página trabaja en modo de prueba.
 let REAL = null, CEREBRO = false, pensando = false, aviso = '';
@@ -726,9 +946,10 @@ async function pagarReal(m){
   S.pagando = true; aviso = ''; render();
   try {
     const r = await api('pedido', {method:'POST', headers:{'content-type':'application/json'},
-      body:JSON.stringify({items:S.cart.map(i => ({id:i.id, vi:i.vi, qty:i.qty, nota:i.nota || ''})), nombre:S.nombre, entrega:S.entrega, metodo:m.auto ? 'stripe' : 'efectivo', tOrden:S.tConfirm && S.t0 ? S.tConfirm - S.t0 : null})});
-    if (r.url) return location.assign(r.url);
-    S.orden = deServidor(await api('pedido/' + r.id), r.id); S.ordenes.unshift(S.orden); anotarMia(S.orden); S.paso = 3; hablar('Orden ' + S.orden.folio.replace('#','número ') + ' recibida. Se paga al entregar.');
+      body:JSON.stringify({items:S.cart.map(i => ({id:i.id, vi:i.vi, qty:i.qty, nota:i.nota || ''})), nombre:S.nombre, entrega:S.entrega === 'domicilio' ? 'domicilio' : 'recoger', servicio:S.entrega || 'recoger', metodo:m.auto ? 'stripe' : 'efectivo', tOrden:S.tConfirm && S.t0 ? S.tConfirm - S.t0 : null})});
+    if (r.url){ try { sessionStorage.setItem('nova-servicio-' + r.id, S.entrega); } catch (e) {} return location.assign(r.url); }
+    S.orden = deServidor(await api('pedido/' + r.id), r.id); if (S.entrega) S.orden.entrega = S.entrega;
+    S.ordenes.unshift(S.orden); anotarMia(S.orden); S.paso = 3; hablar('Orden ' + folioVoz(S.orden) + ' recibida. Se paga al entregar. Aquí mismo te aviso cómo va.');
   } catch (e) { aviso = e.message === 'Failed to fetch' ? 'No hay conexión con el servidor. Intenta de nuevo.' : e.message; }
   S.pagando = false; render();
 }
@@ -739,6 +960,7 @@ async function volverDeStripe(id, cancelado){
     try {
       const j = await api('pedido/' + encodeURIComponent(id));
       S.orden = deServidor(j, id);
+      try { const sv = sessionStorage.getItem('nova-servicio-' + id); if (SERVICIO[sv]) S.orden.entrega = sv; } catch (e) {}
       if (j.pagada || cancelado) break;
     } catch (e) { if (n > 2){ aviso = e.message; break; } }
     await new Promise(r => setTimeout(r, 1500));
@@ -759,7 +981,7 @@ function fb(){
   return _fb || (_fb = Promise.all([import('../js/firebase-config.js'), import('https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js')]).then(([c, f]) => ({db:c.db, ...f})));
 }
 const diaLocal = () => { const d = new Date(); return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); };
-const estadoCorto = e => { const t = String(e || '').toLowerCase(); return t.includes('entreg') ? 'Entregada' : t.includes('listo') || t.includes('lista') ? 'Lista' : (t.includes('prepar') || t.includes('cocina')) ? 'En cocina' : 'Nueva'; };
+const estadoCorto = e => { const t = String(e || '').toLowerCase(); return t.includes('cancel') ? 'Cancelada' : t.includes('entreg') ? 'Entregada' : t.includes('camino') ? 'En camino' : t.includes('listo') || t.includes('lista') ? 'Lista' : (t.includes('prepar') || t.includes('cocina')) ? 'En cocina' : 'Nueva'; };
 // Busca la dirección en el mapa (el mismo servicio que usa la app). Si no la encuentra o tarda, la orden sale sin coordenadas.
 async function ubicar(direccion){
   try {
@@ -780,18 +1002,21 @@ async function guardarEnBase(m){
     novaItems.push({id:i.id, n:x.n, v:x.v, qty:i.qty, precio:x.precio, nota});
     for (let k = 0; k < i.qty; k++) itemsData.push({nombre:x.n + ' (' + x.v + ')', precio:x.precio, modificaciones:nota ? [nota] : []});
   }
-  const total = Math.round(totalDe(S.cart) * 100) / 100, nombre = S.nombre.trim().slice(0, 50) || 'Cliente';
+  const total = Math.round(totalDe(S.cart) * 100) / 100, nombre = S.nombre.replace(/[<>]/g, ' ').trim().slice(0, 50) || 'Cliente';
   // A domicilio: «Domicilio» es el nombre que busca la pantalla Disponibles. La dirección va escrita y, si se
   // encuentra en el mapa, también con sus coordenadas (para la distancia y el envío sugerido del repartidor).
   const domicilio = S.entrega === 'domicilio', direccion = (S.direccion || '').replace(/[<>]/g, ' ').trim().slice(0, 120), telefono = (S.telefono || '').replace(/[^\d+\-() ]/g, '').trim().slice(0, 20);
-  const punto = domicilio && direccion ? await ubicar(direccion) : null;
-  const entrega = !domicilio ? {} : {telefono, referenciaCliente:direccion, ubicacionCliente:direccion ? {direccion, ...(punto || {}), origen:'nova'} : null};
+  // Con GPS se guarda ese punto (igual que la app: lat, lng, precisión y hora); sin GPS, se busca la dirección en el mapa.
+  const gps = domicilio && S.ubicacion && S.ubicacion.lat ? S.ubicacion : null;
+  const punto = domicilio && !gps && direccion ? await ubicar(direccion) : null;
+  const entrega = !domicilio ? {} : {telefono, referenciaCliente:direccion, ubicacionCliente:gps ? {lat:gps.lat, lng:gps.lng, precision:gps.precision, compartidaEn:gps.compartidaEn, ...(direccion ? {direccion} : {}), origen:'nova-gps'}
+    : direccion ? {direccion, ...(punto || {}), origen:'nova'} : null};
   // Folio del día: el mismo contador que usa la app real.
   const ref = F.doc(F.db, 'contadores', 'folio_' + diaLocal());
   const folio = await F.runTransaction(F.db, async t => { const d = await t.get(ref); const n = (d.exists() ? (d.data().valor || 0) : 0) + 1; t.set(ref, {valor:n, fecha:diaLocal()}, {merge:true}); return n; });
   const folioStr = '#' + String(folio).padStart(3, '0');
   const doc = await F.addDoc(F.collection(F.db, 'pedidos'), {
-    cliente:nombre + ' (PRUEBA NOVA)', tipoEntrega:domicilio ? 'Domicilio' : 'Para recoger', ...entrega,
+    cliente:nombre + ' (PRUEBA NOVA)', tipoEntrega:domicilio ? 'Domicilio' : 'Para recoger', tipoServicio:domicilio ? 'Domicilio' : S.entrega === 'aqui' ? 'Comer aquí' : 'Para llevar', ...entrega,
     itemsData, novaItems, items:itemsData.map(i => i.nombre + (i.modificaciones.length ? ' (' + i.modificaciones.join(', ') + ')' : '') + ' - $' + i.precio.toFixed(2)).join(' | '),
     total:'$' + total.toFixed(2), totalNum:total, desglose:{subtotal:total, descuento:0, impuesto:0, propina:0, total},
     folio, folioStr, metodoPago:m.auto ? 'simulado' : 'efectivo', pagoSimulado:m.n, estadoPago:'Por pagar', estado:'Nuevo 🆕',
@@ -810,21 +1035,27 @@ async function borrarPruebas(){
 }
 function pagar(){
   const m = METODOS.find(x => x.id === S.metodo);
+  if (!m || S.pagando) return;
+  continua = false; clearTimeout(espera); if (escuchando) try { rec.stop(); } catch (e) {}
   if (REAL) return pagarReal(m);
   const cerrar = async () => {
     let guardada = null;
     try { guardada = await guardarEnBase(m); BASE = true; } catch (e) { BASE = SOLO_LOCAL ? null : false; console.warn('NOVA: la orden no se guardó en la base', e); }
     if (!guardada) S.folio++;
-    S.orden = {...(guardada ? {id:guardada.id, enBase:true} : {}), folio:guardada ? guardada.folio : '#' + String(S.folio).padStart(3,'0'), nombre:S.nombre.trim() || 'Cliente', entrega:S.entrega, ...(S.entrega === 'domicilio' ? {direccion:(S.direccion || '').trim(), telefono:(S.telefono || '').trim()} : {}), items:S.cart, total:totalDe(S.cart),
+    S.orden = {...(guardada ? {id:guardada.id, enBase:true} : {}), folio:guardada ? guardada.folio : '#' + String(S.folio).padStart(3,'0'), nombre:S.nombre.trim() || 'Cliente', entrega:S.entrega || 'recoger', ...(S.entrega === 'domicilio' ? {direccion:(S.direccion || '').trim(), telefono:(S.telefono || '').trim()} : {}), items:S.cart, total:totalDe(S.cart),
       metodo:m.n, pagada:guardada ? false : m.auto, estado:'Nueva', creada:Date.now(), tOrden:S.tConfirm - S.t0, tPago:Date.now() - S.tConfirm};
     aviso = guardada ? '' : SOLO_LOCAL ? '' : 'No se pudo guardar en la base de datos. Esta orden quedó solo en este dispositivo y NO llegó a la cocina.';
     S.ordenes.unshift(S.orden); anotarMia(S.orden); S.pagando = false; S.paso = 3; render();
+    const quien = S.orden.nombre !== 'Cliente' ? ', ' + S.orden.nombre.split(' ')[0] : '';
+    hablar(guardada || SOLO_LOCAL ? 'Listo' + quien + '. Tu orden ' + folioVoz(S.orden) + ' ya está en cocina.' + (m.auto ? '' : ' Pagas al recibirla.') + ' Aquí mismo te aviso cómo va.'
+      : 'No pude mandar tu orden a cocina. Avísale al personal, por favor.');
   };
   S.pagando = true; render(); cerrar();
 }
-function nueva(){ pausa = false; SALUDO = nuevaApertura(); aviso = ''; aviso2 = null; clearInterval(relojAviso); if (location.search) history.replaceState(null, '', location.pathname); Object.assign(S, {paso:1, chat:[], cart:[], nombre:'', entrega:'recoger', metodo:null, menu:true, cat:'Tortas', orden:null, t0:null, pideNombre:false, saludado:false, ofrecio:false, ofreciendo:false, pideNota:null, sugiriendo:false, direccion:'', telefono:'', pideDir:false, pideTel:false, sinNombre:false, sinTel:false, dirVez:0, telVez:0}); render(); }
+function nueva(){ pausa = false; SALUDO = nuevaApertura(); aviso = ''; aviso2 = null; clearInterval(relojAviso); if (location.search) history.replaceState(null, '', location.pathname); Object.assign(S, {paso:1, chat:[], cart:[], nombre:'', entrega:'', metodo:null, menu:true, cat:'Tortas', orden:null, t0:null, pideNombre:false, saludado:false, ofrecio:false, ofreciendo:false, pideNota:null, sugiriendo:false, direccion:'', telefono:'', pideDir:false, pideTel:false, sinNombre:false, sinTel:false, dirVez:0, telVez:0,
+  pideServicio:false, confirmando:false, ubicacion:null, ubicando:false, gpsFallo:false, calleGps:''}); render(); }
 function textoComprobante(o){
-  return ['Tortas Tortuga · Comprobante ' + o.folio, hora(o.creada) + ' · ' + o.nombre + ' · ' + (o.entrega === 'domicilio' ? 'A domicilio' : 'Para recoger'), ...(o.entrega === 'domicilio' && o.direccion ? ['Entregar en: ' + o.direccion + (o.telefono ? ' · Tel. ' + o.telefono : '')] : []), '',
+  return ['Tortas Tortuga · Comprobante ' + o.folio, hora(o.creada) + ' · ' + o.nombre + ' · ' + servicioDe(o.entrega), ...(o.entrega === 'domicilio' && o.direccion ? ['Entregar en: ' + o.direccion + (o.telefono ? ' · Tel. ' + o.telefono : '')] : []), '',
     ...o.items.map(L).map(i => i.qty + ' x ' + i.n + ' (' + i.v + ') ' + money(i.precio * i.qty) + (i.nota ? '\n   Nota: ' + i.nota : '')), '',
     'Total: ' + money(o.total), 'Pago: ' + o.metodo + ' · ' + (o.pagada ? 'PAGADA' : 'POR COBRAR')].join('\n');
 }
@@ -832,8 +1063,10 @@ function textoComprobante(o){
 // ───────── Voz ─────────
 let rec = null, escuchando = false, vozMsg = '';
 // Conversación continua («en tiempo real»): se toca el micrófono una vez y de ahí NOVA y el cliente platican por turnos;
-// al terminar de hablar NOVA, el micrófono se abre solo. Se detiene al tocar el micrófono, al pasar al pago
-// o tras seis silencios seguidos (al segundo sugiere algo y al cuarto pregunta si desea continuar). Mientras NOVA habla no se escucha, para que no se oiga a sí misma.
+// al terminar de hablar NOVA, el micrófono se abre solo. Sigue abierto en la pantalla de pago (para oír «efectivo»,
+// «tarjeta»…) y se detiene al tocar el micrófono, al registrarse la orden o tras seis silencios seguidos al ordenar
+// (al segundo sugiere algo y al cuarto pregunta si desea continuar; en el pago, al tercero solo deja de escuchar).
+// Mientras NOVA habla o toma la ubicación no se escucha, para que no se oiga a sí misma.
 let continua = false, silencios = 0, oyo = false, espera = null, hablaHasta = 0;
 // Aviso en pantalla «¿Deseas continuar con tu orden?». Sale tras tres silencios. Si nadie contesta y el micrófono
 // se apaga, corre una cuenta regresiva a la vista y al llegar a cero se borra la orden a medias.
@@ -853,9 +1086,9 @@ function cuentaParaBorrar(){
 function seguirEscuchando(ms){
   clearTimeout(espera);
   if (pausa) return;
-  if (!continua || escuchando || S.tab !== 'cliente' || S.paso !== 1) return;
+  if (!continua || escuchando || S.tab !== 'cliente' || S.paso > 2 || S.ubicando) return;
   espera = setTimeout(() => {
-    if (!continua || escuchando || S.tab !== 'cliente' || S.paso !== 1) return;
+    if (!continua || escuchando || S.tab !== 'cliente' || S.paso > 2 || S.ubicando) return;
     // Si NOVA sigue hablando o pensando, se espera otro poco (hay navegadores que no avisan cuando termina de hablar).
     if (pensando) return seguirEscuchando(500);
     if (window.speechSynthesis && speechSynthesis.speaking){
@@ -875,7 +1108,7 @@ function pausar(){
 }
 function reanudar(){
   pausa = false; silencios = 0; vozMsg = '';
-  if (eraContinua && S.manos !== false && S.tab === 'cliente' && S.paso === 1){ continua = true; escuchar(); }
+  if (eraContinua && S.manos !== false && S.tab === 'cliente' && S.paso <= 2){ continua = true; escuchar(); }
   render();
 }
 function microfono(){
@@ -903,7 +1136,9 @@ function escuchar(){
     // y muestra el aviso; al sexto suelta el micrófono y corre la cuenta para borrar.
     if (continua && !oyo){
       silencios++;
-      if (silencios === 2 && !S.pideNombre && !S.pideNota && !S.pideDir && !S.pideTel) nova(sugerencia());
+      if (S.paso !== 1){ if (silencios >= 3) continua = false; else seguirEscuchando(300); }
+      else if (silencios === 2 && S.confirmando) nova('¿Está bien tu orden? Di «sí» para pasar al pago, o dime qué te cambio.');
+      else if (silencios === 2 && !S.pideNombre && !S.pideNota && !S.pideDir && !S.pideTel && !S.pideServicio && !S.ubicando) nova(sugerencia());
       else if (silencios === 4){ aviso2 = {quedan:null}; nova(S.cart.length ? '¿Deseas continuar con tu orden?' : '¿Sigues ahí? ¿Deseas ordenar algo?'); }
       else if (silencios >= 6){
         // Nadie contestó: se suelta el micrófono y, si no confirman en pantalla, la orden se borra sola al acabar la cuenta.
@@ -945,7 +1180,7 @@ function listaCarrito(editable){
 function pasoHabla(){
   const mic = h('button',{class:'mic' + (escuchando || continua ? ' live' : ''), 'aria-label': escuchando || continua ? 'Terminar la plática' : 'Hablar con NOVA', onclick:microfono}); mic.innerHTML = MIC;
   const input = h('input',{type:'text', id:'orden-texto', placeholder:'O escribe tu orden', 'aria-label':'Escribe tu orden', autocomplete:'off'});
-  const listo = S.cart.length > 0 && S.cart.every(i => i.vi != null);
+  const listo = S.cart.length > 0 && S.cart.every(i => i.vi != null), dom = S.entrega === 'domicilio' && S.cart.length > 0;
   return h('div',{class:'dos'}, h('div',{class:'card'},
     h('h2',{}, 'Dile a NOVA qué quieres'),
     pausa && h('div',{class:'sigue', role:'status'},
@@ -958,6 +1193,22 @@ function pasoHabla(){
       h('div',{class:'sigue-b'},
         h('button',{class:'btn primary', onclick:sigoAqui}, S.cart.length ? 'Sí, continuar' : 'Sí, aquí sigo'),
         h('button',{class:'btn', onclick:ordenNueva}, S.cart.length ? 'Borrar y empezar de nuevo' : 'Empezar de nuevo'))),
+    S.pideServicio && h('div',{class:'sigue', role:'group', 'aria-label':'Cómo va a ser tu orden'},
+      h('strong',{}, '¿Cómo va a ser tu orden?'),
+      h('div',{class:'seg tres'}, Object.entries(SERVICIO).map(([k,t]) => h('button',{onclick:() => elegirServicio(k)}, t)))),
+    S.ubicando && h('div',{class:'sigue', role:'status'},
+      h('strong',{}, h('span',{class:'spin'}), 'Tomando tu ubicación…'),
+      h('p',{class:'muted'}, 'Si tu teléfono pide permiso, toca «Permitir». Solo se usa para llevarte esta orden.'),
+      h('button',{class:'btn', onclick:escribirDireccion}, 'Mejor escribo la dirección')),
+    S.confirmando && h('div',{class:'sigue', role:'alertdialog', 'aria-label':'Repaso de tu orden'},
+      h('strong',{}, '¿Es correcto?'),
+      h('ul',{class:'repaso'}, S.cart.map(i => { const p = byId(i.id);
+        return h('li',{}, h('span',{}, i.qty + ' × ' + p.n + (p.v.length > 1 ? ' · ' + p.v[i.vi][0] : ''), i.nota && h('small',{}, 'Nota: ' + i.nota)), h('span',{class:'price'}, money(p.v[i.vi][1] * i.qty))); })),
+      h('p',{class:'muted'}, [servicioDe(S.entrega), S.entrega === 'domicilio' && (S.direccion || '').trim(), S.nombre.trim() && 'A nombre de ' + S.nombre.trim()].filter(Boolean).join(' · ')),
+      h('div',{class:'total'}, h('span',{}, 'Total'), h('span',{class:'price'}, money(totalDe(S.cart)))),
+      h('div',{class:'sigue-b'},
+        h('button',{class:'btn primary', onclick:confirmado}, 'Sí, es correcto'),
+        h('button',{class:'btn', onclick:cambiarAlgo}, 'Cambiar algo'))),
     h('div',{class:'chat', 'aria-live':'polite'}, [{q:'nova', t:SALUDO}, ...S.chat].map(m => h('div',{class:'msg ' + m.q}, m.t)), pensando && h('div',{class:'msg nova muted'}, 'NOVA está anotando…')),
     h('div',{class:'talk'}, mic, h('form',{onsubmit:e => { e.preventDefault(); decir(input.value); }}, input, h('button',{class:'btn', type:'submit'}, 'Enviar'))),
     vozMsg && h('p',{class:'muted', role:'status'}, vozMsg),
@@ -968,11 +1219,14 @@ function pasoHabla(){
     S.cart.length > 0 && h('div',{}, h('h3',{}, 'Tu orden'), listaCarrito(true),
       h('div',{class:'total'}, h('span',{}, 'Total'), h('span',{class:'price'}, money(totalDe(S.cart))))),
     S.cart.length > 0 && h('input',{type:'text', id:'nombre', placeholder:'Tu nombre para la orden', 'aria-label':'Tu nombre', value:S.nombre, oninput:e => S.nombre = e.target.value}),
-    S.cart.length > 0 && h('div',{class:'seg'}, [['recoger','Para recoger'],['domicilio','A domicilio']].map(([k,t]) => h('button',{'aria-pressed':String(S.entrega === k), onclick:() => { S.entrega = k; render(); }}, t))),
-    S.entrega === 'domicilio' && S.cart.length > 0 && h('input',{type:'text', class:'nota', maxlength:'120', autocomplete:'street-address', placeholder:'Dirección de entrega (número y calle)', 'aria-label':'Dirección de entrega', value:S.direccion || '', oninput:e => S.direccion = e.target.value}),
-    S.entrega === 'domicilio' && S.cart.length > 0 && h('input',{type:'tel', class:'nota', maxlength:'20', autocomplete:'tel', placeholder:'Teléfono de contacto', 'aria-label':'Teléfono de contacto', value:S.telefono || '', oninput:e => S.telefono = e.target.value}),
-    S.entrega === 'domicilio' && S.cart.length > 0 && h('p',{class:'muted'}, 'El envío se cobra aparte; el repartidor lo confirma según la distancia.'),
-    S.cart.length > 0 && h('button',{class:'btn primary big', disabled:!listo, onclick:() => { if (!pedirNombre()) confirmar(); }}, listo ? 'Confirmar y pagar ' + money(totalDe(S.cart)) : 'Elige las opciones que faltan')),
+    S.cart.length > 0 && h('div',{class:'seg tres', role:'group', 'aria-label':'Cómo va a ser tu orden'}, Object.entries(SERVICIO).map(([k,t]) => h('button',{'aria-pressed':String(S.entrega === k), onclick:() => elegirServicio(k)}, t))),
+    dom && h('input',{type:'text', class:'nota', maxlength:'120', autocomplete:'street-address', placeholder:'Dirección de entrega (número y calle)', 'aria-label':'Dirección de entrega', value:S.direccion || '', oninput:e => alEscribirDireccion(e.target.value), onchange:() => render()}),
+    dom && (S.ubicacion
+      ? h('p',{class:'muted'}, 'Ubicación tomada con el GPS de este aparato (±' + S.ubicacion.precision + ' m).')
+      : h('button',{class:'btn', disabled:!!S.ubicando, onclick:() => { S.gpsFallo = false; pedirUbicacion('', frase => { nova(frase.trim()); render(); bajar(); }); }}, S.ubicando ? 'Tomando tu ubicación…' : 'Usar mi ubicación')),
+    dom && h('input',{type:'tel', class:'nota', maxlength:'20', autocomplete:'tel', placeholder:'Teléfono de contacto', 'aria-label':'Teléfono de contacto', value:S.telefono || '', oninput:e => S.telefono = e.target.value}),
+    dom && h('p',{class:'muted'}, 'El envío se cobra aparte; el repartidor lo confirma según la distancia.'),
+    S.cart.length > 0 && h('button',{class:'btn primary big', disabled:!listo, onclick:() => cerrarOrden('', true)}, listo ? 'Es todo, repasar mi orden · ' + money(totalDe(S.cart)) : 'Elige las opciones que faltan')),
     h('div',{class:'card'},
       h('div',{class:'menu-top'}, h('h2',{}, 'Menú'),
         h('button',{class:'chip', 'aria-expanded':String(S.menu), onclick:() => { S.menu = !S.menu; render(); }}, S.menu ? 'Ocultar' : 'Ver el menú')),
@@ -983,8 +1237,11 @@ function pasoPaga(){
   const btn = h('button',{class:'btn primary big', disabled:!m || S.pagando, onclick:pagar});
   if (S.pagando) btn.append(h('span',{class:'spin'}), 'Validando pago…');
   else btn.append(!m ? 'Elige cómo pagar' : m.auto ? 'Pagar ' + money(totalDe(S.cart)) : 'Confirmar orden, pago al recibir');
+  const oye = escuchando || continua;
   return h('div',{class:'card'},
     h('h2',{}, '¿Cómo quieres pagar?'),
+    oye && h('p',{class:'muted', role:'status'}, 'NOVA te escucha: di «tarjeta», «Apple Pay», «Cash App» o «efectivo», o toca una opción. ',
+      h('button',{class:'chip', onclick:() => { continua = false; clearTimeout(espera); if (escuchando) try { rec.stop(); } catch (e) {} render(); }}, 'Dejar de escuchar')),
     h('div',{class:'total', style:'border:0;padding:0'}, h('span',{}, S.cart.reduce((s,i) => s + i.qty, 0) + ' productos'), h('span',{class:'price'}, money(totalDe(S.cart)))),
     h('div',{class:'pay'}, METODOS.map(x => h('button',{'aria-pressed':String(S.metodo === x.id), disabled:!!x.off || S.pagando, onclick:() => { S.metodo = x.id; render(); }},
       h('span',{}, x.n, h('br'), h('small',{}, x.d)), x.auto ? h('span',{class:'pill good'}, 'Automático') : x.off ? h('span',{class:'pill'}, 'Pendiente') : h('span',{class:'pill warn'}, 'Al entregar')))),
@@ -997,7 +1254,7 @@ function pasoPaga(){
 function ticket(o, cocina){
   return h('div',{class:'ticket' + (cocina ? ' foto' : '')},
     h('div',{class:'row'}, h('span',{class:'folio'}, o.folio), h('span',{class:'stamp ' + (o.pagada ? 'ok' : 'due')}, o.pagada ? 'PAGADA' : 'POR COBRAR')),
-    h('div',{class:'sub'}, hora(o.creada) + ' · ' + o.nombre + ' · ' + (o.entrega === 'domicilio' ? 'A domicilio' : 'Para recoger')),
+    h('div',{class:'sub'}, hora(o.creada) + ' · ' + o.nombre + ' · ' + servicioDe(o.entrega)),
     o.entrega === 'domicilio' && (o.direccion || o.telefono) && h('div',{class:'sub'}, [o.direccion && 'Entregar en: ' + o.direccion, o.telefono && 'Tel. ' + o.telefono].filter(Boolean).join(' · ')),
     h('hr'),
     cocina
@@ -1013,13 +1270,40 @@ function pasoComprobante(){
   const copiar = h('button',{class:'btn', onclick:async () => {
     try { await navigator.clipboard.writeText(textoComprobante(o)); copiar.textContent = 'Comprobante copiado'; } catch (e) { copiar.textContent = 'No se pudo copiar aquí'; } }}, 'Copiar comprobante');
   return h('div',{class:'card'},
-    h('h2',{}, o.pagada ? 'Pago recibido. Tu orden ya está en cocina.' : 'Orden recibida. Pagas al recibirla.'),
+    h('h2',{}, fraseDeEstado(o)),
+    o.estado !== 'Cancelada' && h('p',{class:'muted'}, o.pagada ? 'Pago recibido.' : 'Pagas al recibirla.'),
     aviso && h('p',{class:'note', role:'status'}, aviso),
+    avance(o),
     ticket(o), copiar,
     h('button',{class:'btn', onclick:() => { S.tab = 'cocina'; render(); }}, 'Ver cómo le llega a cocina'),
     h('button',{class:'btn primary big', onclick:nueva}, 'Nueva orden'));
 }
+// Los pasos por los que pasa una orden; a domicilio hay uno más («En camino»).
+function avance(o){
+  if (o.estado === 'Cancelada') return h('div',{class:'avance', role:'status'}, h('p',{class:'muted'}, 'Si es un error, avísale al personal.'));
+  const dom = o.entrega === 'domicilio', pasos = dom ? ['Nueva','En cocina','Lista','En camino','Entregada'] : ['Nueva','En cocina','Lista','Entregada'];
+  const NOMBRE = {Nueva:'Recibida', 'En cocina':'En preparación', Lista:dom ? 'Lista para salir' : 'Lista', 'En camino':'En camino', Entregada:'Entregada'};
+  let k = pasos.indexOf(o.estado); if (k < 0) k = o.estado === 'En camino' ? 2 : 0;
+  const fin = o.estado === 'Entregada';
+  return h('div',{class:'avance', role:'status', 'aria-live':'polite'},
+    h('ol',{class:'ruta'}, pasos.map((p, i) => h('li',{class:fin || i < k ? 'hecho' : i === k ? 'ahora' : '', 'aria-current':!fin && i === k ? 'step' : null}, NOMBRE[p]))),
+    !fin && h('p',{class:'muted'}, !o.id ? 'Modo de prueba: cambia el estado en la pestaña Cocina y esta pantalla avanza sola.'
+      : vivoFallo ? 'No pude conectarme para avisarte en vivo. Tu orden sí quedó registrada.'
+      : 'No tienes que hacer nada: esta pantalla avanza sola cuando cocina cambia tu orden.'));
+}
 const SIG = {Nueva:'En cocina', 'En cocina':'Lista', Lista:'Entregada'};
+// En la prueba sin servidor, una orden a domicilio pasa además por «En camino».
+const sig = o => REAL ? SIG[o.estado] : o.estado === 'Lista' && o.entrega === 'domicilio' ? 'En camino' : o.estado === 'En camino' ? 'Entregada' : SIG[o.estado];
+// Una orden de prueba que está en la base real: el cambio se escribe en el pedido, igual que lo hace la Cocina real
+// (mismo texto de estado y misma marca de hora). La pantalla del cliente se entera por la base, no por un atajo.
+const EN_BASE = {'En cocina':['En preparación 🧑‍🍳', 'enCocina'], Lista:['Listo ✅', 'lista'], 'En camino':['En camino 🛵', 'enCamino'], Entregada:['Entregado 🎉', 'entregada']};
+async function avanzarEnBase(o){
+  const nuevo = sig(o); if (!nuevo || ocupado) return;
+  ocupado = true; cocinaMsg = ''; render();
+  try { const F = await fb(); await F.updateDoc(F.doc(F.db, 'pedidos', o.id), {estado:EN_BASE[nuevo][0], ['tiempos.' + EN_BASE[nuevo][1]]:Date.now()}); alCambiar(o.id, {estado:nuevo, pagada:o.pagada}); }
+  catch (e) { cocinaMsg = 'No se pudo cambiar el estado en la base de datos. Revisa la conexión e inténtalo otra vez.'; }
+  ocupado = false; render();
+}
 // Cocina conectada: las órdenes llegan del servidor a cualquier teléfono que tenga el PIN.
 let PIN = '', cocinaMsg = '', cocinaLista = false, ocupado = false, reloj = null;
 try { PIN = sessionStorage.getItem('nova-pin') || ''; } catch (e) {}
@@ -1052,7 +1336,7 @@ function pedirPin(){
 }
 // Últimas órdenes de este dispositivo: de un vistazo quién la pidió, cuánto es y cómo va; al abrirla, su comprobante.
 function vistaOrdenes(){
-  refrescarMias(); traerMias();
+  refrescarMias();
   if (!MIAS.length) return h('div',{class:'card'}, h('h2',{}, 'Últimas órdenes'), h('p',{class:'muted'}, 'Aquí aparecen las últimas ' + MAX_MIAS + ' órdenes tomadas en este dispositivo. Haz una en la pestaña Cliente para verla.'));
   return h('div',{class:'card'},
     h('h2',{}, 'Últimas órdenes'),
@@ -1080,8 +1364,10 @@ function vistaCocina(){
   return [aviso2, ...S.ordenes.map(o => h('div',{class:'card'},
     h('div',{class:'row'}, h('h3',{}, 'Foto del pedido'), h('span',{class:'pill' + (o.estado === 'Entregada' ? ' good' : '')}, o.estado)),
     ticket(o, true),
-    SIG[o.estado] && h('button',{class:'btn primary', disabled:ocupado, onclick:() => { if (REAL) return cocina('avanzar', o.id); o.estado = SIG[o.estado]; if (o.estado === 'Entregada') o.tEntrega = Date.now() - o.creada; render(); }}, 'Pasar a: ' + SIG[o.estado]),
-    !o.pagada && (!REAL || o.efectivo) && h('button',{class:'btn', disabled:ocupado, onclick:() => { if (REAL) return cocina('cobrado', o.id); o.pagada = true; render(); }}, 'Marcar cobrado en efectivo ' + money(o.total)),
+    sig(o) && h('button',{class:'btn primary', disabled:ocupado, onclick:() => { if (REAL) return cocina('avanzar', o.id); if (o.enBase && o.id) return avanzarEnBase(o); o.estado = sig(o); if (o.estado === 'Entregada') o.tEntrega = Date.now() - o.creada;
+      if (o === S.orden) hablar('Orden ' + folioVoz(o) + '. ' + fraseDeEstado(o)); render(); }}, 'Pasar a: ' + sig(o)),
+    !o.pagada && (!REAL || o.efectivo) && !o.enBase && h('button',{class:'btn', disabled:ocupado, onclick:() => { if (REAL) return cocina('cobrado', o.id); o.pagada = true; render(); }}, 'Marcar cobrado en efectivo ' + money(o.total)),
+    !o.pagada && o.enBase && h('p',{class:'note'}, 'Orden de prueba en la base real: el cobro se registra desde la app, no desde aquí.'),
     !o.pagada && REAL && !o.efectivo && h('p',{class:'note'}, 'Pago con Stripe sin confirmar. No la entregues como pagada.')))];
 }
 function vistaMedicion(){
@@ -1113,11 +1399,11 @@ function render(){
       h('button',{role:'tab', 'aria-selected':String(S.tab === k), onclick:() => { S.tab = k; render(); }}, t))),
     ...[vista].flat());
   if (foco && document.getElementById(foco)) document.getElementById(foco).focus();
-  bajar(); vigilarCocina();
+  bajar(); vigilarCocina(); vigilarPedidos();
 }
 // Conserva la prueba en curso si la página se vuelve a publicar mientras está abierta.
 const hot = window.claude && window.claude.hot;
-if (hot && hot.snapshot) hot.snapshot(() => ({...S, pagando:false}));
+if (hot && hot.snapshot) hot.snapshot(() => ({...S, pagando:false, ubicando:false}));
 const arrancar = d => { if (d && d.cart){ Object.assign(S, d); S.orden = S.ordenes.find(o => S.orden && o.folio === S.orden.folio) || null; } render(); };
 if (hot && hot.ready) hot.ready(arrancar); else arrancar(hot && hot.data);
 // Busca el servidor de cobros. Si no contesta (por ejemplo, en la vista previa), la página sigue en modo de prueba.

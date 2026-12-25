@@ -1502,6 +1502,21 @@ window.enviarTodasLasCuentas = async function() {
         tipoServ = (tp === 'pickup') ? 'Para llevar' : 'Domicilio';
     }
 
+    // ── NOVA (mesero virtual) ──
+    // Cuando NOVA cierra la orden pregunta cómo va (comer aquí, para llevar o a domicilio) y deja la respuesta en
+    // la cuenta SOLO durante este envío (cuentaPrincipal.novaEntrega; ver js/nova-ordenar.js). Si existe, manda
+    // sobre lo supuesto arriba; si no existe, nada cambia. La ubicación viaja únicamente a domicilio.
+    var novaEnt = (cuentaPrincipal && cuentaPrincipal.novaEntrega && cuentaPrincipal.novaEntrega.servicio) ? cuentaPrincipal.novaEntrega : null;
+    var novaUbi = null;
+    if (novaEnt) {
+        tipoServ = novaEnt.servicio;
+        tipo = (tipoServ === 'Domicilio') ? 'domicilio' : 'pickup';
+        if (tipo === 'domicilio' && novaEnt.ubicacion && (novaEnt.ubicacion.lat || novaEnt.ubicacion.direccion)) {
+            novaUbi = novaEnt.ubicacion;
+            entregaCli.ubicacion = novaUbi;   // la validación de más abajo (cliente a domicilio) la busca aquí
+        }
+    }
+
     // Validar que haya productos
     const hayProductos = CS.cuentas.some(c => c.items.length > 0);
     if (!hayProductos) {
@@ -1544,7 +1559,8 @@ window.enviarTodasLasCuentas = async function() {
     // La zona se detecta automáticamente y la entrega es "lo antes posible".
     if (esClientePuro && tipo === 'domicilio') {
         // Buscar ubicación en el carrito o en la sesión
-        var _ubiOk = entregaCli.ubicacion && entregaCli.ubicacion.lat;
+        // (Con NOVA también vale una dirección dictada que el mapa no encontró: el repartidor la lee escrita.)
+        var _ubiOk = entregaCli.ubicacion && (entregaCli.ubicacion.lat || (novaEnt && entregaCli.ubicacion.direccion));
         if (!_ubiOk) {
             try {
                 var _uStr = sessionStorage.getItem('tt_cliente_ubicacion') || localStorage.getItem('tt_cliente_ubicacion');
@@ -1656,10 +1672,17 @@ window.enviarTodasLasCuentas = async function() {
         fechaEntregaEtiqueta: esClientePuro ? (entregaCli.fechaEtiqueta || null) : ((cuentaPrincipal && cuentaPrincipal.fechaEntregaEtiqueta) || null),
         horarioEntrega:       esClientePuro ? (entregaCli.horario || null) : ((cuentaPrincipal && cuentaPrincipal.horarioEntrega) || null),
         horarioEntregaEtiqueta: esClientePuro ? (entregaCli.horarioEtiqueta || null) : ((cuentaPrincipal && cuentaPrincipal.horarioEntregaEtiqueta) || null),
-        // Ubicación compartida en el acordeón del carrito (si la hay)
-        ubicacionCliente:     (esClientePuro && entregaCli.ubicacion && entregaCli.ubicacion.lat) ? entregaCli.ubicacion : null,
+        // Ubicación compartida en el acordeón del carrito (si la hay).
+        // Con NOVA: solo si la orden es a domicilio; para comer aquí o para llevar no se guarda ninguna.
+        ubicacionCliente:     novaEnt ? novaUbi
+            : ((esClientePuro && entregaCli.ubicacion && entregaCli.ubicacion.lat) ? entregaCli.ubicacion : null),
+        ...((novaEnt && tipo === 'domicilio' && novaEnt.direccion) ? { referenciaCliente: String(novaEnt.direccion).replace(/[<>]/g, ' ').slice(0, 120) } : {}),
         tomadaEn:     new Date().toISOString(),
     };
+    // Con NOVA, una orden para comer aquí o para llevar no aparta horario de entrega.
+    if (novaEnt && tipo !== 'domicilio') {
+        data.zonaEntrega = data.zonaEntregaNombre = data.fechaEntrega = data.fechaEntregaEtiqueta = data.horarioEntrega = data.horarioEntregaEtiqueta = null;
+    }
 
     // Botón feedback
     const btn = document.querySelector('[onclick*="enviarTodasLasCuentas"]');
@@ -1748,6 +1771,8 @@ window.enviarTodasLasCuentas = async function() {
         // que el modal decida si habilita el botón de una vez (pickup) o
         // solo tras compartir ubicación (domicilio).
         mostrarConfirmacionTicket(ticket, nombre, result ? result.id : null, tipo, waUrl, data.ubicacionCliente || null, itemsStr, totalGen);
+        // Aviso para quien quiera seguir este pedido en vivo (lo usa NOVA): la orden ya quedó guardada.
+        try { window.dispatchEvent(new CustomEvent('tt:pedido-enviado', { detail: { id: result ? result.id : null, ticket: ticket, tipo: tipo, tipoServicio: tipoServ } })); } catch (e2) {}
     } catch (e) {
         console.error('Error al enviar orden:', e);
         alert('❌ Error al enviar la orden:\n' + (e.message || e) + '\n\nRevisa que tengas conexión a internet.');
