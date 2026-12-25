@@ -414,7 +414,7 @@ function pintar(){
   raiz.replaceChildren(
     !abierta && el('button', {class:'nvo-sello', type:'button', 'aria-label':'Ordenar con NOVA', onclick:() => mostrar(true)}, el('span', {class:'nvo-mic'}, '🎙'), 'NOVA'),
     abierta && el('section', {class:'nvo-panel', role:'dialog', 'aria-label':'NOVA toma tu orden'},
-      el('header', {}, el('b', {}, 'NOVA ', el('small', {}, 'toma tu orden')), el('button', {type:'button', class:'nvo-x', 'aria-label':'Cerrar NOVA', onclick:() => mostrar(false)}, '✕')),
+      el('div', {class:'nvo-cab'}, el('b', {}, 'NOVA ', el('small', {}, 'toma tu orden')), el('button', {type:'button', class:'nvo-x', 'aria-label':'Cerrar NOVA', onclick:() => mostrar(false)}, '✕')),
       el('div', {class:'nvo-chat', 'aria-live':'polite'}, chat.slice(-30).map(m => el('div', {class:'nvo-b ' + (m.q === 'yo' ? 'yo' : 'nova')}, m.t))),
       aviso && el('p', {class:'nvo-aviso', role:'status'}, aviso),
       el('form', {class:'nvo-fila', onsubmit:e => { e.preventDefault(); const i = e.target.querySelector('input'); const t = i.value; i.value = ''; procesar(t); }},
@@ -428,17 +428,20 @@ function pintar(){
 }
 const ESTILO = `
 #nova-ordenar{font-family:inherit}
+#nova-ordenar *{box-sizing:border-box}
+#nova-ordenar button,#nova-ordenar input{font-family:inherit;margin:0;min-height:0;width:auto;text-transform:none;letter-spacing:normal}
+#nova-ordenar p{margin:0}
 #nova-ordenar .nvo-sello{position:fixed;right:14px;bottom:88px;z-index:160;display:flex;align-items:center;gap:.45rem;padding:.7rem 1rem;border:none;border-radius:999px;background:linear-gradient(135deg,#FF5A00,#FF8C00);color:#fff;font-weight:800;font-size:.95rem;box-shadow:0 8px 24px rgba(0,0,0,.45);cursor:pointer}
 #nova-ordenar .nvo-mic{font-size:1.1rem}
 #nova-ordenar .nvo-panel{position:fixed;right:10px;bottom:84px;z-index:160;width:min(370px,calc(100vw - 20px));max-height:min(72vh,560px);display:flex;flex-direction:column;background:#1C1C1C;border:1px solid rgba(255,90,0,.45);border-radius:16px;box-shadow:0 18px 50px rgba(0,0,0,.6);color:#fff;overflow:hidden}
-#nova-ordenar header{display:flex;align-items:center;justify-content:space-between;padding:.65rem .9rem;background:#141414;border-bottom:1px solid rgba(255,255,255,.08)}
-#nova-ordenar header b{color:#FF7A33;font-size:1rem}#nova-ordenar header small{color:#aaa;font-weight:600}
+#nova-ordenar .nvo-cab{display:flex;flex-shrink:0;align-items:center;justify-content:space-between;padding:.65rem .9rem;background:#141414;border-bottom:1px solid rgba(255,255,255,.08)}
+#nova-ordenar .nvo-cab b{color:#FF7A33;font-size:1rem}#nova-ordenar .nvo-cab small{color:#aaa;font-weight:600}
 #nova-ordenar .nvo-x{background:none;border:none;color:#bbb;font-size:1.1rem;cursor:pointer;padding:.25rem .5rem}
 #nova-ordenar .nvo-chat{flex:1;min-height:120px;overflow-y:auto;padding:.75rem;display:flex;flex-direction:column;gap:.45rem}
 #nova-ordenar .nvo-b{max-width:88%;padding:.55rem .75rem;border-radius:14px;font-size:.92rem;line-height:1.4;white-space:pre-wrap}
 #nova-ordenar .nvo-b.nova{align-self:flex-start;background:#2A2A2A}
 #nova-ordenar .nvo-b.yo{align-self:flex-end;background:rgba(255,90,0,.22);border:1px solid rgba(255,90,0,.5)}
-#nova-ordenar .nvo-aviso{margin:0;padding:.35rem .9rem;color:#FBB724;font-size:.8rem}
+#nova-ordenar .nvo-aviso{padding:.35rem .9rem;color:#FBB724;font-size:.8rem}
 #nova-ordenar .nvo-fila{display:flex;gap:.45rem;padding:.6rem .75rem;border-top:1px solid rgba(255,255,255,.08)}
 #nova-ordenar .nvo-fila input{flex:1;min-width:0;background:#111;border:1px solid rgba(255,255,255,.15);border-radius:10px;color:#fff;padding:.6rem .7rem;font:inherit;font-size:.92rem}
 #nova-ordenar .nvo-hablar{width:46px;height:46px;flex-shrink:0;border-radius:50%;border:none;background:#FF5A00;color:#fff;font-size:1.2rem;cursor:pointer}
