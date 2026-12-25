@@ -116,6 +116,31 @@ th{color:var(--muted);font-weight:600;border-top:0}
 .sigue p{margin:0}.sigue-b{display:grid;grid-template-columns:1fr 1fr;gap:8px}
 .nota{width:100%;margin-top:6px;background:var(--bg);border:1px solid var(--line);border-radius:10px;padding:9px 11px;color:var(--text);font:inherit;font-size:.92rem}
 .nota-v{color:var(--warn);font-weight:700;font-size:.92rem;margin-top:2px}
+/* Menú con fotos, siempre a la vista. En pantalla ancha (tableta del mostrador) va al lado de NOVA. */
+.dos{display:flex;flex-direction:column;gap:16px}
+.menu-top{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.menu-top .chip{flex:none}
+.cats{display:grid;grid-template-columns:repeat(3,1fr);gap:6px;position:sticky;top:0;z-index:2;background:var(--surface);padding:6px 0}
+.cats button{border:1px solid var(--line);background:var(--bg);border-radius:999px;padding:10px 4px;font-weight:700;font-size:.92rem;color:var(--muted)}
+.cats button[aria-selected="true"]{background:var(--orange);border-color:var(--orange);color:#fff}
+.platos{display:flex;flex-direction:column;gap:10px}
+.plato{display:grid;grid-template-columns:96px minmax(0,1fr);gap:12px;padding:10px;border:1px solid var(--line);border-radius:16px;background:var(--bg)}
+.plato.pick{border-color:var(--orange);background:var(--orange-soft)}
+.plato .ft{position:relative;width:96px;height:96px;border-radius:12px;overflow:hidden;background:var(--raised);display:grid;place-items:center;font-family:var(--display);font-weight:800;font-size:1.6rem;color:var(--muted)}
+.plato .ft img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.plato .cuantos{position:absolute;top:6px;left:6px;z-index:1;min-width:26px;height:26px;padding:0 7px;border-radius:999px;background:var(--orange);color:#fff;font-family:var(--body);font-size:.9rem;font-weight:800;display:grid;place-items:center;box-shadow:0 2px 8px rgba(0,0,0,.45)}
+.plato .info{display:flex;flex-direction:column;gap:6px;min-width:0}
+.plato .nom{font-family:var(--display);font-weight:800;font-size:1.08rem;line-height:1.15}
+.plato .inc{font-size:.8rem;color:var(--good);font-weight:600}
+.plato .chip{padding:8px 11px;font-weight:600}
+.plato .chip.pick{background:var(--orange);border-color:var(--orange);color:#fff}
+@media (min-width:900px){
+  .app.ancho{max-width:1100px}
+  .app.ancho .dos{display:grid;grid-template-columns:minmax(0,430px) minmax(0,1fr);align-items:start}
+  .app.ancho .dos>.card:first-child{position:sticky;top:12px;max-height:calc(100vh - 24px);overflow-y:auto}
+  .app.ancho .dos>.card:first-child>*{flex-shrink:0}
+  .app.ancho .platos{display:grid;grid-template-columns:1fr 1fr}
+}
 </style>
 </head>
 <body>
@@ -173,7 +198,7 @@ function variante(p, txt){
 }
 
 // ───────── Estado ─────────
-let S = {voz:true, tab:'cliente', paso:1, chat:[], cart:[], nombre:'', entrega:'recoger', metodo:null, menu:false, pagando:false, orden:null, ordenes:[], folio:0, t0:null};
+let S = {voz:true, tab:'cliente', paso:1, chat:[], cart:[], nombre:'', entrega:'recoger', metodo:null, menu:true, cat:'Tortas', pagando:false, orden:null, ordenes:[], folio:0, t0:null};
 const buenas = () => { const hh = new Date().getHours(); return hh < 12 ? 'Buenos días' : hh < 19 ? 'Buenas tardes' : 'Buenas noches'; };
 // Ocho maneras de abrir una orden: NOVA escoge una al azar en cada orden nueva, sin repetir la anterior.
 const APERTURAS = [
@@ -250,13 +275,13 @@ const GUION = [
         : 'Si es tu primera vez, prueba la Original Torta Tortuga, que trae soda y chips. Si vienen varios, La Special Double T trae 15 rebanadas, 2 sodas y chips. ¿Cuál te anoto?'; }],
   // «¿Qué tortas venden?», «¿cuáles tortas tienen?», «¿qué hay de tomar?», «¿qué botanas hay?»: NOVA dice los nombres del menú.
   [/\b(?:que|cuales?|cuantas)\s+(?:(?:tipos?|clases?|sabores)\s+de\s+)?tortas\b|\btortas\s+(?:tienen|tienes|venden|vendes|hay|manejan|ofrecen)\b|\bde\s+que\s+(?:son|tienen|hay)\s+(?:las\s+)?tortas\b|\bwhat\s+(?:tortas|sandwiches)\b/,
-    () => { S.menu = true; return 'Tenemos ' + delMenu('Tortas').length + ' tortas: ' + juntar(delMenu('Tortas')) + '. ¿Cuál se te antoja?'; }],
+    () => { S.menu = true; S.cat = 'Tortas'; return 'Tenemos ' + delMenu('Tortas').length + ' tortas: ' + juntar(delMenu('Tortas')) + '. ¿Cuál se te antoja?'; }],
   [/\b(?:que|cuales?)\s+(?:(?:tipos?|clases?)\s+de\s+)?(?:bebidas|refrescos|micheladas)\b|\bque\s+(?:tienen|hay|venden)\s+(?:de|para)\s+(?:tomar|beber)\b|\b(?:bebidas|refrescos)\s+(?:tienen|hay|venden|manejan)\b|\bwhat\s+drinks\b/,
-    () => { S.menu = true; return 'De tomar tenemos: ' + juntar(delMenu('Bebidas')) + '. ¿Cuál te anoto?'; }],
+    () => { S.menu = true; S.cat = 'Bebidas'; return 'De tomar tenemos: ' + juntar(delMenu('Bebidas')) + '. ¿Cuál te anoto?'; }],
   [/\b(?:que|cuales?)\s+(?:(?:tipos?|clases?)\s+de\s+)?botanas\b|\bbotanas\s+(?:tienen|hay|venden|manejan)\b|\bque\s+(?:tienen|hay)\s+de\s+botanas?\b/,
-    () => { S.menu = true; return 'De botanas tenemos: ' + juntar(delMenu('Botanas')) + '. ¿Cuál te anoto?'; }],
+    () => { S.menu = true; S.cat = 'Botanas'; return 'De botanas tenemos: ' + juntar(delMenu('Botanas')) + '. ¿Cuál te anoto?'; }],
   [/\b(?:que\s+(?:tienen|tienes|venden|hay|ofrecen)|(?:ver|dime|cual\s+es)\s+(?:el\s+)?menu|el\s+menu|la\s+carta|what\s+do\s+you\s+have|menu)\b/,
-    () => { S.menu = true; return 'Tenemos tortas, bebidas preparadas y botanas. Te abrí el menú completo aquí abajo. ¿Qué se te antoja?'; }],
+    () => { S.menu = true; return 'Tenemos tortas, bebidas preparadas y botanas. Aquí tienes el menú con fotos en la pantalla. ¿Qué se te antoja?'; }],
   [/\b(?:como\s+(?:funciona|ordeno|pido|le\s+hago)|ayuda|ayudame|no\s+se\s+como|help)\b/, () => 'Es fácil: dime lo que quieres, por ejemplo «dos originales triple y una michelada». Yo te repito la orden con el total, y cuando digas «es todo» pasamos al pago.'],
   [/\b(?:cuanto\s+(?:se\s+)?tarda|cuanto\s+tiempo|en\s+cuanto\s+tiempo|how\s+long)\b/, () => 'En cuanto confirmes, tu orden pasa directo a cocina.' + sigue()],
   [/\b(?:(?:muchas\s+)?gracias|te\s+lo\s+agradezco|thank\s+you|thanks)\b/, () => 'Con mucho gusto.' + (S.cart.length ? ' ¿Algo más o confirmamos?' : '')],
@@ -415,6 +440,7 @@ function hablar(t){
 }
 function respuesta(nuevos){
   if (!nuevos) return 'No alcancé a entender eso. Dime el nombre de la torta o la bebida, por ejemplo: una original triple.';
+  if (S.cart.length) S.cat = byId((S.cart.find(i => i.vi == null) || S.cart[S.cart.length - 1]).id).c;
   const falta = S.cart.find(i => i.vi == null);
   if (falta) return 'Anotado. ¿Cuál ' + byId(falta.id).n + ' quieres? Elige una opción abajo.';
   return 'Llevas ' + S.cart.map(i => i.qty + ' ' + byId(i.id).n + (byId(i.id).v.length > 1 ? ' ' + byId(i.id).v[i.vi][0] : '')).join(', ') + '. Son ' + money(totalDe(S.cart)) + '. ¿Algo más o confirmamos?';
@@ -426,14 +452,34 @@ function agregar(id, vi){
   render();
 }
 const ORDEN_MENU = ['double-t','original','turkey','pork','shrimp','allmeat','vegan','kids'];
+// Fotos del menú de la app (carpeta img). Lo que no tiene foto propia usa la de su grupo.
+const FOTO = {'double-t':'torta-original', original:'torta-original', turkey:'torta-turkey', pork:'torta-pork', shrimp:'torta-shrimp', allmeat:'torta-allmeat', vegan:'torta-vegan', kids:'torta-kids',
+  miche:'michelada', topochico:'topochico', squirt:'squirt-ruso', hangover:'hangover-monster', monster:'bottle-drinks', coke:'bottle-drinks', gatorade:'bottle-drinks', soda:'bottle-drinks', water:'bottle-drinks',
+  'shrimp-botana':'shrimp-botana', 'botana-platter':'botana-platter', 'botana-japonesa':'botanacacahuates', cucumbersitos:'cucumbersitos'};
+// Cada foto se crea una sola vez y se reutiliza: así no parpadea cuando la pantalla se vuelve a dibujar.
+const FOTOS = {};
+function foto(p){
+  if (!FOTO[p.id]) return null;
+  if (!FOTOS[p.id]){ const im = h('img',{src:'../img/' + FOTO[p.id] + '.png', alt:'', decoding:'async'}); im.onerror = () => im.remove(); FOTOS[p.id] = im; }
+  return FOTOS[p.id];
+}
+const CATS = ['Tortas','Bebidas','Botanas'];
+const enCat = c => S.cart.filter(i => byId(i.id).c === c).reduce((n, i) => n + i.qty, 0);
 function menuCompleto(){
-  return ['Tortas','Bebidas','Botanas'].map(c => {
-    const ps = MENU.filter(p => p.c === c).sort((a,b) => (ORDEN_MENU.indexOf(a.id) + 99) % 99 - (ORDEN_MENU.indexOf(b.id) + 99) % 99);
-    return h('div',{class:'cat'}, h('h3',{}, c), ps.map(p => h('div',{class:'item'},
-      h('div',{}, h('b',{}, p.n), p.inc && h('span',{class:'muted'}, ' · ' + p.inc)),
-      h('div',{class:'chips'}, p.v.map((v,vi) => { const n = (S.cart.find(i => i.id === p.id && i.vi === vi) || {}).qty;
-        return h('button',{class:'chip' + (n ? ' pick' : ''), 'aria-label':'Agregar ' + p.n + ' ' + v[0], onclick:() => agregar(p.id, vi)}, (n ? n + ' × ' : '+ ') + v[0] + ' · ' + money(v[1])); })))));
-  });
+  if (!CATS.includes(S.cat)) S.cat = 'Tortas';
+  const ps = MENU.filter(p => p.c === S.cat).sort((a,b) => (ORDEN_MENU.indexOf(a.id) + 99) % 99 - (ORDEN_MENU.indexOf(b.id) + 99) % 99);
+  return [
+    h('div',{class:'cats', role:'tablist', 'aria-label':'Categorías del menú'}, CATS.map(c => { const n = enCat(c);
+      return h('button',{role:'tab', 'aria-selected':String(S.cat === c), onclick:() => { S.cat = c; render(); }}, c + (n ? ' · ' + n : '')); })),
+    h('div',{class:'platos'}, ps.map(p => { const mios = S.cart.filter(i => i.id === p.id).reduce((n, i) => n + i.qty, 0);
+      return h('div',{class:'plato' + (mios ? ' pick' : '')},
+        h('div',{class:'ft', 'aria-hidden':'true'}, p.n.replace(/^(?:The|La|El)\s+/, '').charAt(0), foto(p), mios > 0 && h('span',{class:'cuantos'}, String(mios))),
+        h('div',{class:'info'},
+          h('div',{class:'nom'}, p.n),
+          p.inc && h('div',{class:'inc'}, p.inc),
+          h('div',{class:'chips'}, p.v.map((v,vi) => { const n = (S.cart.find(i => i.id === p.id && i.vi === vi) || {}).qty;
+            return h('button',{class:'chip' + (n ? ' pick' : ''), 'aria-label':'Agregar ' + p.n + ' ' + v[0], onclick:() => agregar(p.id, vi)}, (n ? n + ' × ' : '+ ') + v[0] + ' · ' + money(v[1])); })))); }))
+  ];
 }
 function confirmar(){ continua = false; clearTimeout(espera); S.pideNombre = false; S.paso = 2; S.tConfirm = Date.now(); render(); }
 // Antes de cobrar, NOVA pregunta a nombre de quién va la orden (una sola vez; se puede contestar «así está bien»).
@@ -653,7 +699,7 @@ function pagar(){
   };
   S.pagando = true; render(); cerrar();
 }
-function nueva(){ pausa = false; SALUDO = nuevaApertura(); aviso = ''; aviso2 = null; clearInterval(relojAviso); if (location.search) history.replaceState(null, '', location.pathname); Object.assign(S, {paso:1, chat:[], cart:[], nombre:'', entrega:'recoger', metodo:null, menu:false, orden:null, t0:null, pideNombre:false, saludado:false, ofrecio:false, ofreciendo:false, pideNota:null, sugiriendo:false}); render(); }
+function nueva(){ pausa = false; SALUDO = nuevaApertura(); aviso = ''; aviso2 = null; clearInterval(relojAviso); if (location.search) history.replaceState(null, '', location.pathname); Object.assign(S, {paso:1, chat:[], cart:[], nombre:'', entrega:'recoger', metodo:null, menu:true, cat:'Tortas', orden:null, t0:null, pideNombre:false, saludado:false, ofrecio:false, ofreciendo:false, pideNota:null, sugiriendo:false}); render(); }
 function textoComprobante(o){
   return ['Tortas Tortuga · Comprobante ' + o.folio, hora(o.creada) + ' · ' + o.nombre + ' · ' + (o.entrega === 'domicilio' ? 'A domicilio' : 'Para recoger'), '',
     ...o.items.map(L).map(i => i.qty + ' x ' + i.n + ' (' + i.v + ') ' + money(i.precio * i.qty) + (i.nota ? '\n   Nota: ' + i.nota : '')), '',
@@ -777,7 +823,7 @@ function pasoHabla(){
   const mic = h('button',{class:'mic' + (escuchando || continua ? ' live' : ''), 'aria-label': escuchando || continua ? 'Terminar la plática' : 'Hablar con NOVA', onclick:microfono}); mic.innerHTML = MIC;
   const input = h('input',{type:'text', id:'orden-texto', placeholder:'O escribe tu orden', 'aria-label':'Escribe tu orden', autocomplete:'off'});
   const listo = S.cart.length > 0 && S.cart.every(i => i.vi != null);
-  return h('div',{class:'card'},
+  return h('div',{class:'dos'}, h('div',{class:'card'},
     h('h2',{}, 'Dile a NOVA qué quieres'),
     pausa && h('div',{class:'sigue', role:'status'},
       h('strong',{}, 'NOVA está en pausa'),
@@ -796,14 +842,16 @@ function pasoHabla(){
     h('button',{class:'chip' + (pausa ? ' pick' : ''), 'aria-pressed':String(pausa), onclick:() => pausa ? reanudar() : pausar()}, pausa ? '▶ Reanudar a NOVA' : '⏸ Pausar a NOVA'),
     h('button',{class:'chip' + (S.manos !== false ? ' pick' : ''), 'aria-pressed':String(S.manos !== false), title:'Encendida: tocas el micrófono una vez y platican por turnos. Apagada: tocas el micrófono cada vez que hablas.', onclick:() => { S.manos = S.manos === false; if (S.manos === false){ continua = false; clearTimeout(espera); } render(); }}, S.manos !== false ? 'Plática continua: sí' : 'Plática continua: no'),
     !S.cart.length && h('div',{}, h('h3',{}, 'Prueba con un ejemplo'), h('div',{class:'chips', style:'margin-top:8px'}, EJEMPLOS.map(t => h('button',{class:'chip', onclick:() => decir(t)}, t)))),
-    h('button',{class:'btn', 'aria-expanded':String(S.menu), onclick:() => { S.menu = !S.menu; render(); }}, S.menu ? 'Ocultar el menú' : 'Ver el menú completo'),
-    S.menu && menuCompleto(),
     S.cart.length > 0 && h('div',{}, h('h3',{}, 'Tu orden'), listaCarrito(true),
       h('div',{class:'total'}, h('span',{}, 'Total'), h('span',{class:'price'}, money(totalDe(S.cart))))),
     S.cart.length > 0 && h('input',{type:'text', id:'nombre', placeholder:'Tu nombre para la orden', 'aria-label':'Tu nombre', value:S.nombre, oninput:e => S.nombre = e.target.value}),
     S.cart.length > 0 && h('div',{class:'seg'}, [['recoger','Para recoger'],['domicilio','A domicilio']].map(([k,t]) => h('button',{'aria-pressed':String(S.entrega === k), onclick:() => { S.entrega = k; render(); }}, t))),
     S.entrega === 'domicilio' && S.cart.length > 0 && h('p',{class:'muted'}, 'El cargo de entrega ($5 o $10 según la distancia) se suma al conectar la ubicación.'),
-    S.cart.length > 0 && h('button',{class:'btn primary big', disabled:!listo, onclick:() => { if (!pedirNombre()) confirmar(); }}, listo ? 'Confirmar y pagar ' + money(totalDe(S.cart)) : 'Elige las opciones que faltan'));
+    S.cart.length > 0 && h('button',{class:'btn primary big', disabled:!listo, onclick:() => { if (!pedirNombre()) confirmar(); }}, listo ? 'Confirmar y pagar ' + money(totalDe(S.cart)) : 'Elige las opciones que faltan')),
+    h('div',{class:'card'},
+      h('div',{class:'menu-top'}, h('h2',{}, 'Menú'),
+        h('button',{class:'chip', 'aria-expanded':String(S.menu), onclick:() => { S.menu = !S.menu; render(); }}, S.menu ? 'Ocultar' : 'Ver el menú')),
+      S.menu ? menuCompleto() : h('p',{class:'muted'}, 'Tortas, bebidas preparadas y botanas.')));
 }
 function pasoPaga(){
   const m = METODOS.find(x => x.id === S.metodo);
@@ -932,6 +980,7 @@ function vistaMedicion(){
 function render(){
   const app = document.getElementById('app'), foco = document.activeElement && document.activeElement.id;
   const vista = S.tab === 'cliente' ? vistaCliente() : S.tab === 'ordenes' ? vistaOrdenes() : S.tab === 'cocina' ? vistaCocina() : vistaMedicion();
+  app.classList.toggle('ancho', S.tab === 'cliente' && S.paso === 1);
   app.replaceChildren(
     h('header',{}, h('div',{class:'brand'}, 'Tortas Tortuga ', h('span',{}, '· NOVA')), h('span',{class:'pill ' + (REAL && REAL.cobroReal ? 'good' : 'warn')}, !REAL ? (SOLO_LOCAL ? 'Modo de prueba' : BASE === false ? 'Sin base de datos' : 'Base real · pago simulado') : REAL.cobroReal ? 'Cobro real' : 'Stripe de prueba'), CEREBRO && h('span',{class:'pill good'}, 'NOVA conectada')),
     h('div',{class:'tabs', role:'tablist'}, [['cliente','Cliente'],['ordenes','Órdenes' + (MIAS.length ? ' (' + MIAS.length + ')' : '')],['cocina','Cocina' + (S.ordenes.length ? ' (' + S.ordenes.length + ')' : '')],['medicion','Medición']].map(([k,t]) =>
