@@ -35,6 +35,22 @@ button, a, .btn-primary, .hbtn, .mp-btn { -webkit-tap-highlight-color: transpare
 /* Evitar que iOS ajuste el tamaño del texto al rotar */
 html { -webkit-text-size-adjust: 100%; }
 </style>
+<style>
+/* ── Teléfonos: el botón de idioma flota arriba a la derecha y se encimaba con el título y con la ✕ del menú.
+      El encabezado va en un renglón (título a la izquierda, menú a la derecha) y el botón de idioma queda
+      entre los dos; con el menú abierto se esconde. ── */
+@media (max-width: 820px) {
+    /* mismo margen en teléfonos y tabletas angostas: con el de escritorio, el cajón del menú asomaba 33 px por la orilla */
+    header { padding: 10px; }
+    header .glass-nav { flex-direction: row; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 14px; }
+    header .glass-nav .logo { flex: 1 1 auto; min-width: 0; margin-right: 76px; text-align: left; font-size: clamp(.95rem, 4.6vw, 1.25rem); line-height: 1.1; letter-spacing: .5px; }
+    #btn-idioma { top: 28px !important; right: 80px !important; }
+    body.menu-abierto #btn-idioma { opacity: 0 !important; pointer-events: none !important; }
+}
+@media (max-width: 768px) {
+    .hero { padding-top: 118px; }
+}
+</style>
 </head>
 <body>
     <div class="background-shapes">
@@ -363,6 +379,7 @@ window.toggleMenu = function() {
         btn.classList.add('activo');
         if (overlay) overlay.classList.add('visible');
         document.body.style.overflow = 'hidden';
+        document.body.classList.add('menu-abierto');
     }
 };
 window.cerrarMenu = function() {
@@ -373,6 +390,7 @@ window.cerrarMenu = function() {
     if (btn) btn.classList.remove('activo');
     if (overlay) overlay.classList.remove('visible');
     document.body.style.overflow = '';
+    document.body.classList.remove('menu-abierto');
 };
 // Cerrar con tecla Escape
 document.addEventListener('keydown', function(e){ if (e.key === 'Escape') cerrarMenu(); });
