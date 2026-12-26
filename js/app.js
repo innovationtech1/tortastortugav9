@@ -1691,6 +1691,10 @@ window.enviarTodasLasCuentas = async function() {
 
     try {
         const result = await guardarPedidoFirebase(data, 'cocina');
+        // Si la orden NO quedó guardada (sin permiso, sin conexión, error de la base), no se le dice al cliente que
+        // «fue registrada» ni se le vacía el carrito: antes salía la pantalla de gracias con el ticket «----» y la
+        // orden nunca llegaba a cocina. Ahora se avisa y el carrito queda intacto para reintentar.
+        if (!result || !result.id) throw new Error('La orden no se pudo guardar.');
         const ticket = result && result.ticket ? result.ticket : (result && result.id ? result.id.slice(-4).toUpperCase() : '----');
 
         // Reservar el horario de entrega (atómico) si es domicilio con
