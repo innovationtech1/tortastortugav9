@@ -338,6 +338,8 @@ const preguntaOpcion = () => { const x = pendientes[0]; return '¿Cuál ' + x.p.
 const leer = k => { try { return sessionStorage.getItem(k) || localStorage.getItem(k); } catch (e) { return null; } };
 // Cualquier rastro de sesión de empleado en el aparato: ahí nunca se usa el GPS para ubicar al cliente.
 const hayStaff = () => !!(window._cajeroActivo || leer('tt_emp_id') || leer('tt_cajero_nombre'));
+// Las cuentas del negocio solo se ofrecen a quien ya ve Reportes en el menú (la misma regla que perfil-barra.js).
+const hayGerente = () => /gerente|supervisor|admin|dueñ/i.test(leer('tt_emp_rol') || leer('tt_cajero_rol') || '');
 const esCliente = () => !!window._clienteActivo && !window._cajeroActivo; // la misma regla que usa la página al enviar
 const SERVICIO = {aqui:'Comer aquí', llevar:'Para llevar', domicilio:'Domicilio'};
 const A_DOMICILIO = /\b(?:a\s+domicilio|entrega\s+a\s+domicilio|para\s+entrega|que\s+(?:me\s+)?l[ao]s?\s+(?:lleven|traigan|manden|envien)|me\s+l[ao]s?\s+(?:llevan|traen|mandan|envian)|delivery)\b/;
@@ -1303,7 +1305,9 @@ function compEl(o){
     c && c.url && el('img', {class:'nvo-comp-mini', src:c.url, alt:c.alt, width:c.w, height:c.h}),
     el('div', {class:'nvo-comp-d'}, el('b', {}, 'Pago confirmado'), metodo && el('span', {}, metodo),
       c && c.url ? el('div', {class:'nvo-comp-b'}, el('button', {type:'button', class:'nvo-op nvo-si nvo-comp-ver', onclick:abrirVisor}, 'Ver comprobante'), el('a', {class:'nvo-op nvo-comp-guardar', href:c.url, download:c.nombre, 'aria-label':'Guardar la imagen del comprobante'}, 'Guardar'))
-        : el('span', {class:'nvo-nota'}, c && c.falla ? 'No pude armar la imagen del comprobante en este aparato.' : 'Preparando tu comprobante…')));
+        : el('span', {class:'nvo-nota'}, c && c.falla ? 'No pude armar la imagen del comprobante en este aparato.' : 'Preparando tu comprobante…'),
+      // Ya pagada no hay nada pendiente aquí: se puede quitar de la pantalla. El pedido sigue guardado.
+      el('button', {type:'button', class:'nvo-liga nvo-quitar', onclick:() => { dejarDeSeguir(); pintar(); }}, 'Quitar de aquí')));
 }
 // El comprobante en grande, encima de todo, con guardar y compartir.
 function visorEl(){
@@ -1383,7 +1387,8 @@ function pintar(){
         el('button', {type:'submit', class:'nvo-enviar'}, 'Enviar')),
       el('div', {class:'nvo-pie'},
         el('button', {type:'button', class:'nvo-chip', 'aria-pressed':String(voz), onclick:() => { voz = !voz; if (!voz && window.speechSynthesis) speechSynthesis.cancel(); pintar(); }}, voz ? 'Voz: sí' : 'Voz: no'),
-        el('button', {type:'button', class:'nvo-chip', onclick:() => { try { if (window.abrirCarrito) window.abrirCarrito(); } catch (e) {} }}, 'Ver carrito · ' + money(total())))),
+        el('button', {type:'button', class:'nvo-chip', onclick:() => { try { if (window.abrirCarrito) window.abrirCarrito(); } catch (e) {} }}, 'Ver carrito · ' + money(total())),
+        hayGerente() && el('a', {class:'nvo-chip nvo-cobradas', href:'pages/reportes.html?ver=cobradas'}, 'Cobradas'))),
     ...(grande ? [grande] : []));
   const c = raiz.querySelector('.nvo-chat'); if (c) c.scrollTop = c.scrollHeight;
   // En un teléfono chico el aviso del pedido se desplaza por dentro: se recorre lo justo para que el paso del pago
@@ -1424,7 +1429,7 @@ button.nvo-sello.nvo-flota{position:fixed;right:14px;bottom:88px;z-index:160;pad
 #nova-ordenar .nvo-hablar.viva{background:#e53935;animation:nvo-pulso 1.2s infinite}
 #nova-ordenar .nvo-enviar{border:none;border-radius:10px;background:#2A2A2A;color:#fff;font-weight:700;padding:0 .9rem;cursor:pointer}
 #nova-ordenar .nvo-pie{display:flex;gap:.45rem;padding:0 .75rem .7rem;flex-wrap:wrap}
-#nova-ordenar .nvo-chip{background:none;border:1px solid rgba(255,255,255,.18);border-radius:999px;color:#ddd;font-size:.8rem;padding:.35rem .75rem;cursor:pointer}
+#nova-ordenar .nvo-chip{text-decoration:none;background:none;border:1px solid rgba(255,255,255,.18);border-radius:999px;color:#ddd;font-size:.8rem;padding:.35rem .75rem;cursor:pointer}
 body.nvo-abierta #guia-cliente{display:none!important}
 #nova-ordenar .nvo-preg{display:flex;flex-wrap:wrap;gap:.4rem;padding:.5rem .75rem 0;align-items:center}
 #nova-ordenar .nvo-op{flex:1 1 auto;background:#2A2A2A;border:1px solid rgba(255,255,255,.18);border-radius:10px;color:#fff;font-weight:700;font-size:.86rem;padding:.6rem .6rem;cursor:pointer}

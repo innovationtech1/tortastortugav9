@@ -442,6 +442,7 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
         <button class="filter-btn" data-filter="EN_COCINA">🧑‍🍳 En preparación</button>
         <button class="filter-btn" data-filter="LISTO">✅ Listos</button>
         <button class="filter-btn" data-filter="ENTREGADO">🎉 Entregados</button>
+        <button class="filter-btn" data-filter="cobradas">💵 Cobradas</button>
         <button class="filter-btn" data-filter="archivados" style="border-color:rgba(167,139,250,.3);color:#A78BFA;">🗂️ Archivados</button>
     </div>
 
@@ -547,14 +548,7 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
             <div style="font-weight:700;font-size:.85rem;margin-bottom:.75rem;color:var(--text);">
                 💳 Desglose por Método de Pago
             </div>
-            <div style="display:flex;justify-content:space-between;margin-bottom:.4rem;">
-                <span>💵 Efectivo</span>
-                <strong id="corte-efectivo" style="color:#25D366;">$0.00</strong>
-            </div>
-            <div style="display:flex;justify-content:space-between;margin-bottom:.4rem;">
-                <span>💳 Tarjeta (Stripe)</span>
-                <strong id="corte-tarjeta" style="color:#3B82F6;">$0.00</strong>
-            </div>
+            <div id="corte-metodos"></div>
             <div style="display:flex;justify-content:space-between;padding-top:.5rem;
                         border-top:1px solid var(--border);margin-top:.4rem;">
                 <span style="font-weight:700;">TOTAL COBRADO</span>
@@ -565,7 +559,7 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
         <!-- Desglose por cajero -->
         <div style="border:1px solid var(--border);border-radius:12px;padding:1rem;margin-bottom:1rem;">
             <div style="font-weight:700;font-size:.85rem;margin-bottom:.75rem;color:var(--text);">
-                🏪 Por Cajero
+                🏪 Quién cobró
             </div>
             <div id="corte-por-cajero">
                 <div style="color:var(--muted);font-size:.82rem;">Cargando...</div>
@@ -585,7 +579,7 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
         <!-- Ordenes del día -->
         <div style="border:1px solid var(--border);border-radius:12px;padding:1rem;margin-bottom:1rem;">
             <div style="font-weight:700;font-size:.85rem;margin-bottom:.75rem;color:var(--text);">
-                📦 Órdenes del Día
+                📦 Órdenes cobradas del día
             </div>
             <div id="corte-ordenes-resumen" style="color:var(--muted);font-size:.82rem;">
                 Cargando...
@@ -618,6 +612,7 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
 </script>
 
 <script src="../js/estados.js?v=1788145000"></script>
+<script src="../js/cobros.js?v=1"></script>
 <script type="module">
     import { db } from '../js/firebase-config.js';
 
@@ -751,6 +746,7 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
         document.getElementById('stat-prep').textContent = activos.filter(p => TTEstados.es(p.estado,'EN_COCINA')).length;
         document.getElementById('stat-entregados').textContent = activos.filter(p => TTEstados.es(p.estado,'ENTREGADO')).length;
         let filtrados = filtroActual === 'archivados' ? pedidosDB.filter(p => p.archivado)
+                      : filtroActual === 'cobradas' ? pedidosDB.filter(TTCobros.cobrada)
                       : filtroActual === 'todos' ? activos
                       : activos.filter(p => TTEstados.es(p.estado, filtroActual));
         const accionesArchivados = document.getElementById('acciones-archivados');
@@ -1105,6 +1101,9 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
                     metodoPagoReal: p.metodoPagoReal || p.metodoPago || '',
                     cajeroNombre: p.cajeroNombre || '',
                     cobradoPor: p.cobradoPor || '',
+                    cobradoEn: p.cobradoEn || null,
+                    pagoPrueba: TTCobros.esPrueba(p),
+                    folioStr: p.folioStr || '',
                     // ── Repartidor que hizo la entrega (delivery) ──
                     repartidorNombre: p.repartidorNombre || '',
                     repartidorId: p.repartidorId || '',
@@ -1163,7 +1162,10 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
     window.cerrarCaja = () => { document.getElementById('caja-modal').classList.remove('active'); currentOrderId = null; };
     window.procesarPago = async (metodoReal) => {
         if(!currentOrderId) return;
-        try { var cobrador='admin';try{var cn=sessionStorage.getItem('tt_cajero_nombre');if(cn)cobrador=cn;}catch(e){} await updateDoc(doc(db, 'pedidos', currentOrderId), { estadoPago: 'Pagado', metodoPagoReal: metodoReal, estado: TTEstados.ESTADOS.EN_COCINA.etiqueta, cobradoPor: cobrador, cobradoEn: new Date().toISOString() }); cerrarCaja(); } catch(e) { alert('Error procesando cobro.'); }
+        try { var cobrador='admin';try{var cn=sessionStorage.getItem('tt_cajero_nombre');if(cn)cobrador=cn;}catch(e){} const _p = pedidosDB.find(x => x.id === currentOrderId);
+            // Cobrar manda la orden a cocina solo si todavía no pasaba: una Lista o Entregada se queda como va.
+            const _aCocina = !_p || TTEstados.es(_p.estado, 'NUEVO') ? { estado: TTEstados.ESTADOS.EN_COCINA.etiqueta } : {};
+            await updateDoc(doc(db, 'pedidos', currentOrderId), { estadoPago: 'Pagado', metodoPagoReal: metodoReal, ..._aCocina, cobradoPor: cobrador, cobradoEn: new Date().toISOString() }); cerrarCaja(); } catch(e) { alert('Error procesando cobro.'); }
     };
 
     // Enviar a cocina SIN cobrar (para domicilio: se cobra al final, en la puerta)
@@ -1364,18 +1366,14 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
             const inicio = new Date(y, m-1, d, 0, 0, 0);
             const fin    = new Date(y, m-1, d+1, 0, 0, 0); // próximo día
 
-            // ── Pedidos: usar pedidosDB (ya cargado por onSnapshot) ────
-            // Si pedidosDB está vacío, intentar con todos sin filtrar fecha
-            let pedidosHoy = (pedidosDB || []).filter(p => {
-                if (!p.creado?.seconds) return true; // incluir sin fecha
-                const ts = new Date(p.creado.seconds * 1000);
-                return ts >= inicio && ts < fin;
-            });
-
-            // Si no hay pedidos hoy, mostrar todos disponibles con aviso
-            const todosLosPedidos = pedidosDB || [];
-            const sinFiltro = pedidosHoy.length === 0 && todosLosPedidos.length > 0;
-            if (sinFiltro) pedidosHoy = todosLosPedidos;
+            // ── Lo cobrado ese día: pedidos (también archivados) y ventas ya cerradas ──
+            let ventas = [], sinVentas = false;
+            try { (await getDocs(collection(db, 'ventas'))).forEach(d => ventas.push({ id: d.id, ...d.data() })); }
+            catch (e) { sinVentas = true; }
+            const C = TTCobros;
+            const cobradas = C.juntar(pedidosDB, ventas).filter(p => { const f = C.fecha(p); return C.cobrada(p) && f && f >= inicio && f < fin; })
+                .sort((a, b) => C.fecha(b) - C.fecha(a));
+            const r = C.resumen(cobradas);
 
             // ── Turnos_caja desde Firestore ──────────────────────────
             let turnos = [];
@@ -1388,73 +1386,44 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
                 );
                 const todosTurnos = snap.docs.map(doc => ({ id: doc.id, ...doc.data() }));
                 turnos = todosTurnos.filter(t => {
-                    if (!t.inicio?.seconds) return true;
+                    if (!t.inicio?.seconds) return false;
                     const ts = new Date(t.inicio.seconds * 1000);
                     return ts >= inicio && ts < fin;
                 });
-                if (turnos.length === 0) turnos = todosTurnos; // mostrar todos si no hay hoy
             } catch(e) { console.warn('Error cargando turnos_caja:', e); }
 
-            // ── Totales ──────────────────────────────────────────────
-            let totalEfectivo = 0, totalTarjeta = 0;
-
-            turnos.forEach(t => {
-                totalEfectivo += t.totalEfectivo || 0;
-                totalTarjeta  += t.totalTarjeta  || 0;
-            });
-
-            // Si no hay turnos, calcular desde pedidos
-            if (totalEfectivo + totalTarjeta === 0) {
-                pedidosHoy.forEach(p => {
-                    const met = (p.metodoPago || '').toLowerCase();
-                    const tot = parseFloat(p.total) || 0;
-                    if (met === 'tarjeta') totalTarjeta += tot;
-                    else totalEfectivo += tot;
-                });
-            }
-
-            const totalCobrado  = totalEfectivo + totalTarjeta;
-            const totalOrdenes  = pedidosHoy.length;
-            const ticketProm    = totalOrdenes > 0 ? totalCobrado / totalOrdenes : 0;
-
-            // ── Por cajero ───────────────────────────────────────────
-            const porCajero = {};
-            pedidosHoy.forEach(p => {
-                const caj = p.cajeroNombre || p.cajeroId || 'Sin cajero';
-                if (!porCajero[caj]) porCajero[caj] = { ordenes: 0, total: 0 };
-                porCajero[caj].ordenes++;
-                porCajero[caj].total += parseFloat(p.total) || 0;
-            });
+            // ── Totales: salen de las órdenes cobradas, no de los turnos ──
+            const totalCobrado = r.total, totalOrdenes = r.n, ticketProm = r.n ? r.total / r.n : 0;
 
             // ── Actualizar DOM ───────────────────────────────────────
             const resEl = document.getElementById('corte-resumen-ejecutivo');
             if (resEl) {
-                const aviso = sinFiltro
-                    ? '<div style="background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.3);border-radius:8px;padding:.45rem .7rem;font-size:.75rem;color:#F59E0B;margin-bottom:.6rem;">⚠️ No hay pedidos para ' + fechaStr + ' — mostrando todos los disponibles</div>'
-                    : '';
+                const nota = t => '<div style="background:rgba(245,158,11,.1);border:1px solid rgba(245,158,11,.3);border-radius:8px;padding:.45rem .7rem;font-size:.78rem;color:#F59E0B;margin-bottom:.6rem;">' + t + '</div>';
+                const aviso = (sinVentas ? nota('No se pudieron leer las ventas ya cerradas: este corte puede estar incompleto.') : '') +
+                    (r.pruebas ? nota(r.pruebas + (r.pruebas === 1 ? ' pago de prueba no suma' : ' pagos de prueba no suman') + ' en este corte.') : '');
                 resEl.innerHTML = aviso +
                     '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem;margin-bottom:.5rem;">' +
-                    statBox('📦','Órdenes', totalOrdenes, 'var(--primary)') +
+                    statBox('📦','Cobradas', totalOrdenes, 'var(--primary)') +
                     statBox('💰','Total', '$'+totalCobrado.toFixed(2), '#25D366') +
                     statBox('🧾','Prom.', '$'+ticketProm.toFixed(2), '#F59E0B') +
                     '</div>';
             }
 
             const setEl = (id, val) => { const e = document.getElementById(id); if(e) e.textContent = val; };
-            setEl('corte-efectivo',      '$' + totalEfectivo.toFixed(2));
-            setEl('corte-tarjeta',       '$' + totalTarjeta.toFixed(2));
+            document.getElementById('corte-metodos').innerHTML = r.metodos.map(m =>
+                '<div class="corte-met" style="display:flex;justify-content:space-between;margin-bottom:.4rem;"><span>' + C.icono(m.nombre) + ' ' + C.limpio(m.nombre) +
+                ' <span style="color:var(--muted);">(' + m.n + ')</span></span> <strong style="color:#25D366;">$' + m.total.toFixed(2) + '</strong></div>').join('')
+                || '<div style="color:var(--muted);font-size:.82rem;">Sin cobros ese día</div>';
             setEl('corte-total-cobrado', '$' + totalCobrado.toFixed(2));
 
             // Por cajero
             const cajEl = document.getElementById('corte-por-cajero');
             if (cajEl) {
-                cajEl.innerHTML = Object.keys(porCajero).length === 0
-                    ? '<div style="color:var(--muted);font-size:.8rem;">Sin datos de cajero en los pedidos</div>'
-                    : Object.entries(porCajero).map(([nom, data]) =>
-                        '<div style="display:flex;justify-content:space-between;padding:.4rem 0;border-bottom:1px solid var(--border);font-size:.83rem;">' +
-                        '<span>🏪 ' + nom + ' <span style="color:var(--muted);">(' + data.ordenes + ' órd.)</span></span>' +
-                        '<strong style="color:var(--primary);">$' + data.total.toFixed(2) + '</strong></div>'
-                    ).join('');
+                cajEl.innerHTML = r.personas.map(q =>
+                    '<div style="display:flex;justify-content:space-between;padding:.4rem 0;border-bottom:1px solid var(--border);font-size:.83rem;">' +
+                    '<span>' + C.limpio(q.nombre) + ' <span style="color:var(--muted);">(' + q.n + ' órd.)</span></span>' +
+                    '<strong style="color:var(--primary);">$' + q.total.toFixed(2) + '</strong></div>').join('')
+                    || '<div style="color:var(--muted);font-size:.8rem;">Sin cobros ese día</div>';
             }
 
             // Turnos
@@ -1482,21 +1451,12 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
             // Órdenes
             const ordEl = document.getElementById('corte-ordenes-resumen');
             if (ordEl) {
-                ordEl.innerHTML = pedidosHoy.length === 0
-                    ? '<div style="color:var(--muted);">Sin órdenes</div>'
-                    : '<div style="font-size:.8rem;color:var(--muted);margin-bottom:.5rem;">' +
-                      pedidosHoy.length + ' orden(es) · $' + pedidosHoy.reduce((s,p)=>s+(parseFloat(p.total)||0),0).toFixed(2) +
-                      '</div>' +
-                      pedidosHoy.slice(0,15).map(p => {
-                          const hora = p.creado?.seconds ? new Date(p.creado.seconds*1000).toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'}) : '';
-                          return '<div style="display:flex;justify-content:space-between;font-size:.78rem;padding:.3rem 0;border-bottom:1px solid var(--border);">' +
-                              '<span>' + (p.cliente||p.nombre||'Cliente') + ' <span style="color:var(--muted);">' + hora + '</span></span>' +
-                              '<span style="color:var(--primary);font-weight:700;">$' + (parseFloat(p.total)||0).toFixed(2) + '</span></div>';
-                      }).join('') +
-                      (pedidosHoy.length > 15 ? '<div style="color:var(--muted);font-size:.75rem;margin-top:.4rem;">... y ' + (pedidosHoy.length-15) + ' más</div>' : '');
+                ordEl.innerHTML = cobradas.map(p => '<div style="display:flex;justify-content:space-between;gap:.6rem;font-size:.8rem;padding:.35rem 0;border-bottom:1px solid var(--border);">' +
+                    '<span><b>' + C.limpio(C.folio(p)) + '</b> ' + C.limpio(p.cliente || p.nombre || 'Cliente') + ' <span style="color:var(--muted);">' + C.fecha(p).toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit' }) + ', ' + (C.esPrueba(p) ? 'prueba' : C.limpio(C.metodo(p))) + '</span></span>' +
+                    '<span style="color:var(--primary);font-weight:700;">$' + C.monto(p).toFixed(2) + '</span></div>').join('') || 'Sin órdenes cobradas';
             }
 
-            window._corteData = { fechaStr, totalOrdenes, totalEfectivo, totalTarjeta, totalCobrado, ticketProm, porCajero, turnos };
+            window._corteData = { fechaStr, totalOrdenes, totalCobrado, ticketProm, metodos: r.metodos, personas: r.personas, turnos };
         };
 
 
@@ -1519,19 +1479,16 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
                 '═══════════════════════════════',
                 '',
                 '  RESUMEN',
-                '  Órdenes del día: ' + d.totalOrdenes,
+                '  Órdenes cobradas: ' + d.totalOrdenes,
                 '  Ticket promedio: $' + d.ticketProm.toFixed(2),
                 '',
                 '  COBROS',
-                '  💵 Efectivo:  $' + d.totalEfectivo.toFixed(2),
-                '  💳 Tarjeta:   $' + d.totalTarjeta.toFixed(2),
+                ...d.metodos.map(m => '  ' + m.nombre + ' (' + m.n + '): $' + m.total.toFixed(2)),
                 '  ─────────────────────────',
                 '  TOTAL:        $' + d.totalCobrado.toFixed(2),
                 '',
-                '  POR CAJERO',
-                ...Object.entries(d.porCajero).map(([n,v]) =>
-                    '  ' + n + ': ' + v.ordenes + ' órd. / $' + v.total.toFixed(2)
-                ),
+                '  QUIÉN COBRÓ',
+                ...d.personas.map(q => '  ' + q.nombre + ': ' + q.n + ' órd. / $' + q.total.toFixed(2)),
                 '',
                 '═══════════════════════════════',
                 '  Generado: ' + new Date().toLocaleString('es-MX'),
@@ -1539,7 +1496,7 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
             ].join('\n');
 
             const win = window.open('', '_blank', 'width=420,height=700');
-            win.document.write('<pre style="font-family:monospace;font-size:14px;padding:20px;">' + lineas + '</pre>');
+            win.document.write('<pre style="font-family:monospace;font-size:14px;padding:20px;">' + TTCobros.limpio(lineas) + '</pre>');
             win.document.close();
             win.print();
         };

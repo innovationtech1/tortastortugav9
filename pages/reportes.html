@@ -38,6 +38,20 @@
   .loading { text-align:center; padding:3rem; color:#666; }
   .volver { display:inline-block; color:#888; text-decoration:none; font-size:.88rem; margin-bottom:1rem; }
   .exportar { background:#25D366 !important; }
+  .cob-cab { display:flex; justify-content:space-between; align-items:baseline; gap:.6rem; margin-bottom:.8rem; }
+  .cob-cab h3 { margin:0; }
+  .cob-total { color:#25D366; font-size:1.5rem; font-weight:800; }
+  .cob-mets { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:.5rem; margin-bottom:.8rem; }
+  .cob-met { display:grid; grid-template-columns:1fr auto; gap:.15rem .4rem; text-align:left; padding:.7rem .8rem; min-width:0; background:#111; border:1px solid rgba(255,255,255,.14); border-radius:10px; color:#fff; font-family:inherit; font-size:.85rem; font-weight:700; cursor:pointer; }
+  .cob-met[aria-pressed=true] { border-color:#FF5A00; background:rgba(255,90,0,.12); }
+  .cob-n { color:#aaa; }
+  .cob-m { grid-column:1/-1; color:#25D366; font-size:1.05rem; }
+  .cob-orden { display:flex; justify-content:space-between; gap:.7rem; padding:.6rem 0; border-top:1px solid rgba(255,255,255,.07); font-size:.88rem; }
+  .cob-orden > div:first-child { min-width:0; overflow-wrap:anywhere; }
+  .cob-orden small { display:block; color:#999; font-size:.76rem; margin-top:.15rem; }
+  .cob-orden .cob-der { text-align:right; flex-shrink:0; font-weight:700; }
+  .cob-prueba { color:#FBB724; font-weight:700; }
+  .cob-mas { width:100%; padding:.7rem; margin-top:.5rem; background:transparent; border:1px solid rgba(255,255,255,.15); border-radius:10px; color:#ccc; font-family:inherit; font-weight:700; cursor:pointer; }
 </style>
 </head>
 <body>
@@ -68,9 +82,11 @@
   <button class="exportar" onclick="exportarCSV()">⬇ CSV</button>
 </div>
 
+<div id="cobradas"></div>
 <div id="contenido"><div class="loading">Cargando datos...</div></div>
 
 <script src="../js/estados.js?v=1788145000"></script>
+<script src="../js/cobros.js?v=1"></script>
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
 import { getFirestore, collection, getDocs, query, orderBy } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
@@ -92,7 +108,9 @@ let _filtrados = [];
 function _leerRep(k){ return localStorage.getItem(k) || sessionStorage.getItem(k); }
 const _miIdRep     = (_leerRep('tt_emp_id') || _leerRep('tt_cajero_id') || '').trim();
 const _miNombreRep = (_leerRep('tt_emp_nombre') || _leerRep('tt_cajero_nombre') || _miIdRep).trim();
-let _scopeVentas = 'mias';  // 'mias' o 'todas'
+// «?ver=cobradas» (desde NOVA o Admin) abre con las de todos.
+let _scopeVentas = new URLSearchParams(location.search).get('ver') === 'cobradas' ? 'todas' : 'mias';
+document.querySelectorAll('#filtro-empleado .filtro-tab').forEach(t => t.classList.toggle('activo', t.dataset.scope === _scopeVentas));
 let _periodoActual = 'hoy';
 
 // ── ¿Es una VENTA VÁLIDA (contable)? ──
@@ -106,7 +124,7 @@ function _esDomicilioVenta(p) {
 }
 function esVentaValida(p) {
     var pagada = p.estadoPago === 'Pagado';
-    if (!pagada) return false;
+    if (!pagada || TTCobros.esPrueba(p)) return false; // un pago de prueba no es una venta
     if (_esDomicilioVenta(p)) {
         // Domicilio: pagada + con repartidor asignado
         return !!p.repartidorId;
@@ -212,8 +230,39 @@ window.setPeriodo = function(per) {
     if (hasta && ts >= hasta) return false;
     return true;
   });
+  elegirCobradas(desde, hasta, _scopeVentas === 'mias');
   render();
 };
+
+// ── Órdenes cobradas: lo que entró de dinero en el periodo, por método, y de qué órdenes ──
+let _cobradas = [], _porCobrar = 0, _metodoVisto = '', _cuantasVer = 50;
+function elegirCobradas(desde, hasta, soloMias) {
+  const dentro = d => d ? (!desde || d >= desde) && (!hasta || d < hasta) : !desde && !hasta;
+  const base = _todosPedidos.filter(p => !soloMias || _esMiVenta(p));
+  _cobradas = base.filter(p => TTCobros.cobrada(p) && dentro(TTCobros.fecha(p))).sort((a, b) => (TTCobros.fecha(b) || 0) - (TTCobros.fecha(a) || 0));
+  _porCobrar = base.filter(p => p.estadoPago !== 'Pagado' && !/cancel/i.test(p.estado || '') && dentro(tsDe(p))).reduce((s, p) => s + TTCobros.monto(p), 0);
+  _metodoVisto = ''; _cuantasVer = 50; pintarCobradas();
+}
+function pintarCobradas() {
+  const C = TTCobros, r = C.resumen(_cobradas), $ = n => '$' + n.toFixed(2);
+  const ver = _cobradas.filter(p => !_metodoVisto || (!C.esPrueba(p) && C.metodo(p) === _metodoVisto));
+  let h = '<div class="seccion"><div class="cob-cab"><h3>💵 Órdenes cobradas (' + r.n + ')</h3><span class="cob-total">' + $(r.total) + '</span></div>';
+  h += '<div class="cob-mets">' + r.metodos.map(m => '<button type="button" class="cob-met" data-met="' + C.limpio(m.nombre) + '" aria-pressed="' + (m.nombre === _metodoVisto) + '"><span>' + C.icono(m.nombre) + ' ' + C.limpio(m.nombre) + '</span><span class="cob-n">' + m.n + '</span><span class="cob-m">' + $(m.total) + '</span></button>').join('') + '</div>';
+  if (_porCobrar > 0) h += '<div class="fila"><span>⏳ Por cobrar</span><span class="amarillo cob-pend">' + $(_porCobrar) + '</span></div>';
+  if (r.pruebas) h += '<div class="fila"><span class="cob-prueba">' + r.pruebas + (r.pruebas === 1 ? ' pago de prueba' : ' pagos de prueba') + '</span><span style="color:#999;">no suma</span></div>';
+  if (!ver.length) h += '<div style="color:#888;padding:.8rem 0;">No hay órdenes cobradas en este periodo.</div>';
+  h += ver.slice(0, _cuantasVer).map(p => { const d = C.fecha(p);
+    return '<div class="cob-orden" data-id="' + C.limpio(p.id) + '"><div><b>' + C.limpio(C.folio(p)) + '</b> ' + C.limpio(p.cliente || p.nombre || 'Cliente') +
+      '<small>' + (d ? d.toLocaleString('es-MX', { day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' }) : 'Sin fecha') + (p.cobradoPor ? ', cobró ' + C.limpio(p.cobradoPor) : '') + '</small></div>' +
+      '<div class="cob-der">' + $(C.monto(p)) + '<small>' + (C.esPrueba(p) ? '<span class="cob-prueba">Prueba</span>' : C.icono(C.metodo(p)) + ' ' + C.limpio(C.metodo(p))) + '</small></div></div>'; }).join('');
+  if (ver.length > _cuantasVer) h += '<button type="button" class="cob-mas">Ver más (' + (ver.length - _cuantasVer) + ')</button>';
+  document.getElementById('cobradas').innerHTML = h + '</div>';
+}
+document.getElementById('cobradas').addEventListener('click', e => {
+  const m = e.target.closest('.cob-met');
+  if (m) { _metodoVisto = _metodoVisto === m.dataset.met ? '' : m.dataset.met; _cuantasVer = 50; return pintarCobradas(); }
+  if (e.target.closest('.cob-mas')) { _cuantasVer += 50; pintarCobradas(); }
+});
 
 window.aplicarRango = function() {
   const d = document.getElementById('fecha-desde').value;
@@ -226,6 +275,7 @@ window.aplicarRango = function() {
     const ts = tsDe(p);
     return ts && ts >= desde && ts <= hasta;
   });
+  elegirCobradas(desde, new Date(+hasta + 1000), false);
   render();
 };
 
@@ -251,32 +301,6 @@ function render() {
     else sub += totalDe(x);
   });
 
-  // Metodos de pago: solo cuentan las ordenes YA COBRADAS (estadoPago
-  // 'Pagado'), sumadas en su método real. Las que aún no se cobran se
-  // agrupan aparte como "Por cobrar" para que el desglose sea honesto.
-  // Se normaliza el nombre del método (mayúsculas/espacios) para no
-  // partir "Efectivo" y "efectivo" en dos renglones distintos.
-  function normalizarMetodo(m) {
-    var s = (m || '').toString().trim().toLowerCase();
-    if (!s) return 'pendiente';
-    if (s.indexOf('efec') >= 0) return 'Efectivo';
-    if (s.indexOf('cash') >= 0) return 'Cash App';
-    if (s.indexOf('zelle') >= 0) return 'Zelle';
-    if (s.indexOf('venmo') >= 0) return 'Venmo';
-    if (s.indexOf('tarj') >= 0 || s.indexOf('card') >= 0 || s.indexOf('stripe') >= 0) return 'Tarjeta';
-    return s.charAt(0).toUpperCase() + s.slice(1);
-  }
-  const met = {};
-  let porCobrar = 0;
-  p.forEach(x => {
-    if (x.estadoPago === 'Pagado') {
-      const m = normalizarMetodo(x.metodoPagoReal || x.metodoPago);
-      met[m] = (met[m] || 0) + totalDe(x);
-    } else {
-      porCobrar += totalDe(x);
-    }
-  });
-
   // Cajeros
   const caj = {};
   p.forEach(x => { const c = x.cobradoPor||x.cajeroNombre||'Sin asignar'; if(!caj[c])caj[c]={v:0,o:0}; caj[c].v+=totalDe(x); caj[c].o++; });
@@ -290,8 +314,7 @@ function render() {
     rep[r].v += totalDe(x);
     rep[r].o++;
     // Cuánto cobró en efectivo (lo que el repartidor lleva en mano)
-    const met = normalizarMetodo(x.metodoPagoReal || x.metodoPago);
-    if (met === 'efectivo') rep[r].efectivo += totalDe(x);
+    if (TTCobros.cobrada(x) && !TTCobros.esPrueba(x) && TTCobros.metodo(x) === 'Efectivo') rep[r].efectivo += totalDe(x);
   });
 
   // Top productos
@@ -327,22 +350,6 @@ function render() {
   h += fila('Impuesto (Sales Tax)', '$'+imp.toFixed(2), 'amarillo');
   if (prop>0) h += fila('Propinas', '$'+prop.toFixed(2), 'verde');
   h += '<div class="fila" style="border-top:1px solid rgba(255,255,255,.15);margin-top:.3rem;padding-top:.6rem;font-weight:800;font-size:1rem;"><span>TOTAL</span><span class="verde">$'+total.toFixed(2)+'</span></div>';
-  h += '</div>';
-
-  // Metodos
-  h += '<div class="seccion"><h3>💳 Métodos de Pago</h3>';
-  const icons = {efectivo:'💵',tarjeta:'💳',zelle:'🟣','cash app':'🟢',venmo:'🔵',pendiente:'⏳'};
-  const entradasMet = Object.entries(met).sort((a,b)=>b[1]-a[1]);
-  if (entradasMet.length === 0) {
-    h += fila('Aún no hay cobros registrados', '$0.00', '');
-  } else {
-    entradasMet.forEach(kv => {
-      h += fila((icons[kv[0].toLowerCase()]||'💰')+' '+kv[0], '$'+kv[1].toFixed(2), 'verde');
-    });
-  }
-  if (porCobrar > 0) {
-    h += fila('⏳ Por cobrar', '$'+porCobrar.toFixed(2), 'amarillo');
-  }
   h += '</div>';
 
   // Cajeros
@@ -392,7 +399,7 @@ function render() {
     h += '</div></div>';
   }
 
-  if (!num) h = '<div class="loading">Sin ventas en este período</div>';
+  if (!num) h = '<div class="loading">Todavía no hay ventas completas (cobradas y entregadas) en este período</div>';
   document.getElementById('contenido').innerHTML = h;
 }
 
