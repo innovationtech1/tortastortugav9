@@ -99,6 +99,7 @@ body{background:var(--bg);color:var(--text);font-family:'Inter','Segoe UI',sans-
 .kbtn-ready {background:rgba(37,211,102,.2);border:1px solid rgba(37,211,102,.5);color:var(--green);}
 .kbtn-done  {background:rgba(255,255,255,.06);border:1px solid var(--border);color:var(--muted);}
 .kbtn-edit  {background:rgba(167,139,250,.15);border:1px solid rgba(167,139,250,.4);color:var(--purple);}
+.kbtn-entregada{flex:1 1 auto;min-width:0;padding:.6rem .5rem;font-size:.92rem;white-space:nowrap;background:rgba(167,139,250,.18);border:1px solid rgba(167,139,250,.55);color:#C9B8FF;}
 .kbtn-max   {flex:0 0 auto;background:rgba(255,255,255,.06);border:1px solid var(--border);color:var(--muted);
   padding:.7rem .85rem;font-size:1.05rem;border-radius:8px;cursor:pointer;}
 
@@ -505,6 +506,27 @@ window.setTab = (tab) => {
     renderGrid();
 };
 
+// ¿La orden es a domicilio? Lo mismo que miran Disponibles y Admin, y además: ya tiene repartidor asignado.
+function esDomicilio(p) {
+    return p.tipoEntrega === 'Domicilio' || p.tipo === 'domicilio' || p.tipo === 'delivery'
+        || /domicilio/i.test(String(p.tipoServicio || '')) || !!p.zonaEntregaNombre || !!p.repartidorId;
+}
+
+// Marca como ENTREGADA una orden lista que se entrega aquí mismo (comer aquí, para llevar, Tortumóvil).
+// Pide confirmación, porque desde Cocina ya no se puede regresar (eso lo corrige el gerente en Admin).
+window.entregarOrdenCocina = async (id) => {
+    const p = todos.find(x => x.id === id);
+    if (!p || !TTEstados.estaListo(p.estado) || esDomicilio(p)) return;
+    const ticket = String(p.folioStr || ('#' + (p.id || '').slice(-4).toUpperCase())).replace(/^#+/, '');
+    const msg = '¿Marcar la orden #' + ticket + ' de ' + (p.cliente || p.nombre || 'Cliente') + ' como ENTREGADA?';
+    const ok = window.ttConfirm ? await window.ttConfirm(msg) : confirm(msg);
+    if (!ok) return;
+    try {
+        await KitchenAPI.setEstado(id, TTEstados.ESTADOS.ENTREGADO.etiqueta);
+        cerrarMaximizado();
+    } catch (e) { alert('Error al marcar la orden como entregada. Revisa tu conexión.'); }
+};
+
 // Quita UNA orden individual del historial visible (control orden por orden).
 // No la borra del sistema, solo la oculta de la vista normal.
 window.limpiarOrdenCocina = (id) => {
@@ -622,14 +644,19 @@ function renderCard(p) {
         <option ${claveEst === 'EN_COCINA' ? 'selected' : ''}>En preparación 🧑‍🍳</option>
         <option ${claveEst === 'LISTO' ? 'selected' : ''}>Listo ✅</option>
     </select>`;
+    // Una orden lista que NO es a domicilio (comer aquí, para llevar, Tortumóvil) la entrega quien está en la cocina
+    // o en el mostrador: aquí mismo se marca «Entregada». Las de domicilio las sigue marcando el repartidor en Mi Ruta.
+    const listaDom  = claveEst === 'LISTO' && esDomicilio(p);
+    const entregaAqui = claveEst === 'LISTO' && !listaDom;
     // Etiqueta de solo lectura para órdenes que ya salieron de cocina
-    const soloLectura = `<div style="flex:1;padding:.5rem;border-radius:8px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);color:#888;font-size:.82rem;font-weight:700;text-align:center;">${est || '—'}</div>`;
+    const soloLectura = `<div style="flex:1;min-width:0;padding:.5rem;border-radius:8px;background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);color:#888;font-size:.82rem;font-weight:700;text-align:center;">${est || '—'}${listaDom ? '<div style="font-size:.68rem;font-weight:600;color:#777;margin-top:.15rem;">🛵 La entrega la marca el repartidor</div>' : ''}</div>`;
+    const btnEntregada = `<button class="kbtn kbtn-entregada" onclick="entregarOrdenCocina('${p.id}')" title="Marcar esta orden como entregada">🎉 Entregada</button>`;
 
     const acciones = (cls === 'nuevo' || cls === 'prep')
         ? selectorCocina
         : estaOculta
         ? `<button class="kbtn" style="flex:1;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.15);color:#888;" disabled>🙈 Quitada de pantalla</button>`
-        : `<div style="display:flex;gap:.4rem;flex:1;align-items:center;">${soloLectura}<button class="kbtn" style="background:rgba(255,90,0,.12);border:1px solid rgba(255,90,0,.4);color:#FF5A00;padding:.5rem .7rem;" onclick="limpiarOrdenCocina('${p.id}')">🧹</button></div>`;
+        : `<div style="display:flex;gap:.4rem;flex:1;min-width:0;align-items:center;">${entregaAqui ? btnEntregada : soloLectura}<button class="kbtn" style="flex:0 0 auto;background:rgba(255,90,0,.12);border:1px solid rgba(255,90,0,.4);color:#FF5A00;padding:.5rem .7rem;" onclick="limpiarOrdenCocina('${p.id}')">🧹</button></div>`;
 
     return `<div class="kcard ${cls}" id="kcard-${p.id}">
         <div class="kcard-head">
