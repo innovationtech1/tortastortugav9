@@ -3,6 +3,8 @@
 // Al decir «es todo» pregunta cómo va la orden (comer aquí, para llevar o a domicilio), consigue a dónde se lleva
 // SOLO si es a domicilio, repite la orden y, con el «sí», la manda a cocina con el mismo envío de la página.
 // Después se queda escuchando ese pedido en la base de datos y avisa en pantalla y en voz cómo va.
+// También guía el pago con tarjeta paso a paso (liga de pago de Stripe; el personal confirma el cobro) y, cuando la
+// orden queda pagada, entrega el comprobante en imagen (PNG) con su código de validación.
 // Nombres y precios salen del menú vivo de la página (window._menuProductos); la tabla de abajo solo
 // aporta las palabras con que la gente pide cada cosa.
 // NOVA sale para todos los que abren Ordenar. En un aparato donde estorbe se apaga abriendo la página con ?nova=0
@@ -19,6 +21,24 @@ try {
   try { if (q === '1' || q === '0') localStorage.setItem(CLAVE, q); else if (localStorage.getItem(CLAVE) === '0') apagada = true; } catch (e) {}
 } catch (e) {}
 if (apagada) return;
+
+// ───────── Pago con tarjeta (liga de pago de Stripe, sin servidor) ─────────
+// NOVA guía el pago: abre la liga, el cliente paga en la página de Stripe y el personal confirma el cobro en su
+// panel (Caja). Con esa confirmación NOVA entrega el comprobante en imagen. El aparato del cliente NUNCA marca una
+// orden como pagada.
+// HOY la liga es de PRUEBA: no mueve dinero real y cobra un monto fijo (PAGO.fijo), no el total de la orden. Por eso
+// la guía solo sale en los aparatos donde se enciende abriendo Ordenar con ?pago=prueba (se recuerda en ese
+// aparato; ?pago=0 la apaga). Para cobrar de verdad hace falta una liga real del tipo «el cliente elige cuánto
+// pagar»: se pone aquí con prueba:false y fijo:0, y entonces la guía sale para todos y el total viaja ya escrito.
+const PAGO = {liga:'https://buy.stripe.com/test_cNicN54Gs2Hyd9B3r96Ri00', prueba:true, fijo:1};
+const CLAVE_PAGO = 'tt_nova_pago';
+let pagoAqui = false;
+try {
+  const q = new URLSearchParams(location.search).get('pago');
+  let v = q === 'prueba' || q === '0' ? q : null;
+  try { if (v) localStorage.setItem(CLAVE_PAGO, v); else v = localStorage.getItem(CLAVE_PAGO); } catch (e) {}
+  pagoAqui = !!PAGO.liga && (PAGO.prueba ? v === 'prueba' : v !== '0');
+} catch (e) {}
 
 const ABC = [/triple/, /dobl|double/, /sencill|single|simple/];
 const MENU = [
@@ -101,7 +121,7 @@ const INFO = [
   [/\b(?:hacen|tienen|hay|manejan|cuanto\s+(?:cuesta|cobran|sale)|costo\s+del?|precio\s+del?)\s+(?:(?:el|de|por|por\s+el)\s+)?(?:envios?|entregas?|delivery|servicio\s+a\s+domicilio|domicilio)\b|\b(?:entregan|llevan|reparten)\s+a\s+domicilio\b/, () => NEGOCIO.envio + ' Si la quieres a domicilio, dime «a domicilio».'],
   [/\b(?:que|cuales)\s+extras\b|\bextras\s+(?:tienen|hay|manejan)\b|\b(?:tienen|hay)\s+extras\b/, () => NEGOCIO.extras],
   [/\b(?:promocion(?:es)?|promos?|descuentos?|ofertas?|cupon(?:es)?)\b/, () => NEGOCIO.promos],
-  [/\b(?:aceptan|formas?\s+de\s+pago|metodos?\s+de\s+pago|como\s+(?:puedo|se\s+puede)\s+pagar)\b/, () => NEGOCIO.pagos],
+  [/\b(?:aceptan|formas?\s+de\s+pago|metodos?\s+de\s+pago|como\s+(?:puedo|se\s+puede)\s+pagar)\b/, () => pagoAqui ? 'Puedes pagar con tarjeta desde aquí en cuanto mandes tu orden, o al recibirla, con el personal.' : NEGOCIO.pagos],
 ];
 const QUE_LLEVA = /\b(?:que\s+(?:lleva|trae|tiene|contiene|incluye)|de\s+que\s+(?:es|esta\s+hecha)|ingredientes|con\s+que\s+viene|como\s+(?:es|viene)|whats?\s+in)\b/;
 const CUANTO = /\b(?:cuanto\s+(?:cuesta|vale|sale|cuestan|valen|salen|es|son|seria|va)|que\s+precio|precios?|a\s+como|how\s+much)\b/;
@@ -492,44 +512,335 @@ function abrirCarrito(){
 // ───────── Seguimiento en vivo ─────────
 // Al enviarse la orden, la página avisa (evento tt:pedido-enviado) y NOVA se queda escuchando ESE pedido en la base
 // de datos, por su id. Cada vez que cocina o el repartidor cambian el estado, la pantalla avanza y NOVA lo dice.
+// Cuando el personal registra el cobro, NOVA avisa «Pago confirmado» y arma el comprobante en imagen.
 const PASOS = {NUEVO:'Recibida', EN_COCINA:'En preparación', LISTO:'Lista', EN_CAMINO:'En camino', ENTREGADO:'Entregada'};
 const claveDe = e => { const t = String(e || '').toLowerCase(); return t.includes('cancel') ? 'CANCELADO' : t.includes('entreg') ? 'ENTREGADO' : t.includes('camino') ? 'EN_CAMINO' : t.includes('listo') || t.includes('lista') ? 'LISTO' : (t.includes('prepar') || t.includes('cocina')) ? 'EN_COCINA' : 'NUEVO'; };
 const terminado = k => k === 'ENTREGADO' || k === 'CANCELADO';
-let sigo = null; // {id, ticket, serv, estado, pagada, repartidor, fallo, fin}
+// Ya no hay nada que esperar de la orden: se canceló, o está entregada y cobrada. Una entregada sin cobrar se sigue
+// escuchando, para dar el comprobante cuando el repartidor registre el cobro.
+const cerrada = o => o.estado === 'CANCELADO' || (o.estado === 'ENTREGADO' && o.pagada);
+const numero = o => parseInt(o.ticket, 10) || o.ticket;
+let sigo = null; // {id, ticket, serv, estado, pagada, repartidor, fallo, fin, doc, tarjeta, ref, abrio, usoPrueba, pregunta, regreso, firma, comp, t, callada}
+let visor = false, visorDesde = ''; // el comprobante abierto en grande, y desde dónde se abrió (para devolver el foco)
 function fraseDe(o){
   const dom = o.serv === 'domicilio';
   return ({NUEVO:'Recibimos tu orden.', EN_COCINA:'Tu orden se está preparando.', LISTO:dom ? 'Tu orden está lista y espera a su repartidor.' : o.serv === 'aqui' ? 'Tu orden está lista.' : 'Tu orden está lista. Pasa por ella.',
     EN_CAMINO:'Tu orden va en camino' + (o.repartidor ? ' con ' + o.repartidor : '') + '.', ENTREGADO:'Orden entregada. ¡Buen provecho!', CANCELADO:'Esta orden se canceló.'})[o.estado];
 }
-function seguir(o){
+// La misma conexión a la base que ya abrió la página (no se inicia otra).
+let base = null;
+const conBase = () => base || (base = Promise.all([import(new URL('firebase-config.js', AQUI).href), import('https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js')]).then(([c, F]) => ({db:c.db, F})).catch(e => { base = null; throw e; }));
+// La orden que NOVA sigue se anota en el aparato por 6 horas: si la página se recarga —pasa al ir a pagar en otra
+// pestaña— NOVA la retoma donde iba. Solo se guarda el id del pedido, su número y en qué paso del pago va.
+const CLAVE_SIGO = 'tt_nova_pedido', HORAS_SIGO = 6;
+function recordar(){
+  try {
+    if (!sigo || sigo.estado === 'CANCELADO') return localStorage.removeItem(CLAVE_SIGO);
+    localStorage.setItem(CLAVE_SIGO, JSON.stringify({id:sigo.id, ticket:sigo.ticket, serv:sigo.serv, tarjeta:sigo.tarjeta, ref:sigo.ref, abrio:sigo.abrio, usoPrueba:sigo.usoPrueba, t:sigo.t}));
+  } catch (e) {}
+}
+// «retoma» trae lo guardado en el aparato: en ese caso NOVA no saluda ni abre el panel (salvo a medio pago).
+function seguir(o, retoma){
   dejarDeSeguir();
-  const yo = sigo = {...o, estado:'NUEVO', pagada:false, repartidor:'', fallo:false, fin:null};
-  abierta = true;
-  decirNova('Listo. Tu orden número ' + (parseInt(o.ticket, 10) || o.ticket) + ' ya está en cocina. Aquí mismo te aviso cómo va.');
-  Promise.all([import(new URL('firebase-config.js', AQUI).href), import('https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js')]).then(([c, F]) => {
+  const yo = sigo = {...o, estado:'NUEVO', pagada:false, repartidor:'', fallo:false, fin:null, doc:null, tarjeta:'', ref:'', abrio:false, usoPrueba:false, pregunta:false, regreso:0, firma:'', comp:null, t:Date.now(), ...(retoma || {}), callada:!!retoma};
+  recordar();
+  if (retoma){ if (pagoAqui && (yo.tarjeta === 'abierto' || yo.tarjeta === 'espera')) abierta = true; pintar(); }
+  else {
+    abierta = true; yo.pregunta = pagoAqui;
+    decirNova('Listo. Tu orden número ' + numero(yo) + ' ya está en cocina. Aquí mismo te aviso cómo va.' + (pagoAqui ? ' ¿Quieres pagarla con tarjeta desde aquí?' : ''));
+  }
+  conBase().then(({db, F}) => {
     if (sigo !== yo) return;
-    yo.fin = F.onSnapshot(F.doc(c.db, 'pedidos', o.id), snap => {
-      if (sigo !== yo || !snap.exists()) return;
+    yo.fin = F.onSnapshot(F.doc(db, 'pedidos', yo.id), snap => {
+      if (sigo !== yo) return;
+      // Un pedido retomado que ya no existe (se borró o se archivó) se olvida. Pero solo si lo dice el servidor: sin
+      // conexión, el aparato contesta de memoria «no lo tengo», y eso no quiere decir que el pedido ya no exista.
+      if (!snap.exists()){ if (yo.callada && !(snap.metadata && snap.metadata.fromCache)){ dejarDeSeguir(); pintar(); } return; }
       const p = snap.data(), estado = claveDe(p.estado), pagada = p.estadoPago === 'Pagado', repartidor = String(p.repartidorNombre || '').replace(/[<>&"']/g, ' ').slice(0, 40) || yo.repartidor;
-      const cambio = estado !== yo.estado; yo.fallo = false;
-      if (!cambio && pagada === yo.pagada && repartidor === yo.repartidor) return;
+      // Lo que cambia el comprobante: si el personal corrige el cobro, la imagen se vuelve a armar (o se retira).
+      const firma = pagada ? JSON.stringify([p.metodoPagoReal, p.total, p.items, p.cobradoEn, p.cliente, !!(p.pagoTarjeta && p.pagoTarjeta.prueba)]) : '';
+      const primera = !yo.doc, callada = yo.callada, cambio = estado !== yo.estado, pago = pagada && !yo.pagada;
+      yo.fallo = false; yo.callada = false; yo.doc = p;
+      if (!primera && !cambio && pagada === yo.pagada && repartidor === yo.repartidor && firma === yo.firma) return;
       Object.assign(yo, {estado, pagada, repartidor});
-      if (terminado(estado) && yo.fin){ yo.fin(); yo.fin = null; }
-      if (cambio){ abierta = true; decirNova('Orden número ' + (parseInt(yo.ticket, 10) || yo.ticket) + '. ' + fraseDe(yo)); } else pintar();
+      if (estado === 'CANCELADO'){ recordar(); if (callada){ dejarDeSeguir(); return pintar(); } }
+      if (firma !== yo.firma){ yo.firma = firma; soltarComprobante(yo); if (pagada) prepararComprobante(yo); }
+      if (pagada) yo.pregunta = false;
+      if (!yo.comp) visor = false;
+      if (cerrada(yo) && yo.fin){ yo.fin(); yo.fin = null; }
+      const dice = [], aMedioPago = yo.tarjeta === 'abierto' || yo.tarjeta === 'espera';
+      if (cambio && !callada) dice.push('Orden número ' + numero(yo) + '. ' + fraseDe(yo));
+      if (pago && (!callada || aMedioPago)) dice.push('Pago confirmado. Aquí tienes tu comprobante: guárdalo o compártelo.');
+      if (dice.length){ abierta = true; decirNova(dice.join(' ')); } else pintar();
     }, () => { if (sigo === yo){ yo.fallo = true; pintar(); } });
   }).catch(() => { if (sigo === yo){ yo.fallo = true; pintar(); } });
 }
-function dejarDeSeguir(){ if (sigo && sigo.fin) try { sigo.fin(); } catch (e) {} sigo = null; }
+function dejarDeSeguir(){ if (sigo){ if (sigo.fin) try { sigo.fin(); } catch (e) {} soltarComprobante(sigo); } sigo = null; visor = false; recordar(); }
+// Al abrir la página: si el aparato tiene anotada una orden reciente, NOVA la retoma. Lo guardado se revisa antes de
+// usarse (es texto que cualquiera con el aparato pudo cambiar): un id que no parezca de pedido se descarta.
+function retomar(){
+  let g = null; try { g = JSON.parse(localStorage.getItem(CLAVE_SIGO) || 'null'); } catch (e) {}
+  const edad = g ? Date.now() - Number(g.t) : NaN;
+  if (!g || typeof g.id !== 'string' || !/^[A-Za-z0-9_-]{3,40}$/.test(g.id) || !(edad >= 0 && edad < HORAS_SIGO * 3600e3)){ try { localStorage.removeItem(CLAVE_SIGO); } catch (e) {} return; }
+  seguir({id:g.id, ticket:String(g.ticket || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 12), serv:['aqui', 'llevar', 'domicilio'].includes(g.serv) ? g.serv : 'llevar'},
+    {tarjeta:['guia', 'abierto', 'espera', 'no'].includes(g.tarjeta) ? g.tarjeta : '', ref:String(g.ref || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60), abrio:g.abrio === true, usoPrueba:g.usoPrueba === true, t:Number(g.t)});
+}
 window.addEventListener('tt:pedido-enviado', e => {
   const d = (e && e.detail) || {}, serv = M.serv || (d.tipo === 'domicilio' ? 'domicilio' : d.tipoServicio === 'Comer aquí' ? 'aqui' : 'llevar');
   M = nuevoM(); ofrecio = ofreciendo = pideNota = false; pendientes = []; ultimos = [];
   if (d.id) seguir({id:String(d.id), ticket:String(d.ticket || '').replace(/^#+/, ''), serv});
 });
+
+// ───────── Pago con tarjeta: la guía paso a paso ─────────
+// Paso 1: abrir la liga de Stripe (tiene que ser un toque de la persona: el navegador no deja abrir pestañas por voz).
+// Paso 2: pagar en la página de Stripe. Paso 3: el personal confirma el cobro y sale el comprobante.
+const porPagar = o => !!o && !o.pagada && o.estado !== 'CANCELADO';
+const puedeTarjeta = o => pagoAqui && porPagar(o) && !o.fallo;
+const guiando = o => puedeTarjeta(o) && (o.tarjeta === 'guia' || o.tarjeta === 'abierto' || o.tarjeta === 'espera');
+const totalDe = o => { const n = Number(o.doc && o.doc.totalNum); return isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 0; };
+// La referencia con la que el pago queda etiquetado en Stripe: fecha y número de la orden. No lleva datos del
+// cliente ni el id del pedido (ese id es la llave para leerlo; no se manda a ningún lado).
+function refDe(o){
+  const d = new Date(Date.parse((o.doc && o.doc.tomadaEn) || '') || o.t || Date.now());
+  return ('TT-' + d.getFullYear() + String(d.getMonth() + 1).padStart(2, '0') + String(d.getDate()).padStart(2, '0') + '-' + String(o.ticket || '').replace(/[^A-Za-z0-9]/g, '')).slice(0, 60);
+}
+function ligaDe(o){
+  const u = new URL(PAGO.liga);
+  u.searchParams.set('client_reference_id', o.ref);
+  u.searchParams.set('locale', 'es-419');
+  // Con una liga del tipo «el cliente elige cuánto pagar», el total llega ya escrito (en centavos). En una de monto fijo no aplica.
+  if (!PAGO.fijo && totalDe(o)) u.searchParams.set('prefilled_amount', String(Math.round(totalDe(o) * 100)));
+  return u.href;
+}
+function elegirTarjeta(){
+  const o = sigo; if (!puedeTarjeta(o)) return;
+  o.pregunta = false; if (!o.ref) o.ref = refDe(o);
+  o.tarjeta = 'guia'; recordar(); abierta = true;
+  const t = totalDe(o);
+  decirNova('Perfecto, con tarjeta.' + (t ? ' Son ' + money(t) + '.' : '') + ' Paso 1: toca «Abrir pago seguro».' + (PAGO.prueba ? ' Es modo de prueba: no se cobra dinero real.' : ''));
+}
+// La persona tocó la liga: el paso cambia en ese instante (la página se va al fondo al abrirse la otra pestaña) y lo
+// demás se hace enseguida, ya fuera del toque.
+function abrioPago(){
+  const o = sigo; if (!puedeTarjeta(o) || !o.ref) return;
+  const primera = o.tarjeta !== 'abierto' && o.tarjeta !== 'espera';
+  o.pregunta = false; o.tarjeta = 'abierto'; o.abrio = true; o.usoPrueba = !!PAGO.prueba; recordar();
+  setTimeout(() => {
+    if (sigo !== o) return;
+    if (!primera) return pintar();
+    // Para el personal: en su panel el pedido dice «Pide: Tarjeta». Es solo un aviso; cobrar sigue siendo cosa suya.
+    conBase().then(({db, F}) => F.updateDoc(F.doc(db, 'pedidos', o.id), {metodoPago:PAGO.prueba ? 'Tarjeta (prueba)' : 'Tarjeta', pagoTarjeta:{ref:o.ref, prueba:!!PAGO.prueba, abiertoEn:new Date().toISOString()}})).catch(() => {});
+    decirNova('Paso 2: en la página de Stripe escribe tu correo y tu tarjeta, y toca «Pagar». Al terminar regresa aquí y toca «Ya pagué».');
+  }, 60);
+}
+function yaPague(){
+  const o = sigo; if (!puedeTarjeta(o)) return;
+  o.pregunta = false; if (!o.ref) o.ref = refDe(o);
+  o.tarjeta = 'espera'; recordar(); abierta = true;
+  decirNova('Gracias. Paso 3: en cuanto el personal confirme tu pago, aquí mismo aparece tu comprobante.');
+}
+function pagoAlRecibir(){
+  const o = sigo; if (!puedeTarjeta(o)) return;
+  o.pregunta = false; o.tarjeta = 'no'; recordar();
+  // Si ya había abierto la liga, el aviso que quedó para el personal («Pide: Tarjeta») se corrige.
+  if (o.abrio) conBase().then(({db, F}) => F.updateDoc(F.doc(db, 'pedidos', o.id), {metodoPago:'Al recibir'})).catch(() => {});
+  decirNova('Va, pagas al recibir tu orden.');
+}
+// Al volver de la pestaña de Stripe, NOVA retoma: pregunta (una sola vez) si ya quedó el pago.
+document.addEventListener('visibilitychange', () => {
+  const o = sigo; if (!o || o.tarjeta !== 'abierto' || !puedeTarjeta(o)) return;
+  if (document.visibilityState === 'hidden'){ if (!o.regreso) o.regreso = 1; return; }
+  if (o.regreso !== 1) return;
+  o.regreso = 2; abierta = true; decirNova('¿Ya quedó tu pago? Toca «Ya pagué», o dímelo.');
+});
+// Lo que la persona dice sobre el pago de la orden que NOVA sigue. Regresa true si era eso (y ya se atendió).
+const CON_TARJETA = /^(?:(?:si|ok|va|mejor|quiero|voy a|la|lo|pues|entonces|ahora|ya)\s+)*(?:(?:pagar?(?:la|lo)?|pago|cobra(?:me|r)?(?:la|lo)?)\s+)?(?:con\s+)?(?:la\s+|mi\s+|una\s+)?tarjeta(?:\s+de\s+(?:credito|debito))?(?:\s+(?:por favor|porfa|gracias))?$/;
+const YA_PAGUE = /\b(?:ya\s+(?:pague|page|l[ao]\s+pague|quedo(?:\s+el\s+pago)?|hice\s+el\s+pago|esta\s+pagad[ao])|pago\s+(?:hecho|listo|realizado)|listo\s+el\s+pago|i\s+paid|already\s+paid)\b/;
+const AL_RECIBIR = /^(?:(?:no|mejor|pues|prefiero|yo|la|lo)\s+)*(?:(?:pago|pagar|pagare)\s+)?(?:al\s+recibir(?:l[ao])?|al\s+recoger(?:l[ao])?|en\s+efectivo|efectivo|cash|alla|ahi|en\s+caja|al\s+repartidor|cuando\s+(?:llegue|me\s+l[ao]\s+entreguen)|despues|luego)(?:\s+(?:por favor|porfa|gracias))?$/;
+const MI_COMPROBANTE = /\b(?:comprobante|recibo|ticket|receipt)\b/;
+function pagoDicho(texto){
+  const o = sigo; if (!o) return false;
+  const t = limpio(texto), preguntaba = o.pregunta; o.pregunta = false;
+  if (MI_COMPROBANTE.test(t) && !catalogo().some(p => p.kw.test(t))){
+    abierta = true;
+    decirNova(o.pagada ? 'Aquí tienes tu comprobante de la orden número ' + numero(o) + ': guárdalo o compártelo.' : o.estado === 'CANCELADO' ? 'Esta orden se canceló, así que no tiene comprobante.' : 'Tu comprobante sale en cuanto el personal registre tu pago.');
+    return true;
+  }
+  // NOVA ofreció la tarjeta pero no logró conectarse para seguir el pedido: sin eso no puede confirmar ningún pago.
+  if (pagoAqui && o.fallo && porPagar(o) && (CON_TARJETA.test(t) || YA_PAGUE.test(t) || (preguntaba && ES_SI.test(t)))){ decirNova('No pude conectarme para seguir tu pago desde aquí. Paga al recibir tu orden, con el personal.'); return true; }
+  if (!puedeTarjeta(o)) return false;
+  if (YA_PAGUE.test(t) && (preguntaba || guiando(o))){ yaPague(); return true; }
+  if (CON_TARJETA.test(t) || (preguntaba && ES_SI.test(t))){ elegirTarjeta(); return true; }
+  if ((preguntaba || guiando(o)) && (AL_RECIBIR.test(t) || (preguntaba && ES_NO.test(t) && t.split(' ').length <= 3))){ pagoAlRecibir(); return true; }
+  return false;
+}
+
+// ───────── Comprobante en imagen ─────────
+// El comprobante se dibuja en el aparato del cliente (un lienzo que se guarda como PNG) con lo que dice el pedido en
+// la base de datos, y solo cuando el personal ya registró el cobro. Trae un código de validación: las últimas 4
+// letras del id del pedido, que es el código con el que el personal encuentra esa orden en su panel.
+const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
+function fechaHora(d){ const h = d.getHours(); return {fecha:d.getDate() + ' ' + MESES[d.getMonth()] + ' ' + d.getFullYear(), hora:((h % 12) || 12) + ':' + String(d.getMinutes()).padStart(2, '0') + (h < 12 ? ' a. m.' : ' p. m.')}; }
+function datosComprobante(o){
+  const p = o.doc || {}, num = v => { const n = Number(v); return isFinite(n) ? Math.round(n * 100) / 100 : 0; };
+  const txt = (v, n) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n || 80);
+  // Pedidos viejos sin la lista de productos: se saca del texto «Nombre - $precio | …».
+  const crudos = Array.isArray(p.itemsData) && p.itemsData.length ? p.itemsData
+    : String(p.items || '').split(' | ').filter(Boolean).map(t => { const m = t.match(/^(.*?)\s*-\s*\$([\d.]+)\s*$/); return {nombre:m ? m[1] : t, precio:m ? parseFloat(m[2]) : 0}; });
+  // La página guarda cada producto como «Nombre (opción — $precio)»: aquí el nombre va solo, la opción en su renglón
+  // y el precio de la etiqueta se quita (el importe ya sale a la derecha).
+  const g = new Map();
+  for (const i of crudos){
+    const entero = txt(sinNumero(i && i.nombre), 140), corte = entero.endsWith(')') ? entero.indexOf(' (') : -1;
+    const nombre = (corte > 0 ? entero.slice(0, corte) : entero).slice(0, 90), detalle = corte > 0 ? txt(sinPrecio(entero.slice(corte + 2, -1)), 90) : '';
+    const notas = txt((Array.isArray(i && i.modificaciones) ? i.modificaciones : []).join(', '), 120), precio = num(i && i.precio);
+    const k = [nombre, detalle, notas, precio].join('|'), x = g.get(k) || {n:0, nombre, detalle, notas, importe:0};
+    x.n++; x.importe = num(x.importe + precio); g.set(k, x);
+  }
+  const des = p.desglose || {}, metodo = txt(p.metodoPagoReal, 30) || 'Caja', conTarjeta = /tarj|card|stripe/i.test(metodo), pt = p.pagoTarjeta || {};
+  const fh = fechaHora(new Date(Date.parse(p.cobradoEn || '') || Date.now()));
+  return {negocio:'Tortas Tortuga', lugar:'San Antonio, TX', tel:'210-867-8210', orden:txt(o.ticket, 12), codigo:String(o.id).slice(-4).toUpperCase(), fecha:fh.fecha, hora:fh.hora,
+    cliente:txt(p.cliente, 60), servicio:txt(p.tipoServicio, 24) || ETIQUETA[o.serv] || '', renglones:[...g.values()],
+    subtotal:num(des.subtotal), descuento:num(des.descuento), impuesto:num(des.impuesto), tasa:num(Number(des.impuestoTasa) * 100), propina:num(des.propina), cargo:num(p.cargoServicio),
+    total:num(p.totalNum) || num(String(p.total || '').replace(/[^0-9.]/g, '')), metodo,
+    // «Prueba» solo si se cobró con tarjeta Y esta orden abrió la liga de prueba: un cobro en efectivo es un cobro real.
+    prueba:conTarjeta && (pt.prueba === true || o.usoPrueba === true), ref:conTarjeta ? txt(pt.ref || (o.abrio ? o.ref : ''), 60).replace(/[^A-Za-z0-9_-]/g, '') : ''};
+}
+// El comprobante en palabras, para quien no ve la imagen (lectores de pantalla) y como texto al compartir.
+function textoComprobante(d){
+  return 'Comprobante de pago de ' + d.negocio + '. Orden ' + d.orden + '. ' + d.fecha + ', ' + d.hora + (d.hora.endsWith('.') ? ' ' : '. ') + (d.cliente ? 'A nombre de ' + d.cliente + '. ' : '')
+    + d.renglones.map(r => r.n + ' ' + r.nombre + (r.detalle ? ', ' + r.detalle : '') + (r.notas ? ' (' + r.notas + ')' : '') + ', ' + money(r.importe)).join('; ') + '. Total ' + money(d.total) + '. Pagado con ' + d.metodo + '. '
+    + (d.prueba ? 'Pago de prueba: no se cobró dinero real. ' : '') + 'Código de validación ' + d.codigo + '.';
+}
+const TIPO = '"Outfit", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
+// Corta un texto en renglones que quepan en «ancho» (una palabra más ancha que el renglón se corta por letras).
+function partir(c, texto, ancho){
+  const out = []; let l = '';
+  for (let w of String(texto).split(' ')){
+    while (w.length > 1 && c.measureText(w).width > ancho){
+      let k = w.length - 1; while (k > 1 && c.measureText(w.slice(0, k)).width > ancho) k--;
+      if (l){ out.push(l); l = ''; }
+      out.push(w.slice(0, k)); w = w.slice(k);
+    }
+    const junto = l ? l + ' ' + w : w;
+    if (c.measureText(junto).width <= ancho) l = junto; else { if (l) out.push(l); l = w; }
+  }
+  if (l) out.push(l);
+  return out.length ? out : [''];
+}
+const redondo = (c, x, y, w, h, r) => { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); };
+// Dibuja el comprobante y lo entrega como PNG: {blob, url, w, h}. Primero se acomoda todo (para saber el alto, que
+// depende de cuántos productos trae la orden) y luego se pinta.
+async function dibujarComprobante(d){
+  try { if (document.fonts && document.fonts.load) await Promise.race([Promise.all(['400', '600', '800'].map(w => document.fonts.load(w + ' 32px Outfit'))), new Promise(r => setTimeout(r, 1200))]); } catch (e) {}
+  const W = 720, M = 48, D = W - M, TINTA = '#161616', GRIS = '#5C5C5C', LINEA = '#B8B8B8', NARANJA = '#FF5A00', VERDE = '#0B7A3B', AMBAR = '#9A5200';
+  const med = document.createElement('canvas').getContext('2d'), ops = [];
+  const fu = (peso, px) => peso + ' ' + px + 'px ' + TIPO;
+  const ancho = (fuente, t) => { med.font = fuente; return med.measureText(t).width; };
+  const corta = (fuente, t, a) => { med.font = fuente; return partir(med, t, a); };
+  const pon = (t, x, y, fuente, color, alin) => ops.push(c => { c.font = fuente; c.fillStyle = color; c.textAlign = alin || 'left'; c.fillText(t, x, y); });
+  let y = 0; // el borde de arriba de lo siguiente que se dibuja
+  const renglon = (px, hueco) => { const b = y + Math.round(px * 0.8); y += Math.round(px * 1.28) + (hueco || 0); return b; };
+  const fila = (etq, valor, o) => {
+    o = o || {}; const px = o.px || 26, fv = fu(o.peso || 600, px), ls = corta(fv, valor, D - M - 200);
+    ls.forEach((l, i) => { const b = renglon(px, 8); if (!i) pon(etq, M, b, fu(o.peso === 800 ? 800 : 400, px), o.peso === 800 ? TINTA : GRIS); pon(l, D, b, fv, o.color || TINTA, 'right'); });
+  };
+  const raya = () => { const yy = y + 12; ops.push(c => { c.save(); c.strokeStyle = LINEA; c.lineWidth = 2; c.setLineDash([8, 8]); c.beginPath(); c.moveTo(M, yy); c.lineTo(D, yy); c.stroke(); c.restore(); }); y += 36; };
+  const centrado = (t, fuente, color, a, px, hueco) => { for (const l of corta(fuente, t, a)){ const b = renglon(px, hueco); pon(l, W / 2, b, fuente, color, 'center'); } };
+
+  // Encabezado: la marca.
+  ops.push(c => { c.fillStyle = '#1C1C1C'; c.fillRect(0, 0, W, 172); c.fillStyle = NARANJA; c.fillRect(0, 0, W, 12); });
+  pon(d.negocio, M, 94, fu(800, 52), '#FFFFFF'); pon(d.lugar, M, 138, fu(400, 24), '#C8C8C8'); pon(d.tel, D, 138, fu(400, 24), '#C8C8C8', 'right');
+  y = 212;
+  pon('Comprobante de pago', M, renglon(34, 14), fu(800, 34), TINTA);
+  pon('Orden', M, renglon(24), fu(600, 24), GRIS);
+  // El número, grande; se achica si el número de orden viene largo, para no chocar con el sello.
+  { const t = '#' + d.orden; let px = 96; while (px > 48 && ancho(fu(800, px), t) > 340) px -= 8;
+    const arriba = y, b = renglon(px, 6); pon(t, M, b, fu(800, px), TINTA);
+    const cx = D - 132, cy = arriba + Math.round(px * 0.52), sello = d.prueba ? 'PRUEBA' : 'PAGADO', col = d.prueba ? AMBAR : VERDE;
+    ops.push(c => { c.save(); c.translate(cx, cy); c.rotate(-0.13); c.strokeStyle = col; c.lineWidth = 6; redondo(c, -126, -46, 252, 92, 14); c.stroke(); c.lineWidth = 2; redondo(c, -115, -35, 230, 70, 8); c.stroke();
+      c.font = fu(800, 42); c.fillStyle = col; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(sello, 0, 3); c.restore(); }); }
+  y += 14;
+  fila('Fecha', d.fecha); fila('Hora', d.hora); if (d.cliente) fila('Cliente', d.cliente); if (d.servicio) fila('Servicio', d.servicio);
+  raya();
+  // Productos: cantidad, nombre (en los renglones que haga falta), importe y, debajo, las notas.
+  for (const r of d.renglones){
+    const fn = fu(600, 26), ls = corta(fn, r.nombre, D - M - 62 - 150);
+    ls.forEach((l, i) => { const b = renglon(26, 4); if (!i){ pon(r.n + ' ×', M, b, fn, GRIS); pon(money(r.importe), D, b, fn, TINTA, 'right'); } pon(l, M + 62, b, fn, TINTA); });
+    if (r.detalle) for (const l of corta(fu(400, 22), r.detalle, D - M - 62 - 20)) pon(l, M + 62, renglon(22, 2), fu(400, 22), GRIS);
+    if (r.notas) for (const l of corta(fu(600, 22), 'Nota: ' + r.notas, D - M - 62 - 20)) pon(l, M + 62, renglon(22, 2), fu(600, 22), TINTA);
+    y += 14;
+  }
+  if (!d.renglones.length){ pon('Orden registrada en mostrador', M, renglon(26, 12), fu(400, 26), GRIS); }
+  raya();
+  if (d.subtotal && Math.abs(d.subtotal - d.total) > 0.004) fila('Subtotal', money(d.subtotal));
+  if (d.descuento) fila('Descuento', '−' + money(d.descuento));
+  if (d.impuesto) fila('Impuesto' + (d.tasa ? ' (' + d.tasa + '%)' : ''), money(d.impuesto));
+  if (d.propina) fila('Propina', money(d.propina));
+  if (d.cargo) fila('Cargo de servicio', money(d.cargo));
+  y += 6; fila('Total', money(d.total), {px:42, peso:800});
+  raya();
+  fila('Forma de pago', d.metodo); if (d.ref) fila('Referencia', d.ref);
+  // El código con el que el personal valida la orden en su panel.
+  { y += 18; const arriba = y, fc = fu(800, 66), sep = 26, letras = [...d.codigo], total = letras.reduce((s, ch) => s + ancho(fc, ch), 0) + sep * Math.max(0, letras.length - 1);
+    const fondo = ops.length; ops.push(null);
+    y += 26; centrado('Código de validación', fu(600, 24), GRIS, W - 2 * M - 56, 24, 6);
+    const b = renglon(66, 8); let x = (W - total) / 2;
+    for (const ch of letras){ pon(ch, x, b, fc, TINTA); x += ancho(fc, ch) + sep; }
+    centrado('El personal lo busca en su panel para validar esta orden.', fu(400, 22), GRIS, W - 2 * M - 56, 22, 2);
+    y += 24; const alto = y - arriba;
+    ops[fondo] = c => { c.fillStyle = '#F1F1F1'; redondo(c, M, arriba, W - 2 * M, alto, 18); c.fill(); }; }
+  if (d.prueba){
+    y += 20; const arriba = y, marco = ops.length; ops.push(null);
+    y += 20; centrado('Pago hecho en modo de prueba de Stripe: no se cobró dinero real.', fu(600, 24), AMBAR, W - 2 * M - 56, 24, 4);
+    y += 18; const alto = y - arriba;
+    ops[marco] = c => { c.strokeStyle = AMBAR; c.lineWidth = 3; redondo(c, M + 1.5, arriba, W - 2 * M - 3, alto, 14); c.stroke(); };
+  }
+  y += 34; centrado('Gracias por tu compra', fu(400, 24), GRIS, W - 2 * M, 24, 0);
+  y += 30;
+  const H = y + 12, lienzo = document.createElement('canvas'); lienzo.width = W; lienzo.height = H;
+  const c = lienzo.getContext('2d'); c.textBaseline = 'alphabetic';
+  c.fillStyle = '#FFFFFF'; c.fillRect(0, 0, W, H);
+  for (const f of ops) if (f) f(c);
+  c.fillStyle = NARANJA; c.fillRect(0, H - 12, W, 12);
+  return new Promise((ok, mal) => { try { lienzo.toBlob(b => b ? ok({blob:b, url:URL.createObjectURL(b), w:W, h:H}) : mal(new Error('sin imagen')), 'image/png'); } catch (e) { mal(e); } });
+}
+function soltarComprobante(o){ if (o.comp && o.comp.url) try { URL.revokeObjectURL(o.comp.url); } catch (e) {} o.comp = null; }
+function prepararComprobante(yo){
+  const d = datosComprobante(yo), firma = yo.firma;
+  dibujarComprobante(d).then(img => {
+    if (sigo !== yo || yo.firma !== firma || !yo.pagada){ try { URL.revokeObjectURL(img.url); } catch (e) {} return; }
+    yo.comp = {...img, alt:textoComprobante(d), nombre:'comprobante-tortas-tortuga-' + (d.orden || d.codigo) + '.png', titulo:'Comprobante de pago, orden ' + d.orden + ' de ' + d.negocio};
+    pintar();
+  }).catch(() => { if (sigo === yo && yo.firma === firma){ yo.comp = {falla:true}; pintar(); } });
+}
+function archivoComp(){ const c = sigo && sigo.comp; try { return c && c.blob && typeof File === 'function' ? new File([c.blob], c.nombre, {type:'image/png'}) : null; } catch (e) { return null; } }
+function puedeCompartir(){ try { const a = archivoComp(); return !!(a && navigator.share && navigator.canShare && navigator.canShare({files:[a]})); } catch (e) { return false; } }
+async function compartir(){ const a = archivoComp(), c = sigo && sigo.comp; if (!a) return; try { await navigator.share({files:[a], title:c.titulo, text:c.titulo}); } catch (e) {} }
+function abrirVisor(e){
+  if (!sigo || !sigo.comp || !sigo.comp.url) return;
+  visor = true; visorDesde = e && e.currentTarget && e.currentTarget.closest && e.currentTarget.closest('#nvo-vivo-aviso') ? '#nvo-vivo-aviso' : '#nova-ordenar';
+  pintar();
+}
+function cerrarVisor(){
+  if (!visor) return;
+  visor = false; pintar();
+  const b = document.querySelector(visorDesde + ' .nvo-comp-ver') || document.querySelector('.nvo-comp-ver'); if (b) b.focus();
+}
+document.addEventListener('keydown', e => {
+  if (!visor || !raiz) return;
+  if (e.key === 'Escape'){ e.preventDefault(); e.stopPropagation(); return cerrarVisor(); }
+  // El tabulador se queda dentro del comprobante mientras está abierto.
+  if (e.key === 'Tab'){ const v = raiz.querySelector('.nvo-visor'), f = v ? [...v.querySelectorAll('button, a[href]')] : []; if (!f.length) return;
+    const i = f.indexOf(document.activeElement), sig = e.shiftKey ? (i <= 0 ? f.length - 1 : i - 1) : (i < 0 || i === f.length - 1 ? 0 : i + 1); e.preventDefault(); f[sig].focus(); }
+}, true);
 function procesar(texto){
   texto = String(texto || '').trim(); if (!texto) return;
   chat.push({q:'yo', t:texto}); silencios = 0;
   if (M.enviando) return pintar();
   envolver();
+  // Lo que se diga del pago de la orden que NOVA sigue («con tarjeta», «ya pagué», «mi comprobante») va primero.
+  if (pagoDicho(texto)) return;
   // Una orden nueva después de una ya entregada o cancelada: el aviso de la anterior se quita.
   if (sigo && terminado(sigo.estado)) dejarDeSeguir();
   const CAT = catalogo(); let tn = norm(texto);
@@ -714,13 +1025,17 @@ let abierta = false, raiz = null, entrada = null;
 // El botón de entrada va primero en la barra de categorías: ahí se ve al abrir la página, baja pegado con ella
 // y no tapa los botones de los productos (antes flotaba sobre «+» y «−» en teléfonos comunes). Sin esa barra, flota.
 function ponerEntrada(){
-  if (!entrada) entrada = el('button', {type:'button', class:'nvo-sello', 'aria-label':'Ordenar con NOVA, hablando o escribiendo', 'aria-expanded':'false', onclick:() => mostrar(!abierta)}, el('span', {class:'nvo-mic', 'aria-hidden':'true'}, '🎙'), 'NOVA');
+  if (!entrada) entrada = el('button', {type:'button', class:'nvo-sello', 'aria-label':'Ordenar con NOVA, hablando o escribiendo', 'aria-expanded':'false', onclick:() => mostrar(!abierta)}, el('span', {class:'nvo-mic', 'aria-hidden':'true'}, '🎙'), 'NOVA', el('span', {class:'nvo-sello-o'}));
   if (!entrada.isConnected){
     const barra = document.getElementById('menu-tabs-bar');
     entrada.classList.toggle('nvo-flota', !barra);
     if (barra) barra.prepend(entrada); else document.body.append(entrada);
   }
   entrada.setAttribute('aria-expanded', String(abierta));
+  // Con el panel cerrado, el botón dice qué orden lleva NOVA (así se sabe dónde ver cómo va, también tras recargar).
+  const lleva = sigo && !abierta ? '#' + sigo.ticket : '';
+  entrada.querySelector('.nvo-sello-o').textContent = lleva;
+  entrada.setAttribute('aria-label', lleva ? 'NOVA lleva tu orden ' + lleva + '. Toca para ver cómo va' : 'Ordenar con NOVA, hablando o escribiendo');
 }
 const el = (tag, attrs, ...hijos) => { const e = document.createElement(tag); for (const k in attrs || {}){ const v = attrs[k]; if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (v !== false && v != null) e.setAttribute(k, v === true ? '' : v); } for (const h of hijos.flat()) if (h != null && h !== false) e.append(h.nodeType ? h : document.createTextNode(h)); return e; };
 // El panel se acomoda entre la barra de perfil (arriba) y la barra del personal (abajo): en un teléfono, con el alto
@@ -742,24 +1057,79 @@ function mostrar(si){
   if (si) setTimeout(() => { const c = raiz.querySelector('.nvo-chat'); if (c) c.scrollTop = c.scrollHeight; }, 0);
 }
 const ETIQUETA = {aqui:'Comer aquí', llevar:'Para llevar', domicilio:'A domicilio'};
+// El pago dentro del aviso del pedido: la pregunta, la guía de tres pasos, o «pagas al recibir».
+function pagoEl(o){
+  if (!puedeTarjeta(o) || !o.doc) return null;
+  const yo = (t, f) => () => { chat.push({q:'yo', t}); f(); };
+  if (!o.tarjeta) return el('div', {class:'nvo-pago', role:'group', 'aria-label':'Cómo quieres pagar tu orden'},
+    el('button', {type:'button', class:'nvo-op nvo-si', onclick:yo('Pagar con tarjeta', elegirTarjeta)}, 'Pagar con tarjeta'),
+    el('button', {type:'button', class:'nvo-op', onclick:yo('Pago al recibir', pagoAlRecibir)}, 'Pago al recibir'));
+  if (o.tarjeta === 'no') return el('div', {class:'nvo-pago'}, el('span', {class:'nvo-pago-d'}, 'Pagas al recibir tu orden.'),
+    el('button', {type:'button', class:'nvo-op', onclick:yo('Mejor con tarjeta', elegirTarjeta)}, 'Mejor con tarjeta'));
+  const k = o.tarjeta === 'guia' ? 0 : o.tarjeta === 'abierto' ? 1 : 2, t = totalDe(o);
+  // La liga es un enlace de verdad (no un botón que abre ventanas): así el navegador no lo bloquea.
+  const liga = (texto, fuerte) => el('a', {class:'nvo-op nvo-abrir-pago' + (fuerte ? ' nvo-si' : ''), href:ligaDe(o), target:'_blank', rel:'noopener noreferrer', onclick:abrioPago}, texto);
+  const paso = (i, titulo, ...cuerpo) => el('li', {class:i < k ? 'hecho' : i === k ? 'ahora' : '', 'aria-current':i === k ? 'step' : null}, el('span', {class:'nvo-paso-t'}, titulo), i === k && el('div', {class:'nvo-paso-c'}, cuerpo));
+  return el('div', {class:'nvo-pago'},
+    el('div', {class:'nvo-pago-t'}, el('b', {}, 'Pago con tarjeta'), PAGO.prueba && el('span', {class:'nvo-prueba'}, 'Modo de prueba'), t ? el('span', {class:'nvo-pago-m'}, money(t)) : null),
+    PAGO.prueba && el('p', {class:'nvo-prueba-n'}, 'No se cobra dinero real. Tarjeta de prueba: 4242 4242 4242 4242, con cualquier fecha futura y cualquier CVC.' + (PAGO.fijo && t ? ' La página de prueba cobra ' + money(PAGO.fijo) + ' fijo, no los ' + money(t) + ' de tu orden.' : '')),
+    el('ol', {class:'nvo-pasos', 'aria-label':'Pasos para pagar con tarjeta'},
+      paso(0, 'Abre el pago seguro', el('span', {class:'nvo-paso-d'}, 'Se abre la página de Stripe en otra pestaña.'), liga('Abrir pago seguro', true)),
+      paso(1, 'Paga en la página de Stripe', el('span', {class:'nvo-paso-d'}, 'Escribe tu correo y tu tarjeta, y toca «Pagar».' + (!PAGO.fijo && t ? ' Revisa que el monto diga ' + money(t) + '.' : '')),
+        el('button', {type:'button', class:'nvo-op nvo-si', onclick:yo('Ya pagué', yaPague)}, 'Ya pagué'), liga('Abrir otra vez')),
+      paso(2, 'Recibe tu comprobante', el('span', {class:'nvo-paso-d'}, 'Confirmando tu pago con el personal. Esta pantalla avanza sola.'), liga('Abrir otra vez'))),
+    el('button', {type:'button', class:'nvo-liga', onclick:yo('Mejor pago al recibir', pagoAlRecibir)}, 'Mejor pago al recibir'));
+}
+// La orden ya cobrada: una miniatura del comprobante con sus botones.
+function compEl(o){
+  if (!o.pagada) return null;
+  const c = o.comp, metodo = String((o.doc && o.doc.metodoPagoReal) || '').replace(/\s+/g, ' ').trim().slice(0, 30);
+  return el('div', {class:'nvo-comp'},
+    c && c.url && el('img', {class:'nvo-comp-mini', src:c.url, alt:c.alt, width:c.w, height:c.h}),
+    el('div', {class:'nvo-comp-d'}, el('b', {}, 'Pago confirmado'), metodo && el('span', {}, metodo),
+      c && c.url ? el('div', {class:'nvo-comp-b'}, el('button', {type:'button', class:'nvo-op nvo-si nvo-comp-ver', onclick:abrirVisor}, 'Ver comprobante'), el('a', {class:'nvo-op nvo-comp-guardar', href:c.url, download:c.nombre, 'aria-label':'Guardar la imagen del comprobante'}, 'Guardar'))
+        : el('span', {class:'nvo-nota'}, c && c.falla ? 'No pude armar la imagen del comprobante en este aparato.' : 'Preparando tu comprobante…')));
+}
+// El comprobante en grande, encima de todo, con guardar y compartir.
+function visorEl(){
+  const c = sigo && sigo.comp; if (!visor || !c || !c.url) return null;
+  return el('div', {class:'nvo-visor', role:'dialog', 'aria-modal':'true', 'aria-label':'Tu comprobante de pago', onclick:e => { if (e.target === e.currentTarget) cerrarVisor(); }},
+    el('div', {class:'nvo-visor-c'},
+      el('div', {class:'nvo-visor-cab'}, el('b', {}, 'Tu comprobante'), el('button', {type:'button', class:'nvo-visor-x', 'aria-label':'Cerrar el comprobante', onclick:cerrarVisor}, '✕')),
+      el('div', {class:'nvo-visor-img'}, el('img', {class:'nvo-comp-img', src:c.url, alt:c.alt, width:c.w, height:c.h})),
+      el('p', {class:'nvo-visor-n'}, 'Es tu constancia de que la orden está pagada. Para dejarla en tus fotos, mantén presionada la imagen.'),
+      el('div', {class:'nvo-visor-b'}, el('a', {class:'nvo-op nvo-si nvo-comp-guardar', href:c.url, download:c.nombre}, 'Guardar imagen'),
+        puedeCompartir() && el('button', {type:'button', class:'nvo-op nvo-comp-compartir', onclick:compartir}, 'Compartir'))));
+}
 // El avance del pedido: los pasos en orden, con el de ahora resaltado. A domicilio hay uno más («En camino»).
+// Mientras NOVA guía el pago con tarjeta, la lista del avance se guarda para dejarle el lugar a los pasos del pago.
 function vivoEl(){
   const o = sigo, dom = o.serv === 'domicilio', orden = dom ? ['NUEVO','EN_COCINA','LISTO','EN_CAMINO','ENTREGADO'] : ['NUEVO','EN_COCINA','LISTO','ENTREGADO'];
   let k = orden.indexOf(o.estado); if (k < 0) k = o.estado === 'EN_CAMINO' ? 2 : 0;
-  const fin = o.estado === 'ENTREGADO';
+  const fin = o.estado === 'ENTREGADO', guia = guiando(o), pago = pagoEl(o);
   return el('div', {class:'nvo-vivo', role:'status', 'aria-live':'polite'},
     el('div', {class:'nvo-vivo-t'}, el('b', {}, 'Orden #' + o.ticket), el('span', {}, o.estado === 'CANCELADO' ? '' : o.pagada ? 'Pagada' : 'Por pagar')),
     el('div', {class:'nvo-vivo-f'}, fraseDe(o)),
-    o.estado !== 'CANCELADO' && el('ol', {class:'nvo-ruta'}, orden.map((p, i) => el('li', {class:fin || i < k ? 'hecho' : i === k ? 'ahora' : ''}, dom && p === 'LISTO' ? 'Lista para salir' : PASOS[p]))),
-    !terminado(o.estado) && el('div', {class:'nvo-vivo-n'}, o.fallo ? 'No pude conectarme para avisarte en vivo. Tu orden sí quedó registrada.' : 'No tienes que hacer nada: esta pantalla avanza sola.'));
+    pago, compEl(o),
+    o.estado !== 'CANCELADO' && !guia && el('ol', {class:'nvo-ruta'}, orden.map((p, i) => el('li', {class:fin || i < k ? 'hecho' : i === k ? 'ahora' : ''}, dom && p === 'LISTO' ? 'Lista para salir' : PASOS[p]))),
+    !terminado(o.estado) && !pago && !o.pagada && el('div', {class:'nvo-vivo-n'}, o.fallo ? 'No pude conectarme para avisarte en vivo. Tu orden sí quedó registrada.' : 'No tienes que hacer nada: esta pantalla avanza sola.'));
 }
 // El mismo avance, dentro del aviso «Tu pedido fue registrado» que la página muestra al enviar.
+let vistoEnAviso = '';
 function pintarEnAviso(){
   const btn = document.getElementById('btn-cerrar-confirmacion'), fila = btn && btn.parentElement, caja = fila && fila.parentElement;
   let hueco = document.getElementById('nvo-vivo-aviso');
   if (!caja || !sigo){ if (hueco) hueco.remove(); return; }
   if (!hueco || hueco.parentElement !== caja){ if (hueco) hueco.remove(); hueco = el('div', {id:'nvo-vivo-aviso'}); caja.insertBefore(hueco, fila); }
   hueco.replaceChildren(vivoEl());
+  // Ese aviso se desplaza por dentro. Cuando el pago cambia de paso (y solo entonces, para no pelear con el dedo de
+  // la persona) se recorre lo justo para que lo que toca —el paso actual o el comprobante— quede a la vista.
+  const clave = sigo.id + '|' + sigo.tarjeta + '|' + (sigo.pagada && sigo.comp ? 'pagada' : '');
+  if (clave !== vistoEnAviso){
+    const antes = vistoEnAviso; vistoEnAviso = clave;
+    const toca = hueco.querySelector('.nvo-pasos li.ahora, .nvo-comp');
+    if (toca && antes.split('|')[0] === sigo.id) try { toca.scrollIntoView({block:'nearest'}); } catch (e) {}
+  }
 }
 function pintar(){
   if (!raiz) return;
@@ -768,9 +1138,10 @@ function pintar(){
   document.body.classList.toggle('nvo-abierta', abierta);
   pintarEnAviso();
   ponerEntrada();
-  if (!abierta) return raiz.replaceChildren();
+  const grande = visorEl(); if (!grande) visor = false;
+  if (!abierta){ raiz.replaceChildren(...(grande ? [grande] : [])); return enfocarVisor(); }
   raiz.replaceChildren(
-    el('section', {class:'nvo-panel', role:'dialog', 'aria-label':'NOVA toma tu orden'},
+    el('section', {class:'nvo-panel' + (sigo && (puedeTarjeta(sigo) || sigo.pagada) ? ' nvo-guiando' : ''), role:'dialog', 'aria-label':'NOVA toma tu orden'},
       el('div', {class:'nvo-cab'}, el('b', {}, 'NOVA ', el('small', {}, 'toma tu orden')), el('button', {type:'button', class:'nvo-x', 'aria-label':'Cerrar NOVA', onclick:() => mostrar(false)}, '✕')),
       sigo && vivoEl(),
       el('div', {class:'nvo-chat', 'aria-live':'polite'}, chat.slice(-30).map(m => el('div', {class:'nvo-b ' + (m.q === 'yo' ? 'yo' : 'nova')}, m.t))),
@@ -788,8 +1159,22 @@ function pintar(){
         el('button', {type:'submit', class:'nvo-enviar'}, 'Enviar')),
       el('div', {class:'nvo-pie'},
         el('button', {type:'button', class:'nvo-chip', 'aria-pressed':String(voz), onclick:() => { voz = !voz; if (!voz && window.speechSynthesis) speechSynthesis.cancel(); pintar(); }}, voz ? 'Voz: sí' : 'Voz: no'),
-        el('button', {type:'button', class:'nvo-chip', onclick:() => { try { if (window.abrirCarrito) window.abrirCarrito(); } catch (e) {} }}, 'Ver carrito · ' + money(total())))));
+        el('button', {type:'button', class:'nvo-chip', onclick:() => { try { if (window.abrirCarrito) window.abrirCarrito(); } catch (e) {} }}, 'Ver carrito · ' + money(total())))),
+    ...(grande ? [grande] : []));
   const c = raiz.querySelector('.nvo-chat'); if (c) c.scrollTop = c.scrollHeight;
+  // En un teléfono chico el aviso del pedido se desplaza por dentro: se recorre lo justo para que el paso del pago
+  // que toca (con su botón) quede completo a la vista.
+  const tarjeta = raiz.querySelector('.nvo-panel .nvo-vivo'), ahora = tarjeta && tarjeta.querySelector('.nvo-pasos li.ahora');
+  if (ahora && tarjeta.scrollHeight > tarjeta.clientHeight + 1){
+    const t = tarjeta.getBoundingClientRect(), a = ahora.getBoundingClientRect();
+    if (a.bottom > t.bottom - 8) tarjeta.scrollTop += Math.min(a.bottom - t.bottom + 10, a.top - t.top - 6);
+  }
+  enfocarVisor();
+}
+// Con el comprobante abierto en grande, el foco se queda en él aunque la pantalla se vuelva a pintar.
+function enfocarVisor(){
+  const d = visor && raiz.querySelector('.nvo-visor');
+  if (d && !d.contains(document.activeElement)){ const x = d.querySelector('.nvo-visor-x'); if (x) x.focus(); }
 }
 const ESTILO = `
 #nova-ordenar{font-family:inherit}
@@ -804,7 +1189,7 @@ button.nvo-sello.nvo-flota{position:fixed;right:14px;bottom:88px;z-index:160;pad
 #nova-ordenar .nvo-cab{display:flex;flex-shrink:0;align-items:center;justify-content:space-between;padding:.65rem .9rem;background:#141414;border-bottom:1px solid rgba(255,255,255,.08)}
 #nova-ordenar .nvo-cab b{color:#FF7A33;font-size:1rem}#nova-ordenar .nvo-cab small{color:#aaa;font-weight:600}
 #nova-ordenar .nvo-x{background:none;border:none;color:#bbb;font-size:1.1rem;cursor:pointer;padding:.25rem .5rem}
-#nova-ordenar .nvo-chat{flex:1;min-height:120px;overflow-y:auto;overscroll-behavior:contain;padding:.75rem;display:flex;flex-direction:column;gap:.45rem}
+#nova-ordenar .nvo-chat{flex:1 1000 0%;min-height:120px;overflow-y:auto;overscroll-behavior:contain;padding:.75rem;display:flex;flex-direction:column;gap:.45rem}
 #nova-ordenar .nvo-b{max-width:88%;padding:.55rem .75rem;border-radius:14px;font-size:.92rem;line-height:1.4;white-space:pre-wrap}
 #nova-ordenar .nvo-b.nova{align-self:flex-start;background:#2A2A2A}
 #nova-ordenar .nvo-b.yo{align-self:flex-end;background:rgba(255,90,0,.22);border:1px solid rgba(255,90,0,.5)}
@@ -821,7 +1206,7 @@ body.nvo-abierta #guia-cliente{display:none!important}
 #nova-ordenar .nvo-op{flex:1 1 auto;background:#2A2A2A;border:1px solid rgba(255,255,255,.18);border-radius:10px;color:#fff;font-weight:700;font-size:.86rem;padding:.6rem .6rem;cursor:pointer}
 #nova-ordenar .nvo-op.nvo-si{background:#FF5A00;border-color:#FF5A00}
 #nova-ordenar .nvo-nota{flex:1 1 100%;color:#FBB724;font-size:.8rem}
-.nvo-vivo{flex-shrink:0;box-sizing:border-box;background:#141414;border:1px solid rgba(255,90,0,.35);border-radius:12px;padding:.7rem .8rem;margin:.6rem .75rem 0;color:#fff;text-align:left;font-size:.88rem;line-height:1.35}
+.nvo-vivo{flex:0 1 auto;min-height:3.4rem;overflow-y:auto;overscroll-behavior:contain;box-sizing:border-box;background:#141414;border:1px solid rgba(255,90,0,.35);border-radius:12px;padding:.7rem .8rem;margin:.6rem .75rem 0;color:#fff;text-align:left;font-size:.88rem;line-height:1.35}
 #nvo-vivo-aviso .nvo-vivo{margin:0 0 1rem}
 .nvo-vivo-t{display:flex;justify-content:space-between;align-items:baseline;gap:.5rem}
 .nvo-vivo-t b{color:#FF7A33;font-size:.95rem}
@@ -835,6 +1220,49 @@ body.nvo-abierta #guia-cliente{display:none!important}
 .nvo-vivo .nvo-ruta li.ahora{color:#fff;font-weight:800}
 .nvo-vivo .nvo-ruta li.ahora::before{background:#FF5A00;border-color:#FF5A00;box-shadow:0 0 0 3px rgba(255,90,0,.25)}
 .nvo-vivo-n{padding-top:.5rem;color:#999;font-size:.76rem}
+button.nvo-sello .nvo-sello-o:not(:empty){margin-left:.1rem;padding:.08rem .4rem;border-radius:999px;background:rgba(0,0,0,.3);font-size:.72rem}
+#nova-ordenar .nvo-panel.nvo-guiando .nvo-chat{min-height:64px}
+.nvo-vivo button,.nvo-vivo a,.nvo-visor button,.nvo-visor a{font-family:inherit;margin:0;min-height:0;width:auto;text-transform:none;letter-spacing:normal}
+.nvo-vivo .nvo-op,.nvo-visor .nvo-op{flex:1 1 auto;display:inline-flex;align-items:center;justify-content:center;box-sizing:border-box;background:#2A2A2A;border:1px solid rgba(255,255,255,.18);border-radius:10px;color:#fff;font-weight:700;font-size:.86rem;line-height:1.2;padding:.6rem;text-align:center;text-decoration:none;cursor:pointer}
+.nvo-vivo .nvo-op.nvo-si,.nvo-visor .nvo-op.nvo-si{background:#FF5A00;border-color:#FF5A00}
+.nvo-vivo .nvo-op:focus-visible,.nvo-visor .nvo-op:focus-visible,.nvo-liga:focus-visible,.nvo-visor-x:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.nvo-pago{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;margin:.1rem 0 .6rem;padding:.6rem 0;border-top:1px solid rgba(255,255,255,.1);border-bottom:1px solid rgba(255,255,255,.1)}
+.nvo-pago:last-child,.nvo-comp:last-child{margin-bottom:0;padding-bottom:0;border-bottom:0}
+.nvo-pago-d{flex:1 1 9rem;color:#ccc}
+.nvo-pago-t{flex:1 1 100%;display:flex;flex-wrap:wrap;align-items:baseline;gap:.2rem .5rem}
+.nvo-pago-t b{color:#fff;font-size:.92rem;white-space:nowrap}
+.nvo-pago-m{margin-left:auto;color:#FF7A33;font-weight:800;font-size:.95rem}
+.nvo-prueba{border:1px solid #FBB724;border-radius:999px;color:#FBB724;font-size:.68rem;font-weight:700;padding:.05rem .45rem;white-space:nowrap}
+.nvo-prueba-n{flex:1 1 100%;margin:0;color:#FBB724;font-size:.76rem;line-height:1.35}
+.nvo-pasos{flex:1 1 100%;list-style:none;margin:0;padding:0;display:grid;gap:.5rem;counter-reset:nvo-paso}
+.nvo-pasos li{counter-increment:nvo-paso;display:grid;grid-template-columns:1.5rem minmax(0,1fr);column-gap:.5rem;row-gap:.3rem;align-items:start;margin:0;padding:0;color:#8a8a8a;font-weight:600}
+.nvo-pasos li::before{content:counter(nvo-paso);width:1.5rem;height:1.5rem;border-radius:50%;border:2px solid #444;box-sizing:border-box;display:grid;place-items:center;font-size:.74rem;font-weight:800;line-height:1}
+.nvo-pasos li.hecho{color:#ddd}
+.nvo-pasos li.hecho::before{background:#25D366;border-color:#25D366;color:#0b2e17}
+.nvo-pasos li.ahora{color:#fff;font-weight:800}
+.nvo-pasos li.ahora::before{background:#FF5A00;border-color:#FF5A00;color:#fff}
+.nvo-paso-t{align-self:center}
+.nvo-paso-c{grid-column:2;display:flex;flex-wrap:wrap;gap:.4rem;align-items:center}
+.nvo-paso-d{flex:1 1 100%;color:#ccc;font-weight:400;font-size:.82rem;line-height:1.35}
+.nvo-liga{flex:1 1 100%;background:none;border:none;color:#aaa;font-size:.78rem;text-decoration:underline;text-align:left;padding:.2rem 0;cursor:pointer}
+.nvo-comp{display:flex;gap:.7rem;align-items:flex-start;margin:.1rem 0 .6rem;padding:.6rem 0;border-top:1px solid rgba(255,255,255,.1);border-bottom:1px solid rgba(255,255,255,.1)}
+.nvo-comp .nvo-comp-mini{flex:none;width:58px;height:78px;object-fit:cover;object-position:top;border-radius:6px;background:#fff}
+.nvo-comp-d{flex:1;min-width:0;display:flex;flex-wrap:wrap;gap:.15rem .5rem;align-items:baseline}
+.nvo-comp-d b{color:#25D366;font-size:.9rem}
+.nvo-comp-d>span{color:#aaa;font-size:.78rem;font-weight:700}
+.nvo-comp-b{flex:1 1 100%;display:flex;flex-wrap:wrap;gap:.4rem;margin-top:.4rem}
+.nvo-comp-b .nvo-op{white-space:nowrap}
+.nvo-comp-b .nvo-comp-guardar{flex:0 1 auto}
+.nvo-comp .nvo-nota{flex:1 1 100%;color:#FBB724;font-size:.8rem;font-weight:400}
+#nova-ordenar .nvo-visor{position:fixed;inset:0;z-index:2147482000;display:flex;align-items:center;justify-content:center;padding:max(12px,env(safe-area-inset-top)) 12px max(12px,env(safe-area-inset-bottom));background:rgba(0,0,0,.82)}
+#nova-ordenar .nvo-visor-c{display:flex;flex-direction:column;width:min(430px,100%);max-height:100%;background:#1C1C1C;border:1px solid rgba(255,90,0,.45);border-radius:16px;overflow:hidden;color:#fff}
+#nova-ordenar .nvo-visor-cab{display:flex;flex-shrink:0;align-items:center;justify-content:space-between;padding:.45rem .45rem .45rem .9rem;border-bottom:1px solid rgba(255,255,255,.08)}
+#nova-ordenar .nvo-visor-cab b{font-size:1rem}
+#nova-ordenar .nvo-visor-x{background:none;border:none;color:#ddd;font-size:1.15rem;line-height:1;padding:.55rem .7rem;cursor:pointer}
+#nova-ordenar .nvo-visor-img{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;padding:.75rem;background:#111}
+#nova-ordenar .nvo-visor .nvo-comp-img{display:block;width:100%;height:auto;border-radius:6px}
+#nova-ordenar .nvo-visor-n{flex-shrink:0;padding:.5rem .9rem 0;color:#aaa;font-size:.78rem;line-height:1.35}
+#nova-ordenar .nvo-visor-b{display:flex;flex-shrink:0;gap:.5rem;padding:.6rem .75rem .75rem}
 @keyframes nvo-pulso{0%{box-shadow:0 0 0 0 rgba(229,57,53,.6)}100%{box-shadow:0 0 0 14px rgba(229,57,53,0)}}
 @media (prefers-reduced-motion:reduce){#nova-ordenar .nvo-hablar.viva{animation:none}}
 @media (max-height:520px){#nova-ordenar .nvo-chat{min-height:0}#nova-ordenar .nvo-pie{display:none}#nova-ordenar .nvo-vivo .nvo-ruta,#nova-ordenar .nvo-vivo-n{display:none}#nova-ordenar .nvo-cab{padding:.35rem .9rem}#nova-ordenar .nvo-fila{padding:.4rem .75rem}}
@@ -845,6 +1273,7 @@ function iniciar(){
   raiz = el('div', {id:'nova-ordenar'});
   document.body.append(raiz);
   pintar();
+  retomar();
   // El envío de la página lo define otro archivo: se espera a que exista para pegarle lo que NOVA sabe de la entrega.
   // La barra de perfil sube y baja con la página: al desplazar o girar el teléfono se vuelve a medir el hueco del panel.
   let medir = 0; const remedir = () => { if (abierta && !medir) medir = requestAnimationFrame(() => { medir = 0; medirHueco(); }); };
@@ -852,6 +1281,6 @@ function iniciar(){
   let n = 0; const t = setInterval(() => { envolver(); if (++n > 40 || (window.enviarTodasLasCuentas && window.enviarTodasLasCuentas._nova)) clearInterval(t); }, 250);
 }
 // Para pruebas: permite manejar a NOVA desde la consola o desde una página de prueba.
-window._novaOrdenar = {decir:procesar, abrir:() => mostrar(true), chat:() => chat.slice(), cierre:() => ({...M}), siguiendo:() => sigo && {...sigo, fin:!!sigo.fin}};
+window._novaOrdenar = {decir:procesar, abrir:() => mostrar(true), chat:() => chat.slice(), cierre:() => ({...M}), siguiendo:() => sigo && {...sigo, fin:!!sigo.fin, doc:!!sigo.doc, comp:!!(sigo.comp && sigo.comp.url)}, comprobante:() => sigo && sigo.doc ? datosComprobante(sigo) : null};
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
 })();
