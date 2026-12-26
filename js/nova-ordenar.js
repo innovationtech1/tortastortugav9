@@ -5,17 +5,20 @@
 // Después se queda escuchando ese pedido en la base de datos y avisa en pantalla y en voz cómo va.
 // Nombres y precios salen del menú vivo de la página (window._menuProductos); la tabla de abajo solo
 // aporta las palabras con que la gente pide cada cosa.
-// Mientras se prueba, NOVA solo aparece al abrir la página con ?nova=1 (se recuerda en el aparato; ?nova=0 la apaga).
+// NOVA sale para todos los que abren Ordenar. En un aparato donde estorbe se apaga abriendo la página con ?nova=0
+// (se recuerda en ese aparato); ?nova=1 la vuelve a encender.
 (function(){
 'use strict';
 const AQUI = (document.currentScript && document.currentScript.src) || new URL('js/nova-ordenar.js', document.baseURI).href;
 const CLAVE = 'tt_nova_ordenar';
+let apagada = false;
 try {
   const q = new URLSearchParams(location.search).get('nova');
-  if (q === '1') localStorage.setItem(CLAVE, '1');
-  if (q === '0') localStorage.removeItem(CLAVE);
-  if (localStorage.getItem(CLAVE) !== '1') return;
-} catch (e) { return; }
+  apagada = q === '0';
+  // Si el aparato no deja guardar (modo privado), NOVA sale igual; solo no se recuerda el apagado.
+  try { if (q === '1' || q === '0') localStorage.setItem(CLAVE, q); else if (localStorage.getItem(CLAVE) === '0') apagada = true; } catch (e) {}
+} catch (e) {}
+if (apagada) return;
 
 const ABC = [/triple/, /dobl|double/, /sencill|single|simple/];
 const MENU = [
@@ -124,27 +127,39 @@ const lista = (a, fin) => a.length > 1 ? a.slice(0, -1).join(', ') + ' ' + (fin 
 const PREPARADAS = ['hangover', 'miche', 'topochico', 'squirt'];
 const CATEGORIA = c => { c = String(c || '').toLowerCase(); return c === 'tortas' ? 'Tortas' : (c === 'drinks' || c === 'bebidas') ? 'Bebidas' : 'Botanas'; };
 const sinNumero = n => String(n || '').replace(/^\s*(?:NEW!\s*|\d+\.\s*)+/i, '').trim();
+// La etiqueta de una opción sin el precio que el menú le pone al final: «LG — $8», «con 6 camarones — 15», «Michelada mineral-10».
+const sinPrecio = l => String(l || '').replace(/\s*[—–-]\s*\$?\d+(?:\.\d+)?\s*$/, '').trim();
 // Cómo se dice una opción en voz alta: «triple», «doble», «grande»… o la etiqueta sin el precio.
 function corto(label){
-  const l = String(label || '').replace(/\s*[—-]\s*\$[\d.]+\s*$/, '');
+  const l = sinPrecio(label);
   const m = /TRIPLE/i.test(l) ? 'triple' : /DOUBLE/i.test(l) ? 'doble' : /SINGLE/i.test(l) ? 'sencilla' : /\bLG\b|LARGE/i.test(l) ? 'grande' : /\bMD\b|MEDIUM/i.test(l) ? 'mediana' : /\bSM\b|SMALL/i.test(l) ? 'chica' : /^plain/i.test(l) ? 'sola' : '';
   if (m) return m + (/shrimp/i.test(l) && !/slices/i.test(l) ? ' de camarón' : '');
   return l.replace(/\bw\/\s*/gi, 'con ').replace(/\bshrimps?\b/gi, 'camarones').replace(/japanese nuts/gi, 'cacahuate japonés').replace(/red onions/gi, 'cebolla morada').replace(/cucumber/gi, 'pepino').replace(/\s*&\s*/g, ' y ').replace(/\s*·\s*/g, ', ').replace(/\s+/g, ' ').trim();
 }
+// El producto con su opción, para decirlo: «Original Torta Tortuga triple». Si la opción ya trae el nombre («Caguama Botana»), no se repite.
+function conOpcion(nombre, label){
+  const o = corto(label); if (!o) return nombre;
+  return norm(o).startsWith(norm(nombre) + ' ') ? o : nombre + ' ' + o;
+}
 // Expresión para reconocer una opción cuando el producto no está en la tabla.
-function reDeLabel(label){
+const VACIAS = new Set(['con', 'sin', 'del', 'los', 'las', 'una', 'uno', 'para', 'por', 'and', 'the', 'with']);
+function reDeLabel(label, nombre){
   const l = String(label || ''), p = [];
-  if (/TRIPLE/i.test(l)) p.push('triple'); if (/DOUBLE/i.test(l)) p.push('dobl', 'double'); if (/SINGLE/i.test(l)) p.push('sencill', 'single', 'simple');
-  if (/\bLG\b|LARGE/i.test(l)) p.push('grande', 'large'); if (/\bMD\b|MEDIUM/i.test(l)) p.push('median', 'medium'); if (/\bSM\b|SMALL/i.test(l)) p.push('chic', 'small', 'pequen');
+  if (/TRIPLE/i.test(l)) p.push('triple'); if (/DOUBLE|DOBLE/i.test(l)) p.push('dobl', 'double'); if (/SINGLE|SENCILL/i.test(l)) p.push('sencill', 'single', 'simple');
+  if (/\bLG\b|LARGE|GRANDE/i.test(l)) p.push('grande', 'large'); if (/\bMD\b|MEDIUM|MEDIAN/i.test(l)) p.push('median', 'medium'); if (/\bSM\b|SMALL|\bCHIC/i.test(l)) p.push('chic', 'small', 'pequen');
   if (/plain/i.test(l)) p.push('sol[ao]', 'plain', 'natural');
+  if (!p.length){
+    // Sin tamaño conocido («Caguama Mix», «Solo botella»): valen las palabras de la etiqueta que no son el nombre del producto.
+    const delNombre = new Set(norm(nombre || '').split(' '));
+    for (const w of norm(sinPrecio(l)).replace(/[.,;]/g, ' ').split(' ')) if (w.length > 2 && !/^\d+$/.test(w) && !delNombre.has(w) && !VACIAS.has(w)) p.push('\\b' + (/[ao]$/.test(w) ? w.slice(0, -1) + '[ao]s?' : w + 's?') + '\\b');
+  }
   return p.length ? new RegExp(p.join('|')) : null;
 }
 // Productos del menú real que son en realidad una lista de cosas distintas: cada opción se pide por su nombre.
 const SUELTOS = {
-  bottle:[[/topo\s?chico/i, /topo ?chico (?:de )?600|botella de topo ?chico|agua mineral/], [/monster/i, /monster/], [/coke|coca/i, /coca|coke/], [/gatorade/i, /gatorade/], [/soda/i, /soda|refresco/], [/water|agua/i, /agua|water/]],
-  sides:[[/^6 shrimp/i, /(?:6|seis) camarones? (?:extra|aparte)|extra de (?:6|seis) camaron/], [/^1 shrimp/i, /(?:1|un) camaron (?:extra|aparte)|camaron extra/], [/bun/i, /pan de torta|torta bun|\bbun\b/], [/chips/i, /chips|papas/], [/slice of meat/i, /rebanada extra|extra de carne|carne extra/], [/cup with ice/i, /vaso con hielo|cup with ice/]],
+  bottle:[[/topo\s?chico/i, /topo ?chico (?:de )?600|botella de topo ?chico|agua mineral/], [/monster/i, /monster/], [/coke|coca/i, /\b(?:cocas?|coke|coca ?colas?)\b/], [/gatorade/i, /gatorade/], [/soda/i, /\b(?:sodas?|refrescos?)\b/], [/water|agua/i, /\b(?:aguas?|water)\b/]],
+  sides:[[/^6 shrimp/i, /(?:6|seis) camarones? (?:extra|aparte)|extra de (?:6|seis) camaron/], [/^1 shrimp/i, /(?:1|un) camaron (?:extra|aparte)|camaron extra/], [/bun/i, /pan de torta|torta bun|\bbun\b/], [/chips/i, /chips|papas/], [/slice of meat/i, /rebanada extra|extra de carne|carne extra/], [/cup with ice/i, /vaso con hielo|cup with ice/], [/salsa|jalape/i, /\b(?:salsas?|jalapenos?) (?:extra|aparte)\b|\bextra (?:de )?(?:salsa|jalapenos?)\b/]],
 };
-const sinPrecio = l => String(l || '').replace(/\s*[—-]\s*\$[\d.]+\s*$/, '').trim();
 function catalogo(){
   const vivos = Array.isArray(window._menuProductos) ? window._menuProductos.filter(p => p && p.disponible !== false) : [];
   if (!vivos.length) return MENU.map(t => { const todas = t.v.map(x => ({label:x[0], precio:x[1]})); return {id:t.id, n:t.n, c:t.c, kw:t.kw, v:t.v.map((x, i) => ({label:x[0], precio:x[1], re:x[2], idx:i})), todas, vivo:null}; });
@@ -164,7 +179,7 @@ function catalogo(){
     }
     const t = byId(id), palabra = norm(sinNumero(p.nombre)).split(' ').filter(w => w.length > 3)[0];
     normales.push({id, n:sinNumero(p.nombre) || (t && t.n) || 'Producto', c, kw:t ? t.kw : (palabra ? new RegExp('\\b' + palabra) : /$^/),
-      v:todas.map((x, i) => ({label:x.label, precio:x.precio, re:t && t.v.length === todas.length ? t.v[i][2] : reDeLabel(x.label), idx:i})), todas, vivo:p});
+      v:todas.map((x, i) => ({label:x.label, precio:x.precio, re:t && t.v.length === todas.length ? t.v[i][2] : reDeLabel(x.label, p.nombre), idx:i})), todas, vivo:p});
   }
   return sueltos.concat(normales.sort((a, b) => orden(a.id) - orden(b.id)));
 }
@@ -197,7 +212,7 @@ function cuenta(){
   return c;
 }
 const total = () => cuenta().items.reduce((s, i) => s + (Number(i.precio) || 0), 0);
-const esTorta = i => i && (i.tipo === 'torta' || String(i.categoria || '').toLowerCase() === 'tortas');
+const esTorta = i => { if (!i) return false; const c = String(i.categoria || '').toLowerCase(); return c ? c === 'tortas' : i.tipo === 'torta'; };
 function pintarCarrito(){
   try { if (window.renderCuentasTabs) window.renderCuentasTabs(); if (window.renderCartItems) window.renderCartItems(); if (window.guardarCarritoLocal) window.guardarCarritoLocal(); } catch (e) {}
 }
@@ -248,7 +263,8 @@ function charla(texto, CAT){
   const t = norm(texto).replace(/[.,;]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (!t || t.split(' ').length > 14) return null;
   const info = INFO.find(([re]) => re.test(t));
-  if (info) return info[1]() + (/[?»]$/.test(info[1]()) ? '' : sigue());
+  const esProductoPromo = info && info[1]() === NEGOCIO.promos && CAT.some(p => /\bpromo/.test(norm(p.n)) && p.kw.test(t));
+  if (info && !esProductoPromo) return info[1]() + (/[?»]$/.test(info[1]()) ? '' : sigue());
   const duda = dudaDeProducto(t, CAT);
   if (duda) return duda;
   const sinCantidad = !/\b(?:un|una|unos|unas|dos|tres|cuatro|cinco|\d+)\b/.test(t);
@@ -347,7 +363,7 @@ function totalFinal(){
 function resumen(){
   const g = new Map();
   for (const i of cuenta().items){ const k = [i.id, i.variante || '', (i.modificaciones || []).join(',')].join('|'), x = g.get(k) || {n:0, i}; x.n++; g.set(k, x); }
-  return [...g.values()].map(({n, i}) => n + ' ' + sinNumero(i.nombre) + (i.variante && (i.variantesDisp || []).length !== 1 && corto(i.variante) ? ' ' + corto(i.variante) : '') + ((i.modificaciones || []).length ? ', ' + i.modificaciones.join(', ') : ''));
+  return [...g.values()].map(({n, i}) => n + ' ' + (i.variante && (i.variantesDisp || []).length !== 1 ? conOpcion(sinNumero(i.nombre), i.variante) : sinNumero(i.nombre)) + ((i.modificaciones || []).length ? ', ' + i.modificaciones.join(', ') : ''));
 }
 // El cierre. Cada llamada hace una sola pregunta; al contestarla se vuelve a llamar y sigue con lo que falte.
 function cerrar(antes){
@@ -582,7 +598,7 @@ function procesar(texto){
     if (/^(?:ninguna?|quita(?:la|lo)?|olvida(?:la|lo)?|ya no|cancela(?:la|lo)?|mejor no)\b/.test(tn)){ pendientes.shift(); return decirNova('Va, quité ' + x.p.n + '.' + (pendientes.length ? ' ' + preguntaOpcion() : sigue())); }
     if (vi != null && !CAT.some(p => p !== x.p && p.kw.test(tn.replace(x.p.v[vi].re, ' ')))){
       pendientes.shift(); ultimos = agregar(x.p, vi, x.qty); if (x.nota) ponerNota(ultimos, x.nota);
-      return decirNova('Agregué ' + x.qty + ' ' + x.p.n + ' ' + corto(x.p.v[vi].label) + '. ' + despues(x.nota));
+      return decirNova('Agregué ' + x.qty + ' ' + conOpcion(x.p.n, x.p.v[vi].label) + '. ' + despues(x.nota));
     }
   }
   // 2) NOVA ofreció una bebida o botana antes de cerrar.
@@ -628,7 +644,7 @@ function procesar(texto){
     if (x.vi == null){ pendientes.push({p:x.p, qty:x.qty, nota:notaPend}); continue; }
     const nuevos = agregar(x.p, x.vi, x.qty); ultimos.push(...nuevos);
     if (notaPend && esTorta(nuevos[0])) ponerNota(nuevos, notaPend);
-    hechos.push(x.qty + ' ' + x.p.n + (x.p.v.length > 1 ? ' ' + corto(x.p.v[x.vi].label) : ''));
+    hechos.push(x.qty + ' ' + (x.p.v.length > 1 ? conOpcion(x.p.n, x.p.v[x.vi].label) : x.p.n));
   }
   const conNota = notaPend && ultimos.some(esTorta) && notaPend !== 'con todo' ? ' con la nota «' + notaPend + '»' : '';
   decirNova(hola + quitado + (hechos.length ? 'Agregué ' + lista(hechos) + conNota + '. ' : 'Anotado. ') + noHay + despues(notaPend));
@@ -694,10 +710,32 @@ function escuchar(){
 }
 
 // ───────── Pantalla ─────────
-let abierta = false, raiz = null;
+let abierta = false, raiz = null, entrada = null;
+// El botón de entrada va primero en la barra de categorías: ahí se ve al abrir la página, baja pegado con ella
+// y no tapa los botones de los productos (antes flotaba sobre «+» y «−» en teléfonos comunes). Sin esa barra, flota.
+function ponerEntrada(){
+  if (!entrada) entrada = el('button', {type:'button', class:'nvo-sello', 'aria-label':'Ordenar con NOVA, hablando o escribiendo', 'aria-expanded':'false', onclick:() => mostrar(!abierta)}, el('span', {class:'nvo-mic', 'aria-hidden':'true'}, '🎙'), 'NOVA');
+  if (!entrada.isConnected){
+    const barra = document.getElementById('menu-tabs-bar');
+    entrada.classList.toggle('nvo-flota', !barra);
+    if (barra) barra.prepend(entrada); else document.body.append(entrada);
+  }
+  entrada.setAttribute('aria-expanded', String(abierta));
+}
 const el = (tag, attrs, ...hijos) => { const e = document.createElement(tag); for (const k in attrs || {}){ const v = attrs[k]; if (k === 'class') e.className = v; else if (k.startsWith('on')) e.addEventListener(k.slice(2), v); else if (v !== false && v != null) e.setAttribute(k, v === true ? '' : v); } for (const h of hijos.flat()) if (h != null && h !== false) e.append(h.nodeType ? h : document.createTextNode(h)); return e; };
+// El panel se acomoda entre la barra de perfil (arriba) y la barra del personal (abajo): en un teléfono, con el alto
+// fijo de antes, su título y su botón de cerrar quedaban escondidos detrás de la barra de perfil.
+function medirHueco(){
+  if (!raiz) return;
+  const pb = document.getElementById('perfil-barra'), nav = document.getElementById('tt-navbar');
+  const arriba = pb ? Math.max(0, Math.round(pb.getBoundingClientRect().bottom)) : 0;
+  const abajo = nav && nav.offsetHeight ? Math.max(0, Math.round(window.innerHeight - nav.getBoundingClientRect().top)) : 0;
+  raiz.style.setProperty('--nvo-abajo', (abajo + 12) + 'px');
+  raiz.style.setProperty('--nvo-alto', Math.max(140, window.innerHeight - abajo - 12 - arriba - 8) + 'px');
+}
 function mostrar(si){
   abierta = si;
+  if (si) medirHueco();
   if (!si){ continua = false; M.ubicando = false; clearTimeout(espera); if (escuchando) try { rec.stop(); } catch (e) {} if (window.speechSynthesis) speechSynthesis.cancel(); }
   else if (!chat.length) chat.push({q:'nova', t:APERTURAS[Math.floor(Math.random() * APERTURAS.length)](buenas())});
   pintar();
@@ -729,9 +767,10 @@ function pintar(){
   // Con NOVA abierta, la ayuda flotante de la página («¿Cómo pedir?») se quita de encima para no tapar sus botones.
   document.body.classList.toggle('nvo-abierta', abierta);
   pintarEnAviso();
+  ponerEntrada();
+  if (!abierta) return raiz.replaceChildren();
   raiz.replaceChildren(
-    !abierta && el('button', {class:'nvo-sello', type:'button', 'aria-label':'Ordenar con NOVA', onclick:() => mostrar(true)}, el('span', {class:'nvo-mic'}, '🎙'), 'NOVA'),
-    abierta && el('section', {class:'nvo-panel', role:'dialog', 'aria-label':'NOVA toma tu orden'},
+    el('section', {class:'nvo-panel', role:'dialog', 'aria-label':'NOVA toma tu orden'},
       el('div', {class:'nvo-cab'}, el('b', {}, 'NOVA ', el('small', {}, 'toma tu orden')), el('button', {type:'button', class:'nvo-x', 'aria-label':'Cerrar NOVA', onclick:() => mostrar(false)}, '✕')),
       sigo && vivoEl(),
       el('div', {class:'nvo-chat', 'aria-live':'polite'}, chat.slice(-30).map(m => el('div', {class:'nvo-b ' + (m.q === 'yo' ? 'yo' : 'nova')}, m.t))),
@@ -757,13 +796,15 @@ const ESTILO = `
 #nova-ordenar *{box-sizing:border-box}
 #nova-ordenar button,#nova-ordenar input{font-family:inherit;margin:0;min-height:0;width:auto;text-transform:none;letter-spacing:normal}
 #nova-ordenar p{margin:0}
-#nova-ordenar .nvo-sello{position:fixed;right:14px;bottom:88px;z-index:160;display:flex;align-items:center;gap:.45rem;padding:.7rem 1rem;border:none;border-radius:999px;background:linear-gradient(135deg,#FF5A00,#FF8C00);color:#fff;font-weight:800;font-size:.95rem;box-shadow:0 8px 24px rgba(0,0,0,.45);cursor:pointer}
-#nova-ordenar .nvo-mic{font-size:1.1rem}
-#nova-ordenar .nvo-panel{position:fixed;right:10px;bottom:84px;z-index:160;width:min(370px,calc(100vw - 20px));max-height:min(72vh,560px);display:flex;flex-direction:column;background:#1C1C1C;border:1px solid rgba(255,90,0,.45);border-radius:16px;box-shadow:0 18px 50px rgba(0,0,0,.6);color:#fff;overflow:hidden}
+button.nvo-sello{flex-shrink:0;display:inline-flex;align-items:center;gap:.35rem;width:auto;min-height:0;margin:0;padding:.5rem 1rem;border:1.5px solid #FF5A00;border-radius:20px;background:linear-gradient(135deg,#FF5A00,#FF8C00);color:#fff;font-family:inherit;font-size:.82rem;font-weight:800;line-height:normal;letter-spacing:normal;text-transform:none;white-space:nowrap;cursor:pointer}
+button.nvo-sello[aria-expanded="true"]{background:#2A2A2A;border-color:rgba(255,90,0,.6);color:#FF7A33}
+button.nvo-sello:focus-visible{outline:2px solid #fff;outline-offset:2px}
+button.nvo-sello.nvo-flota{position:fixed;right:14px;bottom:88px;z-index:160;padding:.7rem 1rem;border-radius:999px;font-size:.95rem;box-shadow:0 8px 24px rgba(0,0,0,.45)}
+#nova-ordenar .nvo-panel{position:fixed;right:10px;bottom:var(--nvo-abajo,84px);z-index:160;width:min(370px,calc(100vw - 20px));max-height:min(var(--nvo-alto,72vh),560px);display:flex;flex-direction:column;background:#1C1C1C;border:1px solid rgba(255,90,0,.45);border-radius:16px;box-shadow:0 18px 50px rgba(0,0,0,.6);color:#fff;overflow:hidden}
 #nova-ordenar .nvo-cab{display:flex;flex-shrink:0;align-items:center;justify-content:space-between;padding:.65rem .9rem;background:#141414;border-bottom:1px solid rgba(255,255,255,.08)}
 #nova-ordenar .nvo-cab b{color:#FF7A33;font-size:1rem}#nova-ordenar .nvo-cab small{color:#aaa;font-weight:600}
 #nova-ordenar .nvo-x{background:none;border:none;color:#bbb;font-size:1.1rem;cursor:pointer;padding:.25rem .5rem}
-#nova-ordenar .nvo-chat{flex:1;min-height:120px;overflow-y:auto;padding:.75rem;display:flex;flex-direction:column;gap:.45rem}
+#nova-ordenar .nvo-chat{flex:1;min-height:120px;overflow-y:auto;overscroll-behavior:contain;padding:.75rem;display:flex;flex-direction:column;gap:.45rem}
 #nova-ordenar .nvo-b{max-width:88%;padding:.55rem .75rem;border-radius:14px;font-size:.92rem;line-height:1.4;white-space:pre-wrap}
 #nova-ordenar .nvo-b.nova{align-self:flex-start;background:#2A2A2A}
 #nova-ordenar .nvo-b.yo{align-self:flex-end;background:rgba(255,90,0,.22);border:1px solid rgba(255,90,0,.5)}
@@ -796,6 +837,7 @@ body.nvo-abierta #guia-cliente{display:none!important}
 .nvo-vivo-n{padding-top:.5rem;color:#999;font-size:.76rem}
 @keyframes nvo-pulso{0%{box-shadow:0 0 0 0 rgba(229,57,53,.6)}100%{box-shadow:0 0 0 14px rgba(229,57,53,0)}}
 @media (prefers-reduced-motion:reduce){#nova-ordenar .nvo-hablar.viva{animation:none}}
+@media (max-height:520px){#nova-ordenar .nvo-chat{min-height:0}#nova-ordenar .nvo-pie{display:none}#nova-ordenar .nvo-vivo .nvo-ruta,#nova-ordenar .nvo-vivo-n{display:none}#nova-ordenar .nvo-cab{padding:.35rem .9rem}#nova-ordenar .nvo-fila{padding:.4rem .75rem}}
 `;
 function iniciar(){
   if (document.getElementById('nova-ordenar')) return;
@@ -804,6 +846,9 @@ function iniciar(){
   document.body.append(raiz);
   pintar();
   // El envío de la página lo define otro archivo: se espera a que exista para pegarle lo que NOVA sabe de la entrega.
+  // La barra de perfil sube y baja con la página: al desplazar o girar el teléfono se vuelve a medir el hueco del panel.
+  let medir = 0; const remedir = () => { if (abierta && !medir) medir = requestAnimationFrame(() => { medir = 0; medirHueco(); }); };
+  window.addEventListener('resize', remedir); window.addEventListener('scroll', remedir, {passive:true});
   let n = 0; const t = setInterval(() => { envolver(); if (++n > 40 || (window.enviarTodasLasCuentas && window.enviarTodasLasCuentas._nova)) clearInterval(t); }, 250);
 }
 // Para pruebas: permite manejar a NOVA desde la consola o desde una página de prueba.
