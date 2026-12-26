@@ -284,7 +284,7 @@ function crearCard(p) {
             var txt = /\$\s*\d/.test(lbl) ? lbl : (lbl + ' — $' + pr.toFixed(2));
             return '<option value="'+i+'">'+txt+'</option>';
         }).join('');
-        varEl = '<select id="var-'+pid+'" class="var-select" style="width:100%;background:#0d0d0d;border:1.5px solid rgba(255,90,0,.5);color:#fff;border-radius:10px;padding:.42rem .65rem;font-family:inherit;font-size:.78rem;margin:.3rem 0;outline:none;cursor:pointer;-webkit-appearance:none;appearance:none;">'+opts+'</select>';
+        varEl = '<select id="var-'+pid+'" class="var-select" style="width:100%;min-height:44px;background:#0d0d0d;border:1.5px solid rgba(255,90,0,.5);color:#fff;border-radius:10px;padding:.42rem .65rem;font-family:inherit;font-size:.78rem;margin:.3rem 0;outline:none;cursor:pointer;-webkit-appearance:none;appearance:none;">'+opts+'</select>';
     } else if (vars.length === 1) {
         // Una sola variante: mostrar SIEMPRE el precio.
         // Si el label es genérico ("Precio base"), mostrar solo el precio.
@@ -308,9 +308,6 @@ function crearCard(p) {
     }
 
     const imgSrc = p.imagen || 'img/torta-original.png';
-    console.log('[MENU]', p.nombre, '| docId:', p.productId || p._docId || '?', '| imagen:',
-        !p.imagen ? 'SIN IMAGEN (usa fallback torta)' :
-        (p.imagen.indexOf('data:') === 0 ? 'BASE64 ' + Math.round(p.imagen.length/1024) + 'KB' : p.imagen));
 
     card.innerHTML =
         '<div style="position:relative;width:100%;height:170px;overflow:hidden;flex-shrink:0;">' +
@@ -319,15 +316,15 @@ function crearCard(p) {
         '</div>' +
         '<div style="padding:.75rem .9rem .9rem;display:flex;flex-direction:column;flex:1;gap:.15rem;">' +
             '<h3 style="font-size:.9rem;font-weight:800;color:#fff;margin:0;line-height:1.25;">'+(p.nombre||'')+'</h3>' +
-            '<p style="font-size:.7rem;color:#888;margin:0;line-height:1.4;">'+(p.descripcion||'')+'</p>' +
+            '<p style="font-size:.8rem;color:#aaa;margin:0;line-height:1.4;">'+(p.descripcion||'')+'</p>' +
             incluyeEl +
             varEl +
             '<div style="display:flex;align-items:center;gap:.4rem;margin-top:auto;padding-top:.5rem;">' +
-                '<button class="btn-agregar-card" style="flex:1;padding:.6rem;background:linear-gradient(135deg,#FF5A00,#FF8C00);border:none;color:#fff;border-radius:10px;font-family:inherit;font-size:.82rem;font-weight:800;cursor:pointer;box-shadow:0 3px 8px rgba(255,90,0,.35);">🛒 Agregar</button>' +
+                '<button class="btn-agregar-card" style="flex:1;min-width:0;min-height:44px;padding:.6rem .3rem;background:linear-gradient(135deg,#FF5A00,#FF8C00);border:none;color:#fff;border-radius:10px;font-family:inherit;font-size:.82rem;font-weight:800;cursor:pointer;box-shadow:0 3px 8px rgba(255,90,0,.35);">🛒 Agregar</button>' +
                 '<div style="display:flex;align-items:center;flex-shrink:0;">' +
-                    '<button class="qty-btn qty-minus" type="button" style="width:30px;height:30px;border-radius:8px 0 0 8px;background:rgba(255,255,255,.08);border:1px solid rgba(255,90,0,.3);color:#FF5A00;font-size:1.1rem;font-weight:800;cursor:pointer;">−</button>' +
-                    '<span class="qty-num" style="min-width:30px;height:30px;line-height:30px;text-align:center;font-weight:800;font-size:.9rem;color:#fff;background:rgba(255,255,255,.06);">0</span>' +
-                    '<button class="qty-btn qty-plus" type="button" style="width:30px;height:30px;border-radius:0 8px 8px 0;background:rgba(255,255,255,.08);border:1px solid rgba(255,90,0,.3);color:#FF5A00;font-size:1.1rem;font-weight:800;cursor:pointer;">+</button>' +
+                    '<button class="qty-btn qty-minus" type="button" style="width:44px;height:44px;border-radius:8px 0 0 8px;background:rgba(255,255,255,.08);border:1px solid rgba(255,90,0,.3);color:#FF5A00;font-size:1.1rem;font-weight:800;cursor:pointer;">−</button>' +
+                    '<span class="qty-num" style="min-width:30px;height:44px;line-height:44px;text-align:center;font-weight:800;font-size:.9rem;color:#fff;background:rgba(255,255,255,.06);">1</span>' +
+                    '<button class="qty-btn qty-plus" type="button" style="width:44px;height:44px;border-radius:0 8px 8px 0;background:rgba(255,255,255,.08);border:1px solid rgba(255,90,0,.3);color:#FF5A00;font-size:1.1rem;font-weight:800;cursor:pointer;">+</button>' +
                 '</div>' +
             '</div>' +
         '</div>';
@@ -352,19 +349,12 @@ function crearCard(p) {
 
     // ── − decrementa contador ──
     btnMinus.onclick = function() {
-        qtyEl.textContent = Math.max(0, (parseInt(qtyEl.textContent)||0) - 1);
+        qtyEl.textContent = Math.max(1, (parseInt(qtyEl.textContent)||1) - 1);
     };
 
     // ── AGREGAR: mete al carrito directamente + abre modal para editar ──
     btnAgr.onclick = function() {
-        const cantidad = parseInt(qtyEl.textContent) || 0;
-
-        if (cantidad < 1) {
-            qtyEl.style.background = 'rgba(244,67,54,.4)';
-            setTimeout(function(){ qtyEl.style.background = 'rgba(255,255,255,.06)'; }, 600);
-            alert('⚠️ Primero presiona + para elegir la cantidad');
-            return;
-        }
+        const cantidad = Math.max(1, parseInt(qtyEl.textContent) || 1);
 
         const variante = getVariante();
         const precio   = parseFloat(variante.precio) || parseFloat(p.precio) || 0;
@@ -412,21 +402,20 @@ function crearCard(p) {
         window._lastAddedCuenta = ca.id;
 
         // Resetear contador
-        qtyEl.textContent = '0';
+        qtyEl.textContent = '1';
 
         // Renderizar carrito
         if (window.renderCuentasTabs) window.renderCuentasTabs();
         if (window.renderCartItems)   window.renderCartItems();
 
-        // Abrir carrito
-        var cm = document.getElementById('cart-modal');
-        if (cm) cm.classList.add('active');
-        var ci = document.getElementById('cart-icon');
-        if (ci) { ci.style.transform = 'scale(1.3)'; setTimeout(function(){ ci.style.transform = ''; }, 250); }
+        // El carrito ya no se abre solo: se sigue escogiendo, y la barra «Ver mi orden» lleva la cuenta.
+        btnAgr.textContent = '✓ Agregada';
+        clearTimeout(btnAgr._t);
+        btnAgr._t = setTimeout(function(){ btnAgr.textContent = '🛒 Agregar'; }, 1200);
     };
 
     // Callback cuando el modal confirma
-    card._onItemAdded = function(){ qtyEl.textContent = '0'; };
+    card._onItemAdded = function(){ qtyEl.textContent = '1'; };
     card._pid = pid;
     card._productoData = p;
     card._getQty = function(){ return parseInt(qtyEl.textContent)||0; };

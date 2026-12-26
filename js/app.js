@@ -2725,6 +2725,7 @@ window.quitarPropina = function() {
         if (_origRender) _origRender.apply(this, arguments);
         if (window.actualizarDesglose)        window.actualizarDesglose();
         if (window.actualizarContadorVerTodo) window.actualizarContadorVerTodo();
+        window.dispatchEvent(new Event('tt:carrito')); // la barra «Ver mi orden» se actualiza
     };
 })();
 
