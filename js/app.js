@@ -344,6 +344,8 @@ async function guardarPedidoFirebase(data, metodoPago) {
             folioStr: formatearFolio(folio),
             metodoPago: metodoPago || 'pendiente',
             estadoPago: 'Por pagar',
+            ...(data.pagoNova || {}), // lo que NOVA ya acordó del pago (ver enviarTodasLasCuentas)
+            pagoNova: null, // ya se repartió en los campos de arriba
             estado: 'Nuevo 🆕',
             // Timestamps de trazabilidad (cuándo pasó a cada estado)
             tiempos: {
@@ -1644,7 +1646,15 @@ window.enviarTodasLasCuentas = async function() {
     ).join(' | ');
 
     // Datos del pedido para Firebase (cocina lo lee)
+    // Cómo se paga, si NOVA lo preguntó. Solo una venta tomada por un EMPLEADO que dijo que ya cobró nace pagada; desde
+    // el teléfono del cliente nada más queda anotado con qué quiere pagar.
+    var pagoNova = null, np = novaEnt && novaEnt.pago;
+    if (np && np.metodo) {
+        pagoNova = { metodoPago: np.metodo };
+        if (np.cobrado && !esClientePuro) Object.assign(pagoNova, { estadoPago: 'Pagado', metodoPagoReal: np.metodo, cobradoPor: np.cobradoPor || 'mostrador', cobradoEn: new Date().toISOString() });
+    }
     const data = {
+        pagoNova:    pagoNova,
         cliente:     nombre,
         telefono:    telefono,
         tipoServicio: tipoServ,

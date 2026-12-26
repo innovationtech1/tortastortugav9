@@ -6,7 +6,7 @@ const SOLO = (process.argv.find(a => /^--solo=/.test(a)) || '').slice(7);
 const CICLOS = [
   {n:'1 sencilla para llevar', dice:['hola buenas tardes', 'quiero una original triple', 'con todo', 'es todo', 'no gracias', 'Juan', 'para llevar', 'sí'],
     espera:{cliente:'Juan', tipoServicio:'Para llevar', items:[['Original', 'TRIPLE', []]]}},
-  {n:'2 notas y refresco, comer aquí', dice:['dos originales doble sin cebolla y una coca', 'es todo', 'no', 'a nombre de María', 'para comer aquí', 'sí es correcto'],
+  {n:'2 notas y refresco, comer aquí', dice:['dos originales doble sin cebolla y una coca', 'es todo', 'no', 'a nombre de María', 'para comer aquí', 'efectivo', 'sí es correcto'],
     espera:{cliente:'María', tipoServicio:'Comer aquí', items:[['Original', 'DOUBLE', ['sin cebolla']], ['Original', 'DOUBLE', ['sin cebolla']], ['Coke', '', []]]}},
   {n:'3 falta la opción y notas después', dice:['una torta de pavo', 'sencilla', 'sin tomate, partida a la mitad', 'una michelada', 'sola', 'es todo', 'Pedro', 'para llevar', 'sí'],
     espera:{cliente:'Pedro', tipoServicio:'Para llevar', items:[['Turkey', 'SINGLE', ['sin tomate, partida a la mitad']], ['Miche', 'Plain', []]]}},
@@ -18,7 +18,7 @@ const CICLOS = [
     espera:{cliente:'Rosa', tipoServicio:'Para llevar', items:[['Original', 'TRIPLE', []]]}},
   {n:'7 cambio al confirmar', dice:['una vegana', 'con todo', 'es todo', 'no', 'Beto', 'para llevar', 'no, agrega una soda', 'es todo', 'sí'],
     espera:{cliente:'Beto', tipoServicio:'Para llevar', items:[['Vegan', '', []], ['Soda', '', []]]}},
-  {n:'8 silencios a media orden', dice:['una original sencilla', null, null, 'sin mayonesa', null, 'es todo', 'no', 'Lupe', 'para comer aquí', 'sí'],
+  {n:'8 silencios a media orden', dice:['una original sencilla', null, null, 'sin mayonesa', null, 'es todo', 'no', 'Lupe', 'para comer aquí', 'efectivo', 'sí'],
     espera:{cliente:'Lupe', tipoServicio:'Comer aquí', items:[['Original', 'SINGLE', ['sin mayonesa']]]}},
   {n:'9 producto que no existe y sigue', dice:['una hamburguesa', 'entonces una kids', 'es todo', 'una botana japonesa chica', 'es todo', 'Memo', 'para llevar', 'sí'],
     espera:{cliente:'Memo', tipoServicio:'Para llevar', items:[['Kids', '', []], ['Japonesa', 'SM', []]]}},
@@ -30,10 +30,10 @@ const CICLOS = [
     espera:{cliente:'Paco', tipoServicio:'Para llevar', items:[['Original', 'DOUBLE', []]]}},
   {n:'13 corrige el nombre al repasar', dice:['una kids', 'es todo', 'no', 'Juan', 'para llevar', 'no, a nombre de María', 'sí'],
     espera:{cliente:'María', tipoServicio:'Para llevar', items:[['Kids', '', []]]}},
-  {n:'14 «sí, dos, doble sin cebolla» tras la duda', dice:['qué trae la torta de puerco', 'sí, dos, doble sin cebolla', 'es todo', 'no', 'Chuy', 'para comer aquí', 'sí'],
+  {n:'14 «sí, dos, doble sin cebolla» tras la duda', dice:['qué trae la torta de puerco', 'sí, dos, doble sin cebolla', 'es todo', 'no', 'Chuy', 'para comer aquí', 'efectivo', 'sí'],
     espera:{cliente:'Chuy', tipoServicio:'Comer aquí', items:[['Pork', 'DOUBLE', ['sin cebolla']], ['Pork', 'DOUBLE', ['sin cebolla']]]}},
-  {n:'15 empleado en mostrador', opc:{staff:true}, dice:['dos originales triple con todo y dos cocas', 'es todo', 'no', 'Mesa cuatro', 'para comer aquí', 'sí'],
-    espera:{cliente:'Mesa Cuatro', tipoServicio:'Comer aquí', items:[['Original', 'TRIPLE', []], ['Original', 'TRIPLE', []], ['Coke', '', []], ['Coke', '', []]]}},
+  {n:'15 empleado en mostrador', opc:{staff:true}, dice:['dos originales triple con todo y dos cocas', 'es todo', 'no', 'Mesa cuatro', 'para comer aquí', 'efectivo', 'sí'],
+    espera:{pagada:'Efectivo', cliente:'Mesa Cuatro', tipoServicio:'Comer aquí', items:[['Original', 'TRIPLE', []], ['Original', 'TRIPLE', []], ['Coke', '', []], ['Coke', '', []]]}},
 ];
 
 (async () => {
@@ -68,7 +68,7 @@ const CICLOS = [
         if (p.tipoServicio !== e.tipoServicio) problemas.push('servicio «' + p.tipoServicio + '», debía ser «' + e.tipoServicio + '»');
         if (e.dir && !(p.ubicacionCliente && p.ubicacionCliente.direccion)) problemas.push('a domicilio sin dirección');
         if (!e.dir && p.ubicacionCliente) problemas.push('guardó ubicación sin ser a domicilio');
-        if (p.estadoPago !== 'Por pagar') problemas.push('estadoPago ' + p.estadoPago);
+        if ((e.pagada ? p.estadoPago !== 'Pagado' || p.metodoPagoReal !== e.pagada : p.estadoPago !== 'Por pagar')) problemas.push('estadoPago ' + p.estadoPago);
         const it = p.itemsData || [];
         if (it.length !== e.items.length) problemas.push('renglones ' + it.length + ', debían ser ' + e.items.length + ': ' + it.map(i => i.nombre).join(' / '));
         else e.items.forEach(([nom, vari, mods], k) => {
