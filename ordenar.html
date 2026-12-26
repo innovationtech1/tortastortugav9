@@ -1323,16 +1323,15 @@ function cerrarOrdenModal() {
                 return; // Permitir usar el menú sin login
             }
             try {
-                const idx = await getDoc(doc(db, 'uid_index', user.uid));
-                if (idx.exists()) {
-                    const p = (await getDoc(doc(db, 'usuarios', idx.data().id))).data();
-                    if (p) {
-                        const n = document.getElementById('customer-name');
-                        const t = document.getElementById('customer-phone');
-                        if (n && !n.value) n.value = p.nombre || '';
-                        if (t && !t.value) t.value = p.telefono || '';
-                        window._userProfile = p;
-                    }
+                // El perfil del cliente vive en usuarios/{uid}: así lo guardan «Entrar», «Mi perfil» y el registro.
+                // (Antes se buscaba con un índice aparte, uid_index, que las reglas de la base no dejan leer.)
+                const p = (await getDoc(doc(db, 'usuarios', user.uid))).data();
+                if (p) {
+                    const n = document.getElementById('customer-name');
+                    const t = document.getElementById('customer-phone');
+                    if (n && !n.value) n.value = p.nombre || '';
+                    if (t && !t.value) t.value = p.telefono || '';
+                    window._userProfile = p;
                 }
             } catch(e) {}
         });
