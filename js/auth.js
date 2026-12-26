@@ -13,7 +13,7 @@ import {
     signOut
 } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-auth.js';
 import {
-    doc, setDoc, getDoc, collection, query, where, getDocs, serverTimestamp
+    doc, setDoc, getDoc, serverTimestamp
 } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 
 const googleProvider = new GoogleAuthProvider();
@@ -32,10 +32,10 @@ const esMobil = /iPhone|iPad|iPod|Android/i.test(navigator.userAgent);
 getRedirectResult(auth).then(async (result) => {
     if (!result) return; // no hay redirect pendiente
     const user = result.user;
-    const perfil = await obtenerPerfil(user.uid);
-    if (!perfil) {
-        const username = user.email.split('@')[0]
-            .replace(/[^a-zA-Z0-9_]/g, '').toLowerCase().slice(0, 20) || 'usuario';
+    const username = user.email.split('@')[0]
+        .replace(/[^a-zA-Z0-9_]/g, '').toLowerCase().slice(0, 20) || 'usuario';
+    // guardarPerfil no toca un perfil que ya exista
+    try {
         await guardarPerfil(user.uid, {
             nombre: user.displayName || 'Usuario',
             username: username + Math.floor(Math.random() * 99),
@@ -43,7 +43,7 @@ getRedirectResult(auth).then(async (result) => {
             email: user.email,
             metodo: 'google'
         });
-    }
+    } catch (e) { console.warn('No se pudo guardar el perfil:', e.code || e.message); }
     window.location.href = '../ordenar.html';
 }).catch((err) => {
     // Ignorar errores normales de "no hay redirect pendiente"
@@ -53,67 +53,57 @@ getRedirectResult(auth).then(async (result) => {
 });
 
 // ─── GUARD: Si ya tiene sesión, redirigir al menú ────────────────
+// Mientras se está creando una cuenta o entrando con Google, se espera: irse a Ordenar en ese instante
+// cortaba el guardado del perfil.
+let guardandoPerfil = false;
 onAuthStateChanged(auth, (user) => {
     if (user) {
+        if (guardandoPerfil) return;
         // No redirigir si es un login de cajero — el módulo cajero maneja la redirección
         if (sessionStorage.getItem('tt_cajero_logging_in') === 'true') return;
         window.location.href = '../ordenar.html';
     }
 });
 
-// ─── GENERAR ID ÚNICO TT-XXXXXX ─────────────────────────────────
-function generarIdUnico() {
+// ─── CÓDIGO DE CLIENTE TT-XXXXXX ────────────────────────────────
+// Es solo para enseñárselo al cliente; el perfil se guarda con el uid de su cuenta.
+function generarCodigo() {
     const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
     let id = 'TT-';
     for (let i = 0; i < 6; i++) id += chars[Math.floor(Math.random() * chars.length)];
     return id;
 }
 
-async function generarIdSinDuplicados() {
-    let intentos = 0;
-    while (intentos < 10) {
-        const id = generarIdUnico();
-        const snap = await getDoc(doc(db, 'usuarios', id));
-        if (!snap.exists()) return id;
-        intentos++;
-    }
-    // Fallback con timestamp
-    return 'TT-' + Date.now().toString(36).toUpperCase().slice(-6);
-}
-
-// ─── VERIFICAR USERNAME ÚNICO ────────────────────────────────────
-async function usernameDisponible(username) {
-    const q = query(collection(db, 'usuarios'), where('username', '==', username.toLowerCase()));
-    const snap = await getDocs(q);
-    return snap.empty;
-}
-
 // ─── GUARDAR PERFIL EN FIRESTORE ─────────────────────────────────
+// El perfil vive en usuarios/{uid}, igual que en «Entrar», «Mi perfil» y los puntos, y como lo piden las
+// reglas de Firestore: cada quien lee y escribe solo el suyo, y se crea con rol «cliente».
+// Antes se guardaba en usuarios/TT-XXXXXX con un índice aparte (uid_index) y las reglas lo rechazaban todo.
+// Si la cuenta ya tiene perfil (por ejemplo, entró antes con Google en «Mi perfil»), no se toca.
 async function guardarPerfil(uid, datos) {
-    const id = await generarIdSinDuplicados();
-    await setDoc(doc(db, 'usuarios', id), {
+    const ref = doc(db, 'usuarios', uid);
+    const ya = await getDoc(ref);
+    if (ya.exists()) return ya.data().codigo || '';
+    const codigo = generarCodigo();
+    await setDoc(ref, {
         uid,
-        id,
+        codigo,
         nombre: datos.nombre,
         username: datos.username.toLowerCase(),
         telefono: datos.telefono || '',
         email: datos.email,
         metodo: datos.metodo || 'email',
+        rol: 'cliente',
+        activo: true,
         creado: serverTimestamp(),
         pedidos: []
     });
-    // También indexar por uid para búsquedas rápidas
-    await setDoc(doc(db, 'uid_index', uid), { id });
-    return id;
+    return codigo;
 }
 
 // ─── OBTENER PERFIL POR UID ──────────────────────────────────────
 async function obtenerPerfil(uid) {
-    const indexSnap = await getDoc(doc(db, 'uid_index', uid));
-    if (!indexSnap.exists()) return null;
-    const id = indexSnap.data().id;
-    const perfilSnap = await getDoc(doc(db, 'usuarios', id));
-    return perfilSnap.exists() ? { id, ...perfilSnap.data() } : null;
+    const perfilSnap = await getDoc(doc(db, 'usuarios', uid));
+    return perfilSnap.exists() ? { id: uid, ...perfilSnap.data() } : null;
 }
 
 // ─── TABS ────────────────────────────────────────────────────────
@@ -221,19 +211,10 @@ document.getElementById('reg-username')?.addEventListener('input', (e) => {
         return;
     }
 
-    status.textContent = '⏳';
-    err.textContent = '';
-
-    usernameTimer = setTimeout(async () => {
-        const disponible = await usernameDisponible(val);
-        if (disponible) {
-            status.textContent = '✅';
-            setFieldOk('reg-username', 'err-reg-username');
-        } else {
-            status.textContent = '❌';
-            setFieldError('reg-username', 'err-reg-username', 'Ese nombre de usuario ya está tomado');
-        }
-    }, 600);
+    // Solo se revisa la forma. Compararlo con los de otros clientes exigiría dejar que cualquiera lea la
+    // lista de clientes, y las reglas de la base no lo permiten (esa consulta era la que rebotaba).
+    status.textContent = '✅';
+    setFieldOk('reg-username', 'err-reg-username');
 });
 
 // ─── GOOGLE SIGN-IN (LOGIN Y REGISTRO) ───────────────────────────
@@ -245,11 +226,12 @@ async function loginConGoogle() {
             return; // la página recarga — getRedirectResult() lo maneja
         }
         // En escritorio usar popup
+        guardandoPerfil = true;
         const result = await signInWithPopup(auth, googleProvider);
         const user = result.user;
-        const perfil = await obtenerPerfil(user.uid);
-        if (!perfil) {
-            const username = user.email.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '').toLowerCase().slice(0, 20) || 'usuario';
+        const username = user.email.split('@')[0].replace(/[^a-zA-Z0-9_]/g, '').toLowerCase().slice(0, 20) || 'usuario';
+        // guardarPerfil no toca un perfil que ya exista
+        try {
             await guardarPerfil(user.uid, {
                 nombre: user.displayName || 'Usuario',
                 username: username + Math.floor(Math.random() * 99),
@@ -257,9 +239,10 @@ async function loginConGoogle() {
                 email: user.email,
                 metodo: 'google'
             });
-        }
+        } catch (e) { console.warn('No se pudo guardar el perfil:', e.code || e.message); }
         window.location.href = '../ordenar.html';
     } catch (err) {
+        guardandoPerfil = false;
         if (err.code === 'auth/popup-blocked' || err.code === 'auth/cancelled-popup-request') {
             // Popup bloqueado — intentar con redirect como fallback
             try {
@@ -367,23 +350,16 @@ document.getElementById('form-register')?.addEventListener('submit', async (e) =
     if (!ok) return;
 
     setLoading('btn-register', true);
+    guardandoPerfil = true;
     try {
-        // Verificar username único antes de crear cuenta
-        const libre = await usernameDisponible(username);
-        if (!libre) {
-            setFieldError('reg-username', 'err-reg-username', 'Ese nombre de usuario ya está tomado');
-            setLoading('btn-register', false);
-            return;
-        }
-
         // Crear usuario en Firebase Auth
         const cred = await createUserWithEmailAndPassword(auth, email, password);
 
         // Guardar perfil en Firestore
         const id = await guardarPerfil(cred.user.uid, { nombre, username, telefono, email, metodo: 'email' });
 
-        // Enviar verificación de email
-        await sendEmailVerification(cred.user);
+        // Enviar verificación de email (si falla, la cuenta ya quedó creada)
+        try { await sendEmailVerification(cred.user); } catch (e) { console.warn('No se pudo enviar el correo de verificación:', e.code || e.message); }
 
         showMsg('msg-register',
             `✅ ¡Cuenta creada! Tu ID es <strong>${id}</strong>.<br>
@@ -391,9 +367,10 @@ document.getElementById('form-register')?.addEventListener('submit', async (e) =
             'success'
         );
 
-        setTimeout(() => window.location.href = 'index.html', 3000);
+        setTimeout(() => window.location.href = '../ordenar.html', 3000);
 
     } catch (err) {
+        guardandoPerfil = false;
         const mensajes = {
             'auth/email-already-in-use': 'Ya existe una cuenta con ese correo.',
             'auth/weak-password': 'La contraseña es muy débil.',

@@ -455,6 +455,8 @@ async function procesarLoginGoogle(user){
       totalPedidos: 0,
       totalGastado: 0,
       metodo: 'google',
+      rol: 'cliente',        // las reglas de la base solo dejan crear perfiles con rol «cliente»
+      activo: true,
       creado: serverTimestamp()
     });
   }
