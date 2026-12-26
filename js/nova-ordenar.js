@@ -594,7 +594,7 @@ const terminado = k => k === 'ENTREGADO' || k === 'CANCELADO';
 // escuchando, para dar el comprobante cuando el repartidor registre el cobro.
 const cerrada = o => o.estado === 'CANCELADO' || (o.estado === 'ENTREGADO' && o.pagada);
 const numero = o => parseInt(o.ticket, 10) || o.ticket;
-let sigo = null; // {id, ticket, serv, estado, pagada, repartidor, fallo, fin, doc, tarjeta, ref, abrio, usoPrueba, pregunta, regreso, firma, comp, t, callada}
+let sigo = null; // {id, ticket, serv, estado, pagada, repartidor, fallo, fin, doc, tarjeta, ref, abrio, usoPrueba, pregunta, regreso, firma, comp, t, callada, chica, conNova}
 let visor = false, visorDesde = ''; // el comprobante abierto en grande, y desde dónde se abrió (para devolver el foco)
 function fraseDe(o){
   const dom = o.serv === 'domicilio';
@@ -610,13 +610,13 @@ const CLAVE_SIGO = 'tt_nova_pedido', HORAS_SIGO = 6;
 function recordar(){
   try {
     if (!sigo || sigo.estado === 'CANCELADO') return localStorage.removeItem(CLAVE_SIGO);
-    localStorage.setItem(CLAVE_SIGO, JSON.stringify({id:sigo.id, ticket:sigo.ticket, serv:sigo.serv, tarjeta:sigo.tarjeta, ref:sigo.ref, abrio:sigo.abrio, usoPrueba:sigo.usoPrueba, t:sigo.t}));
+    localStorage.setItem(CLAVE_SIGO, JSON.stringify({id:sigo.id, ticket:sigo.ticket, serv:sigo.serv, tarjeta:sigo.tarjeta, ref:sigo.ref, abrio:sigo.abrio, usoPrueba:sigo.usoPrueba, chica:!!sigo.chica, t:sigo.t}));
   } catch (e) {}
 }
 // «retoma» trae lo guardado en el aparato: en ese caso NOVA no saluda ni abre el panel (salvo a medio pago).
 function seguir(o, retoma){
   dejarDeSeguir();
-  const yo = sigo = {...o, estado:'NUEVO', pagada:false, repartidor:'', fallo:false, fin:null, doc:null, tarjeta:'', ref:'', abrio:false, usoPrueba:false, pregunta:false, regreso:0, firma:'', comp:null, t:Date.now(), ...(retoma || {}), callada:!!retoma};
+  const yo = sigo = {...o, estado:'NUEVO', pagada:false, repartidor:'', fallo:false, fin:null, doc:null, tarjeta:'', ref:'', abrio:false, usoPrueba:false, pregunta:false, regreso:0, firma:'', comp:null, chica:false, t:Date.now(), ...(retoma || {}), callada:!!retoma};
   recordar();
   if (retoma){ if (pagoAqui && (yo.tarjeta === 'abierto' || yo.tarjeta === 'espera')) abierta = true; pintar(); }
   else {
@@ -659,13 +659,34 @@ function retomar(){
   const edad = g ? Date.now() - Number(g.t) : NaN;
   if (!g || typeof g.id !== 'string' || !/^[A-Za-z0-9_-]{3,40}$/.test(g.id) || !(edad >= 0 && edad < HORAS_SIGO * 3600e3)){ try { localStorage.removeItem(CLAVE_SIGO); } catch (e) {} return; }
   seguir({id:g.id, ticket:String(g.ticket || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 12), serv:['aqui', 'llevar', 'domicilio'].includes(g.serv) ? g.serv : 'llevar'},
-    {tarjeta:['guia', 'abierto', 'espera', 'no'].includes(g.tarjeta) ? g.tarjeta : '', ref:String(g.ref || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60), abrio:g.abrio === true, usoPrueba:g.usoPrueba === true, t:Number(g.t)});
+    {tarjeta:['guia', 'abierto', 'espera', 'no'].includes(g.tarjeta) ? g.tarjeta : '', ref:String(g.ref || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60), abrio:g.abrio === true, usoPrueba:g.usoPrueba === true, chica:g.chica === true, t:Number(g.t)});
 }
 window.addEventListener('tt:pedido-enviado', e => {
   const d = (e && e.detail) || {}, serv = M.serv || (d.tipo === 'domicilio' ? 'domicilio' : d.tipoServicio === 'Comer aquí' ? 'aqui' : 'llevar'), tot = M.total;
+  const conNova = !!M.enviando; // la mandó NOVA (y no el botón «Enviar» del carrito)
   M = nuevoM(); ofrecio = ofreciendo = pideNota = false; pendientes = []; ultimos = []; ofrecida = null;
-  if (d.id) seguir({id:String(d.id), ticket:String(d.ticket || '').replace(/^#+/, ''), serv, total:tot});
+  if (d.id) seguir({id:String(d.id), ticket:String(d.ticket || '').replace(/^#+/, ''), serv, total:tot, conNova});
 });
+
+// ───────── La siguiente venta ─────────
+// La orden que NOVA sigue no debe estorbar la siguiente: su tarjeta se encoge a un renglón (número, estado y pago)
+// que se abre con un toque. Pasa con «Nueva orden» (el botón del aviso de la página, o dicho a NOVA) y sola, al
+// agregar el primer producto de otra orden. NOVA la sigue escuchando y avisando igual.
+const NUEVA_ORDEN = /^(?:(?:oye|nova|por favor|porfa|ok|okay|bueno|ahora|y)\s+)*(?:(?:quiero|quisiera|voy a|vamos a|puedo|puedes|me puedes)\s+)?(?:(?:hacer|pedir|ordenar|tomar|tomarme|empezar|iniciar|abrir)\s+)?(?:(?:una|otra)\s+)?(?:nueva\s+(?:orden|venta|cuenta)|otra\s+(?:orden|venta)|(?:orden|venta)\s+nueva)(?:\s+(?:por favor|porfa|nova))*$/;
+function encoger(si, foco){
+  if (!sigo) return;
+  sigo.chica = !!si; if (si) sigo.pregunta = false;
+  recordar(); pintar();
+  if (foco && raiz){ const b = raiz.querySelector(si ? '.nvo-vivo-abre' : '.nvo-vivo-encoge'); if (b) b.focus(); }
+}
+function nuevaOrden(dicho){
+  if (sigo){ sigo.chica = true; sigo.pregunta = false; recordar(); }
+  // La orden anterior se mandó a mano desde el carrito: el panel de NOVA se quita de encima del menú.
+  if (!dicho && sigo && !sigo.conNova) return mostrar(false);
+  if (!dicho && !abierta) return pintar();
+  decirNova('Claro. ¿Qué te preparo?');
+}
+window.addEventListener('tt:nueva-orden', () => nuevaOrden(false));
 
 // ───────── Pago con tarjeta: la guía paso a paso ─────────
 // Paso 1: abrir la liga de Stripe (tiene que ser un toque de la persona: el navegador no deja abrir pestañas por voz).
@@ -738,7 +759,7 @@ function pagoDicho(texto){
   const o = sigo; if (!o) return false;
   const t = limpio(texto), preguntaba = o.pregunta; o.pregunta = false;
   if (MI_COMPROBANTE.test(t) && !catalogo().some(p => p.kw.test(t))){
-    abierta = true;
+    abierta = true; o.chica = false; // si estaba encogida se abre: ahí está el comprobante
     decirNova(o.pagada ? 'Aquí tienes tu comprobante de la orden número ' + numero(o) + ': guárdalo o compártelo.' : o.estado === 'CANCELADO' ? 'Esta orden se canceló, así que no tiene comprobante.' : 'Tu comprobante sale en cuanto el personal registre tu pago.');
     return true;
   }
@@ -757,9 +778,10 @@ function pagoDicho(texto){
   // NOVA ofreció la tarjeta pero no logró conectarse para seguir el pedido: sin eso no puede confirmar ningún pago.
   if (pagoAqui && o.fallo && porPagar(o) && (CON_TARJETA.test(t) || YA_PAGUE.test(t) || (preguntaba && ES_SI.test(t)))){ decirNova('No pude conectarme para seguir tu pago desde aquí. Paga al recibir tu orden, con el personal.'); return true; }
   if (!puedeTarjeta(o)) return false;
-  if (YA_PAGUE.test(t) && (preguntaba || guiando(o))){ yaPague(); return true; }
-  if (CON_TARJETA.test(t) || (preguntaba && ES_SI.test(t))){ elegirTarjeta(); return true; }
-  if ((preguntaba || guiando(o)) && (AL_RECIBIR.test(t) || (preguntaba && ES_NO.test(t) && t.split(' ').length <= 3))){ pagoAlRecibir(); return true; }
+  // Lo que sigue trata del pago de esa orden: si su tarjeta estaba encogida se abre, porque ahí están los pasos.
+  if (YA_PAGUE.test(t) && (preguntaba || guiando(o))){ o.chica = false; yaPague(); return true; }
+  if (CON_TARJETA.test(t) || (preguntaba && ES_SI.test(t))){ o.chica = false; elegirTarjeta(); return true; }
+  if ((preguntaba || guiando(o)) && (AL_RECIBIR.test(t) || (preguntaba && ES_NO.test(t) && t.split(' ').length <= 3))){ o.chica = false; pagoAlRecibir(); return true; }
   return false;
 }
 
@@ -936,6 +958,8 @@ function procesar_(texto){
   if (M.enviando) return pintar();
   envolver();
   const enCierre = M.pide === 'confirma', of = ofrecida; ofrecida = null;
+  // «Nueva orden», con el carrito vacío: la orden anterior se hace a un lado y NOVA pregunta qué se prepara.
+  if (!M.pide && !pendientes.length && !cuenta().items.length && NUEVA_ORDEN.test(limpio(texto))) return nuevaOrden(true);
   // Lo que se diga del pago de la orden que NOVA sigue («con tarjeta», «ya pagué», «mi comprobante») va primero.
   if (pagoDicho(texto)) return;
   // Una orden nueva después de una ya entregada o cancelada: el aviso de la anterior se quita.
@@ -1095,7 +1119,7 @@ function procesar_(texto){
 }
 // Mete al carrito lo pedido (o lo deja pendiente si falta decir la opción) y contesta.
 function anotar(pedido, notaPend, antes, noHay){
-  const hechos = []; ultimos = [];
+  const hechos = [], vacio = !cuenta().items.length; ultimos = [];
   for (const x of pedido){
     if (x.vi == null){ pendientes.push({p:x.p, qty:x.qty, nota:notaPend}); continue; }
     const nuevos = agregar(x.p, x.vi, x.qty); ultimos.push(...nuevos);
@@ -1103,6 +1127,8 @@ function anotar(pedido, notaPend, antes, noHay){
     hechos.push(x.qty + ' ' + (x.p.v.length > 1 ? conOpcion(x.p.n, x.p.v[x.vi].label) : x.p.n));
   }
   const conNota = notaPend && ultimos.some(esTorta) && notaPend !== 'con todo' ? ' con la nota «' + notaPend + '»' : '';
+  // Es el primer producto de otra orden mientras NOVA sigue la anterior: esa tarjeta se encoge sola.
+  if (vacio && cuenta().items.length && sigo && !sigo.chica){ sigo.chica = true; sigo.pregunta = false; recordar(); }
   decirNova((antes || '') + (hechos.length ? 'Agregué ' + lista(hechos) + conNota + '. ' : 'Anotado. ') + (noHay || '') + despues(notaPend));
 }
 // Lo que NOVA pregunta después de anotar: la opción que falta, cómo quiere la torta, o si es todo.
@@ -1292,12 +1318,21 @@ function visorEl(){
 }
 // El avance del pedido: los pasos en orden, con el de ahora resaltado. A domicilio hay uno más («En camino»).
 // Mientras NOVA guía el pago con tarjeta, la lista del avance se guarda para dejarle el lugar a los pasos del pago.
-function vivoEl(){
+// «enAviso»: la copia que va dentro del aviso de la página; esa siempre sale completa y sin flecha para encoger.
+function vivoEl(enAviso){
   const o = sigo, dom = o.serv === 'domicilio', orden = dom ? ['NUEVO','EN_COCINA','LISTO','EN_CAMINO','ENTREGADO'] : ['NUEVO','EN_COCINA','LISTO','ENTREGADO'];
   let k = orden.indexOf(o.estado); if (k < 0) k = o.estado === 'EN_CAMINO' ? 2 : 0;
+  const cobro = o.estado === 'CANCELADO' ? '' : o.pagada ? 'Pagada' : 'Por pagar';
+  // Encogida: un renglón con el número, cómo va y si está pagada. Con un toque se abre.
+  if (o.chica && !enAviso) return el('div', {class:'nvo-vivo nvo-chica', role:'status', 'aria-live':'polite'},
+    el('button', {type:'button', class:'nvo-vivo-abre', 'aria-expanded':'false', title:'Ver el avance de esta orden', onclick:() => encoger(false, true)},
+      el('b', {}, el('span', {class:'nvo-chica-o'}, 'Orden '), '#' + o.ticket),
+      el('span', {class:'nvo-chica-e'}, o.estado === 'CANCELADO' ? 'Cancelada' : dom && o.estado === 'LISTO' ? 'Lista para salir' : PASOS[o.estado] || ''),
+      cobro && el('span', {class:'nvo-chica-p'}, cobro), el('span', {class:'nvo-chica-f', 'aria-hidden':'true'}, '▾')));
   const fin = o.estado === 'ENTREGADO', guia = guiando(o), pago = pagoEl(o);
   return el('div', {class:'nvo-vivo', role:'status', 'aria-live':'polite'},
-    el('div', {class:'nvo-vivo-t'}, el('b', {}, 'Orden #' + o.ticket), el('span', {}, o.estado === 'CANCELADO' ? '' : o.pagada ? 'Pagada' : 'Por pagar')),
+    el('div', {class:'nvo-vivo-t'}, el('b', {}, 'Orden #' + o.ticket), el('span', {}, cobro),
+      !enAviso && el('button', {type:'button', class:'nvo-vivo-encoge', 'aria-expanded':'true', 'aria-label':'Encoger el avance de la orden', title:'Encoger', onclick:() => encoger(true, true)}, '▴')),
     el('div', {class:'nvo-vivo-f'}, fraseDe(o)),
     pago, compEl(o),
     o.estado !== 'CANCELADO' && !guia && el('ol', {class:'nvo-ruta'}, orden.map((p, i) => el('li', {class:fin || i < k ? 'hecho' : i === k ? 'ahora' : ''}, dom && p === 'LISTO' ? 'Lista para salir' : PASOS[p]))),
@@ -1310,7 +1345,7 @@ function pintarEnAviso(){
   let hueco = document.getElementById('nvo-vivo-aviso');
   if (!caja || !sigo){ if (hueco) hueco.remove(); return; }
   if (!hueco || hueco.parentElement !== caja){ if (hueco) hueco.remove(); hueco = el('div', {id:'nvo-vivo-aviso'}); caja.insertBefore(hueco, fila); }
-  hueco.replaceChildren(vivoEl());
+  hueco.replaceChildren(vivoEl(true));
   // Ese aviso se desplaza por dentro. Cuando el pago cambia de paso (y solo entonces, para no pelear con el dedo de
   // la persona) se recorre lo justo para que lo que toca —el paso actual o el comprobante— quede a la vista.
   const clave = sigo.id + '|' + sigo.tarjeta + '|' + (sigo.pagada && sigo.comp ? 'pagada' : '');
@@ -1330,7 +1365,7 @@ function pintar(){
   const grande = visorEl(); if (!grande) visor = false;
   if (!abierta){ raiz.replaceChildren(...(grande ? [grande] : [])); return enfocarVisor(); }
   raiz.replaceChildren(
-    el('section', {class:'nvo-panel' + (sigo && (puedeTarjeta(sigo) || sigo.pagada) ? ' nvo-guiando' : ''), role:'dialog', 'aria-label':'NOVA toma tu orden'},
+    el('section', {class:'nvo-panel' + (sigo && !sigo.chica && (puedeTarjeta(sigo) || sigo.pagada) ? ' nvo-guiando' : ''), role:'dialog', 'aria-label':'NOVA toma tu orden'},
       el('div', {class:'nvo-cab'}, el('b', {}, 'NOVA ', el('small', {}, 'toma tu orden')), el('button', {type:'button', class:'nvo-x', 'aria-label':'Cerrar NOVA', onclick:() => mostrar(false)}, '✕')),
       sigo && vivoEl(),
       el('div', {class:'nvo-chat', 'aria-live':'polite'}, chat.slice(-30).map(m => el('div', {class:'nvo-b ' + (m.q === 'yo' ? 'yo' : 'nova')}, m.t))),
@@ -1399,7 +1434,15 @@ body.nvo-abierta #guia-cliente{display:none!important}
 #nova-ordenar .nvo-chat,.nvo-vivo,#nova-ordenar .nvo-visor-img{scrollbar-width:thin;scrollbar-color:rgba(255,90,0,.4) transparent}
 #nvo-vivo-aviso .nvo-vivo{margin:0 0 1rem}
 .nvo-vivo-t{display:flex;justify-content:space-between;align-items:baseline;gap:.5rem}
-.nvo-vivo-t b{color:#FF7A33;font-size:.95rem}
+.nvo-vivo-t b{color:#FF7A33;font-size:.95rem;margin-right:auto}
+#nova-ordenar .nvo-vivo-encoge{background:none;border:none;color:#bbb;font-size:.85rem;line-height:1;padding:.85rem .9rem;margin:-.85rem -.7rem -.85rem -.2rem;cursor:pointer}
+.nvo-vivo.nvo-chica{padding:0;min-height:0;overflow:hidden}
+#nova-ordenar .nvo-vivo-abre{display:flex;align-items:center;gap:.5rem;width:100%;min-height:44px;box-sizing:border-box;padding:.45rem .8rem;background:none;border:none;color:#fff;font-size:inherit;text-align:left;cursor:pointer}
+.nvo-vivo-abre b{color:#FF7A33;font-size:.9rem;white-space:nowrap}
+.nvo-chica-e{flex:1 1 auto;min-width:0;font-size:.85rem;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.nvo-chica-p,.nvo-chica-f{flex:0 0 auto;color:#aaa;font-size:.74rem;font-weight:700;white-space:nowrap}
+.nvo-vivo-abre:focus-visible,.nvo-vivo-encoge:focus-visible{outline:2px solid #fff;outline-offset:-2px}
+@media (max-width:359px){.nvo-chica-o{display:none}}
 .nvo-vivo-t span{color:#aaa;font-size:.76rem;font-weight:700}
 .nvo-vivo-f{padding:.3rem 0 .5rem;font-weight:700}
 .nvo-vivo .nvo-ruta{list-style:none;margin:0;padding:0;display:grid;gap:.35rem}

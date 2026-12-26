@@ -411,7 +411,8 @@ function mostrarConfirmacionTicket(ticketStr, nombreCliente, pedidoId, tipo, waU
     ov.innerHTML = `
         <div style="background:#1A1A1A;border:1px solid rgba(37,211,102,.4);border-radius:20px;
                     padding:2rem 1.5rem;text-align:center;max-width:360px;width:100%;
-                    box-shadow:0 20px 60px rgba(0,0,0,.5);max-height:90vh;overflow-y:auto;">
+                    box-shadow:0 20px 60px rgba(0,0,0,.5);max-height:90vh;overflow-y:auto;
+                    scroll-padding-bottom:5.5rem;scrollbar-width:thin;scrollbar-color:rgba(255,90,0,.4) transparent;">
             <div style="font-size:2.5rem;margin-bottom:.5rem;">✅</div>
             <div style="font-size:1rem;color:#ccc;margin-bottom:1rem;">¡Gracias${nombreCliente ? ', ' + nombreCliente.split(' ')[0] : ''}! Tu pedido fue registrado.</div>
             <div style="background:rgba(37,211,102,.1);border:1px solid rgba(37,211,102,.3);border-radius:14px;padding:1rem;margin-bottom:1rem;">
@@ -424,13 +425,19 @@ function mostrarConfirmacionTicket(ticketStr, nombreCliente, pedidoId, tipo, waU
                 ${totalResumen ? `<div style="border-top:1px solid rgba(255,255,255,.1);margin-top:.5rem;padding-top:.5rem;display:flex;justify-content:space-between;font-weight:800;"><span style="color:#fff;">Total</span><span style="color:#25D366;">$${Number(totalResumen).toFixed(2)}</span></div>` : ''}
             </div>`
             : `<div style="font-size:.78rem;color:#888;margin-bottom:1.2rem;">Guarda tu número de orden para seguir el estado de tu pedido.</div>`}
-            <div style="display:flex;flex-direction:column;gap:.6rem;">
-                ${window._clienteActivo ? `<a href="pages/mi-pedido.html" target="_blank" style="background:rgba(59,130,246,.15);
-                    border:1px solid rgba(59,130,246,.3);color:#3B82F6;padding:.7rem;border-radius:10px;
-                    font-size:.85rem;font-weight:700;text-decoration:none;">📦 Ver estado de mi pedido</a>` : ''}
-
-                <button id="btn-cerrar-confirmacion" style="background:rgba(255,255,255,.06);
-                    border:1px solid rgba(255,255,255,.12);color:#ccc;padding:.7rem;border-radius:10px;
+            ${window._clienteActivo ? `<a href="pages/mi-pedido.html" target="_blank" style="display:block;background:rgba(59,130,246,.15);
+                border:1px solid rgba(59,130,246,.3);color:#3B82F6;padding:.7rem;border-radius:10px;margin-bottom:1rem;
+                font-size:.85rem;font-weight:700;text-decoration:none;">📦 Ver estado de mi pedido</a>` : ''}
+            <!-- Los botones para seguir van pegados abajo: se ven siempre, aunque el contenido de arriba (el resumen
+                 y el avance del pedido) sea más alto que la pantalla. Así nada estorba para empezar la siguiente orden.
+                 (bottom y margin negativos: cubren el relleno de la caja, para quedar al ras de su borde.) -->
+            <div style="position:sticky;bottom:-2rem;display:flex;gap:.6rem;margin:0 -1.5rem -2rem;padding:.8rem 1.5rem 1.1rem;
+                        background:#1A1A1A;border-top:1px solid rgba(255,255,255,.1);">
+                <button id="btn-nueva-orden" style="flex:1.5 1 0;min-height:44px;background:linear-gradient(135deg,#FF5A00,#FF8C00);
+                    border:none;color:#fff;padding:.7rem .5rem;border-radius:10px;font-family:inherit;
+                    font-size:.9rem;font-weight:800;cursor:pointer;">Nueva orden</button>
+                <button id="btn-cerrar-confirmacion" style="flex:1 1 0;min-height:44px;background:rgba(255,255,255,.06);
+                    border:1px solid rgba(255,255,255,.12);color:#ccc;padding:.7rem .5rem;border-radius:10px;font-family:inherit;
                     font-size:.85rem;font-weight:700;cursor:pointer;">Cerrar</button>
             </div>
         </div>`;
@@ -438,8 +445,15 @@ function mostrarConfirmacionTicket(ticketStr, nombreCliente, pedidoId, tipo, waU
 
     // (Ya no se pide ubicación en esta pantalla; el resumen del pedido se muestra directamente.)
 
-    ov.querySelector('#btn-cerrar-confirmacion')?.addEventListener('click', () => { if (ov._unsub) ov._unsub(); ov.remove(); });
-    ov.addEventListener('click', (e) => { if (e.target === ov) { if (ov._unsub) ov._unsub(); ov.remove(); } });
+    const cerrarAviso = () => { if (ov._unsub) ov._unsub(); ov.remove(); };
+    ov.querySelector('#btn-cerrar-confirmacion')?.addEventListener('click', cerrarAviso);
+    // «Nueva orden»: cierra el aviso y avisa a la página (evento tt:nueva-orden) que empieza otra venta. El carrito
+    // ya quedó vacío al enviar; quien siga el pedido anterior (NOVA) se hace a un lado.
+    ov.querySelector('#btn-nueva-orden')?.addEventListener('click', () => {
+        cerrarAviso();
+        try { window.dispatchEvent(new CustomEvent('tt:nueva-orden')); } catch (e) {}
+    });
+    ov.addEventListener('click', (e) => { if (e.target === ov) cerrarAviso(); });
 }
 
 async function actualizarAvisoTrasUbicacion(pedidoId, ov) {
