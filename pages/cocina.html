@@ -44,7 +44,7 @@ body{background:var(--bg);color:var(--text);font-family:'Inter','Segoe UI',sans-
 .stat{text-align:center;}
 .stat-val{font-size:1.3rem;font-weight:900;}
 .stat-lbl{font-size:.6rem;color:var(--muted);text-transform:uppercase;}
-.header-btns{display:flex;gap:.4rem;align-items:center;}
+.header-btns{display:flex;gap:.4rem;align-items:center;flex-wrap:wrap;}
 .hbtn{background:rgba(255,255,255,.06);border:1px solid var(--border);
   color:var(--muted);border-radius:8px;padding:.3rem .65rem;
   font-family:inherit;font-size:.75rem;cursor:pointer;}
@@ -62,7 +62,7 @@ body{background:var(--bg);color:var(--text);font-family:'Inter','Segoe UI',sans-
 .tab.active{color:var(--orange);border-bottom-color:var(--orange);}
 
 /* Grid */
-.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(330px,1fr));
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(330px,100%),1fr));
   gap:.85rem;padding:.85rem;}
 
 /* Card */
@@ -113,7 +113,7 @@ body.compacto .kbtn{font-size:.8rem;padding:.5rem;}
 body.compacto .kcard-items{padding:.5rem .7rem;}
 
 /* ═══ TARJETA MAXIMIZADA (una orden a pantalla completa) ═══ */
-#max-overlay{position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:9500;
+#max-overlay{position:fixed;inset:0;background:rgba(0,0,0,.92);z-index:100000;
   display:none;align-items:center;justify-content:center;padding:1.5rem;}
 #max-overlay.open{display:flex;}
 #max-overlay .kcard{width:100%;max-width:600px;max-height:92vh;overflow-y:auto;border-width:3px;}
@@ -127,6 +127,12 @@ body.compacto .kcard-items{padding:.5rem .7rem;}
 #max-close{position:absolute;top:1rem;right:1rem;background:rgba(255,255,255,.1);
   border:1px solid var(--border);color:#fff;border-radius:10px;padding:.6rem 1rem;
   font-size:1.1rem;font-weight:800;cursor:pointer;font-family:inherit;z-index:9600;}
+/* En un teléfono la orden maximizada empieza debajo de su botón «Cerrar» y usa todo el ancho. */
+@media (max-width:600px){
+  #max-overlay{padding:3.7rem .6rem .6rem;align-items:flex-start;}
+  #max-overlay .kcard{max-height:calc(100vh - 4.4rem);max-height:calc(100dvh - 4.4rem);}
+  #max-close{top:.6rem;right:.6rem;}
+}
 
 /* Empty */
 .empty{text-align:center;padding:3.5rem;color:#333;grid-column:1/-1;}

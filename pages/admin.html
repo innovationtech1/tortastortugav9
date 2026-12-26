@@ -346,6 +346,20 @@ window.normalizarRutaImagen = function(src) {
     pointer-events: all;
 }
 </style>
+<style id="admin-movil">
+/* ── Teléfonos ─────────────────────────────────────────────────────────────
+   · Los campos de «Nuevo cajero» van en dos columnas y se salían de la ventana.
+   · La barra «Seleccionadas para archivar» solo sale con órdenes marcadas (antes quedaba siempre a la
+     vista y tapaba la barra de abajo); en un teléfono cabe en un renglón y va encima de esa barra. */
+#cajeros-modal input, #cajeros-modal select { min-width: 0; width: 100%; box-sizing: border-box; }
+body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-bottom, 0px)) !important; }
+@media (max-width: 480px) {
+    #barra-archivar { padding: .55rem .75rem !important; gap: .5rem !important; flex-wrap: nowrap !important; }
+    #barra-archivar > div { min-width: 0 !important; }
+    #barra-archivar > div > div:first-child { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    #barra-archivar button { padding: .6rem .7rem !important; white-space: nowrap; flex-shrink: 0; }
+}
+</style>
 </head>
 <body>
 
@@ -3698,7 +3712,7 @@ window.colBloquear = async function(hora, bloquear) {
 <div id="barra-archivar" style="display:none;position:fixed;bottom:0;left:0;right:0;z-index:9000;
      background:linear-gradient(180deg,#1a1a1a,#0f0f0f);border-top:2px solid #A78BFA;
      padding:.85rem 1rem;box-shadow:0 -6px 24px rgba(0,0,0,.5);
-     display:flex;align-items:center;gap:.75rem;flex-wrap:wrap;">
+     align-items:center;gap:.75rem;flex-wrap:wrap;">
   <div style="flex:1;min-width:130px;">
     <div style="font-size:.72rem;color:#888;">Seleccionadas para archivar</div>
     <div style="font-size:1.1rem;font-weight:800;color:#A78BFA;"><span id="conteo-archivar">0</span> órdenes</div>
