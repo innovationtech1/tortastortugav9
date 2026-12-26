@@ -285,12 +285,26 @@ function dudaDeProducto(t, CAT){
   ofrecida = p; // con un «sí» se anota este producto
   return partes.join(' ') + ' ¿Te anoto una?';
 }
+const QUE_LLEVO = /\bque\s+(?:llevo|llevamos|traigo|pedi|he\s+pedido|ordene|he\s+ordenado)\b|\bque\s+(?:tengo|hay|va|llevo)\s+en\s+(?:mi|la|el)\s+(?:orden|carrito|cuenta|pedido)\b|\b(?:cual\s+es|como\s+va|como\s+quedo|que\s+es)\s+mi\s+(?:orden|pedido)\b|\b(?:repite|repiteme|dime|dame|leeme|lee|recuerdame)\s+(?:mi|la)\s+(?:orden|pedido)\b|\bmi\s+orden\s+hasta\s+ahora\b/;
+const EL_TOTAL = /\b(?:el|mi|un)\s+total\b|\btotal\s+de\s+(?:mi|la)\s+(?:orden|cuenta)\b|\bcuanto\s+(?:llevo|voy|debo|te\s+debo|va\s+a\s+ser|seria\s+(?:todo|en\s+total)|es\s+(?:todo|en\s+total|el\s+total))\b|\bcuanto\s+(?:es|va|seria)\s+de\s+(?:mi|la)\s+(?:orden|cuenta)\b/;
 function charla(texto, CAT){
   const t = norm(texto).replace(/[.,;]+/g, ' ').replace(/\s+/g, ' ').trim();
   if (!t || t.split(' ').length > 14) return null;
   const info = INFO.find(([re]) => re.test(t));
   const esProductoPromo = info && info[1]() === NEGOCIO.promos && CAT.some(p => /\bpromo/.test(norm(p.n)) && p.kw.test(t));
   if (info && !esProductoPromo) return info[1]() + (/[?»]$/.test(info[1]()) ? '' : sigue());
+  // «¿Sabes cuál es mi orden?», «¿qué llevo?»: NOVA dice lo que hay en el carrito en este momento. Con el carrito
+  // vacío y una orden ya enviada, dice cómo va esa.
+  if (QUE_LLEVO.test(t)){
+    if (cuenta().items.length) return 'Llevas ' + loQueLleva() + '. Van ' + money(total()) + '.' + sigue();
+    if (sigo && !terminado(sigo.estado)) return 'Tu orden número ' + numero(sigo) + ' ya salió a cocina. ' + fraseDe(sigo) + (sigo.pagada ? ' Ya está pagada.' : '');
+    return 'Todavía no llevas nada en tu orden.' + sigue();
+  }
+  if (EL_TOTAL.test(t) && !CAT.some(p => p.kw.test(t))){
+    if (cuenta().items.length) return 'Tu orden va en ' + money(total()) + (totalFinal() !== total() ? '; con impuesto son ' + money(totalFinal()) : '') + '.' + sigue();
+    if (sigo && sigo.doc && Number(sigo.doc.totalNum) > 0) return 'Tu orden número ' + numero(sigo) + ' fue de ' + money(Number(sigo.doc.totalNum)) + (sigo.pagada ? ', y ya está pagada.' : '.');
+    return 'Todavía no llevas nada, así que van $0.00.' + sigue();
+  }
   const duda = dudaDeProducto(t, CAT);
   if (duda) return duda;
   const sinCantidad = !/\b(?:un|una|unos|unas|dos|tres|cuatro|cinco|\d+)\b/.test(t);
@@ -338,6 +352,17 @@ function servicioDicho(tn){
   return '';
 }
 const ES_SI = /^(?:(?:si+|sip|simon|claro que si|claro|es correcto|esta correcto|correcto|esta bien|todo bien|todo correcto|asi es|asi esta bien|exacto|perfecto|okay|ok|va|sale|de acuerdo|adelante|confirmo|confirmado|mandala|enviala|yes|yep|yeah|correct|right)(?:\s+|$))+(?:(?:gracias|por favor)\s*)?$/;
+// «Es correcto, manda a la cocina», «mándala», «no, es todo, manda mi orden»: maneras naturales de dar el sí al repaso,
+// y también lo que la gente dice cuando la orden ya salió y no se dio cuenta.
+const SI_P = '(?:si+|sip|simon|claro que si|claro|es correcto|esta correcto|correcto|esta bien|todo bien|todo correcto|asi es|asi esta bien|exacto|perfecto|okay|ok|va|sale|de acuerdo|adelante|confirmo|confirmado|yes|yep|yeah|correct|right)';
+const TODO_P = '(?:(?:ya\\s+)?(?:eso\\s+)?(?:es|seria)\\s+todo|nada\\s+mas|solo\\s+eso)';
+const MANDA_P = '(?:(?:ya|pues|entonces|ahora|nova|por favor)\\s+)*(?:(?:me\\s+)?(?:puedes|podrias|puede|podria)\\s+|(?:quiero|quisiera|necesito)\\s+)?(?:manda(?:rl[ao]|r|l[ao]|mel[ao]|me)?|mande(?:l[ao])?|envia(?:rl[ao]|r|l[ao]|mel[ao])?|envie(?:l[ao])?|pasa(?:rl[ao]|l[ao])|que\\s+(?:salga|se\\s+vaya))(?:\\s+(?:ya|ahora|de\\s+una\\s+vez))?(?:\\s+(?:mi|la|el|esa|esta|ese|este)\\s+(?:orden|pedido))?(?:\\s+(?:a|para|con)\\s+(?:la\\s+)?cocina)?';
+const COLA_P = '(?:\\s+(?:por favor|porfa|gracias|nova))*';
+// Un «no» al principio solo cuenta como «nada más» si sigue «es todo» («no, es todo, mándala»). «No mande», «no la
+// mandes», «todavía no» son lo contrario: la orden NO sale.
+const SI_MANDA = new RegExp('^(?:no\\s+(?=' + TODO_P + '\\s))?(?:(?:' + SI_P + '|' + TODO_P + ')\\s+)*' + MANDA_P + COLA_P + '$');
+const NO_MANDES = /(?:^|\s)no\s+(?:(?:(?:la|lo|las|los|me|se|te)\s+){1,2}(?:mand|envi)[a-z]*|(?:mandes|mande|mandar|mandarl[ao]s?|envies|envie|enviar|enviarl[ao]s?))\b|^(?:(?:espera|pero|ay|oh|no)\s+)*(?:todavia|aun)\s+no\b/;
+const YA_SALIO = new RegExp('^(?:(?:' + SI_P + '|' + TODO_P + ')\\s+)*(?:' + MANDA_P + '|' + TODO_P + ')' + COLA_P + '$');
 const ES_NO = /^(?:no+|nop|nel|incorrecto|esta mal|falta algo|me falto algo|espera|wait)\b/;
 const OTRA_DIR = /\b(?:otra\s+direccion|cambia(?:r|me|le)?\s+(?:la|de)\s+direccion|(?:la|mi)\s+direccion\s+(?:es|esta\s+mal|no\s+es)|no\s+es\s+(?:esa|mi|la)\s+direccion|esa\s+no\s+es\s+mi\s+direccion|no\s+estoy\s+ahi)\b/;
 const SIN_NOMBRE = /^\s*(?:no|nop|nel|sin nombre|as[ií]( nom[aá]s)?( est[aá] bien)?|no gracias|ninguno|nadie|no importa|no name|none|skip)\s*[.!]*\s*$/i;
@@ -467,24 +492,56 @@ async function calleDe(lat, lng){
   } catch (e) { return ''; }
 }
 // «Quita la coca», «ya no quiero la michelada»: se quita del carrito. Lo que siga a «y agrega…» se toma como pedido.
-const QUITA = /^(?:(?:no|mejor|ya)\s+)*(?:quita(?:me|le)?|quitar|elimina|borra|saca|cancela|ya\s+no\s+quiero|sin)\s+(.+)$/;
+// La gente no dice «quita la coca» a secas: dice «oh, perdón, ¿me puedes quitar…?», «ya no quiero…», «quítame una».
+// El arranque de cortesía se tolera; lo que sigue al verbo dice qué quitar.
+const ARRANQUE = '(?:(?:oh|ay|oye|perdon|perdona|disculpa|disculpame|nova|por favor|porfa|no|mejor|ya|pues|entonces|y|si)\\s+)*';
+const QUITA_V = '(?:quita(?:rmel[ao]s?|mel[ao]s?|rl[ao]s?|l[ao]s?|rme|rle|me|le|r|s)?|quites|elimina(?:l[ao]s?|me|r|s)?|borra(?:l[ao]s?|me|r|s)?|saca(?:l[ao]s?|me|r|s)?|cancela(?:l[ao]s?|me|r|s)?|retira(?:l[ao]s?|me|r|s)?|ya\\s+no\\s+quiero)';
+const PIDE_P = '(?:(?:me\\s+)?(?:puedes|podrias|puede|podria)\\s+|(?:quiero|quisiera|necesito)\\s+|me\\s+)?';
+const QUITA = new RegExp('^' + ARRANQUE + PIDE_P + '(?:' + QUITA_V + '|sin)(?:\\s+(.+))?$');
+// Un «quita…» de verdad (no el «sin» de «sin nombre» o «sin cebolla»).
+const QUITA_CLARO = new RegExp('^' + ARRANQUE + PIDE_P + QUITA_V + '(?:\\s|$)');
+// «¿Puedes enviar mi orden?», «manda mi orden a la cocina», dicho a media orden: es pedir el cierre.
+const PIDE_MANDAR = new RegExp('^' + ARRANQUE + '(?:(?:' + SI_P + '|' + TODO_P + ')\\s+)*' + MANDA_P + COLA_P + '$');
+// Cuántas pide quitar: el número que diga («dos», «una de las…»); sin número, «las/todas» son todas y si no, una.
+const cuantas = (seg, hay) => { for (const w of seg.split(' ')){ if (w !== 'a' && NUMS[w]) return NUMS[w]; if (/^\d+$/.test(w)) return Math.min(+w, 20) || 1; } return /\b(?:tod[ao]s?|l[ao]s)\b/.test(seg) ? hay : 1; };
+// Regresa null si la frase no pide quitar nada; {duda:true} si lo pide pero no se alcanza qué; o lo que hizo.
 function quitarDicho(texto, CAT){
   const m = limpio(texto).match(QUITA); if (!m) return null;
-  const corte = m[1].search(/\s(?:y\s+)?(?:pero\s+)?(?:agrega(?:me)?|pon(?:me|le)?|dame|quiero|mejor|cambia(?:la|lo)?\s+por|en\s+su\s+lugar)\b/);
-  const quitar = corte < 0 ? m[1] : m[1].slice(0, corte), resto = corte < 0 ? '' : m[1].slice(corte).replace(/^\s*(?:y\s+)?(?:pero\s+)?/, '');
-  const del = [...new Set(quitar.split(/\s+y\s+/).map(seg => CAT.find(p => p.kw.test(seg))).filter(Boolean))];
-  if (!del.length) return null;
-  const c = cuenta(), hechos = [], noHay = [];
-  for (const p of del){
-    const mios = c.items.filter(i => p.suelto ? i.variante === p.v[0].label : (i.id === p.id || norm(sinNumero(i.nombre)) === norm(p.n)));
-    if (!mios.length){ noHay.push(p.n); continue; }
-    const fuera = /\b(?:todas?|todos?|l[ao]s\s+(?:dos|tres|cuatro|cinco))\b/.test(quitar) ? mios : [mios[mios.length - 1]];
-    for (const i of fuera) c.items.splice(c.items.indexOf(i), 1);
-    hechos.push(fuera.length + ' ' + p.n);
+  const todo = (m[1] || '').replace(/\b(?:por favor|porfa|gracias|nova)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  const corte = todo.search(/\s(?:y\s+)?(?:pero\s+)?(?:agrega(?:me)?|pon(?:me|le)?|dame|quiero|mejor|cambia(?:la|lo)?\s+por|en\s+su\s+lugar)\b/);
+  const quitar = corte < 0 ? todo : todo.slice(0, corte), resto = corte < 0 ? '' : todo.slice(corte).replace(/^\s*(?:y\s+)?(?:pero\s+)?/, '');
+  const c = cuenta(), hechos = [], noHay = []; let entendio = false;
+  const saca = (de, n) => { const fuera = de.slice(-n); for (const i of fuera) c.items.splice(c.items.indexOf(i), 1); return fuera.length; };
+  const nombreDe = i => sinNumero(i.nombre);
+  for (const seg of (quitar || 'eso').split(/\s+y\s+/).filter(Boolean)){
+    const p = CAT.find(x => x.kw.test(seg));
+    if (p){
+      entendio = true;
+      let mios = c.items.filter(i => p.suelto ? i.variante === p.v[0].label : (i.id === p.id || norm(nombreDe(i)) === norm(p.n)));
+      if (!mios.length){ noHay.push(p.n); continue; }
+      // «La original doble»: si dijo la opción y lleva de esa, se quita esa y no otra.
+      const vi = p.v.length > 1 ? opcion(p, seg.replace(p.kw, ' ')) : null;
+      if (vi != null){ const deEsa = mios.filter(i => i.variante === p.v[vi].label); if (deEsa.length) mios = deEsa; }
+      hechos.push(saca(mios, cuantas(seg, mios.length)) + ' ' + p.n);
+    } else if (/\btortas?\b/.test(seg)){
+      entendio = true; const mios = c.items.filter(esTorta);
+      if (!mios.length){ noHay.push('tortas'); continue; }
+      const k = saca(mios, cuantas(seg, mios.length)); hechos.push(k + (k === 1 ? ' torta' : ' tortas'));
+    } else if (/^(?:(?:l[ao]s?|el)\s+)?(?:ultim[ao]s?|eso|es[ae]|est[ae]|anterior)\b|^lo\s+que\s+(?:acabo|acabas|te\s+acabo)\b/.test(seg)){
+      entendio = true;
+      if (!c.items.length){ noHay.push(''); continue; }
+      hechos.push('1 ' + nombreDe(c.items.pop()));
+    } else if (/^(?:(?:l[ao]s?|el|un[ao]?|unos|unas|dos|tres|cuatro|cinco|\d+)\s*)+$/.test(seg) && new Set(c.items.map(i => i.id + '|' + nombreDe(i))).size === 1){
+      // «Quítame una»: si en la orden solo hay una clase de producto, es de ese.
+      entendio = true; const nom = nombreDe(c.items[0]); hechos.push(saca(c.items.slice(), cuantas(seg, c.items.length)) + ' ' + nom);
+    }
   }
+  if (!entendio) return {duda:true, dicho:'', resto:''};
   pintarCarrito();
-  return {dicho:(hechos.length ? 'Listo, quité ' + lista(hechos) + '. ' : '') + (noHay.length ? 'No llevas ' + lista(noHay) + ' en tu orden. ' : ''), resto};
+  return {dicho:(hechos.length ? 'Listo, quité ' + lista(hechos) + '. ' : '') + (noHay.length ? (noHay[0] ? 'No llevas ' + lista(noHay) + ' en tu orden. ' : 'Tu carrito ya está vacío. ') : ''), resto};
 }
+// Lo que lleva la orden en este momento, para decirlo: «2 Original Torta Tortuga triple, sin cebolla y 1 Mexican Coke».
+const loQueLleva = () => lista(resumen());
 // Con el «sí», NOVA manda la orden con el mismo envío de la página (mismas reglas, mismo ticket). Si hay varias
 // cuentas con productos no la manda sola: abre el carrito para que la persona decida qué enviar.
 async function enviar(){
@@ -685,6 +742,18 @@ function pagoDicho(texto){
     decirNova(o.pagada ? 'Aquí tienes tu comprobante de la orden número ' + numero(o) + ': guárdalo o compártelo.' : o.estado === 'CANCELADO' ? 'Esta orden se canceló, así que no tiene comprobante.' : 'Tu comprobante sale en cuanto el personal registre tu pago.');
     return true;
   }
+  // La orden ya salió y la persona pide mandarla (o dice «es todo») sin haber empezado otra: NOVA le confirma que ya
+  // está en cocina. Si venía de la pregunta de la tarjeta y empezó con «no», además queda en pagar al recibir.
+  if (!terminado(o.estado) && !cuenta().items.length && !pendientes.length){
+    const sinNo = t.replace(/^(?:no+|nop|nel)\s+/, '');
+    if (YA_SALIO.test(sinNo)){
+      let antes = '';
+      if (preguntaba && sinNo !== t && puedeTarjeta(o)){ o.tarjeta = 'no'; recordar(); antes = 'Va, pagas al recibir tu orden. '; }
+      abierta = true;
+      decirNova(antes + 'Tu orden número ' + numero(o) + ' ya está en cocina: no hace falta mandarla otra vez. ' + fraseDe(o));
+      return true;
+    }
+  }
   // NOVA ofreció la tarjeta pero no logró conectarse para seguir el pedido: sin eso no puede confirmar ningún pago.
   if (pagoAqui && o.fallo && porPagar(o) && (CON_TARJETA.test(t) || YA_PAGUE.test(t) || (preguntaba && ES_SI.test(t)))){ decirNova('No pude conectarme para seguir tu pago desde aquí. Paga al recibir tu orden, con el personal.'); return true; }
   if (!puedeTarjeta(o)) return false;
@@ -883,6 +952,9 @@ function procesar_(texto){
     if (/\d/.test(d) && d.split(/\s+/).length >= 2){ M.ubicando = false; decirNova('Un momento, busco esa dirección.'); return conDireccion(d); }
     return decirNova('Dame un momento, estoy tomando tu ubicación.');
   }
+  // Un «quita…» dicho a media pregunta del cierre (nombre, servicio, dirección, teléfono) no es la respuesta a esa
+  // pregunta: se atiende como cambio a la orden, y la pregunta se vuelve a hacer al cerrar.
+  if (M.pide && M.pide !== 'confirma' && QUITA_CLARO.test(limpio(texto))) M.pide = '';
   if (M.pide === 'nombre'){
     M.pide = '';
     const n = SIN_NOMBRE.test(texto) ? '' : nombreDicho(texto);
@@ -924,7 +996,9 @@ function procesar_(texto){
   // NOVA repitió la orden y preguntó si es correcta: «sí» la manda a cocina; «no», o cualquier cambio, regresa a la orden.
   if (M.pide === 'confirma'){
     const t2 = limpio(texto);
-    if (ES_SI.test(t2) || (CIERRA.test(texto) && t2.split(' ').length <= 4)) return enviar();
+    // «No la mandes», «todavía no»: se respeta antes que cualquier otra lectura, y la orden no sale.
+    if (NO_MANDES.test(t2)){ M.pide = ''; return decirNova('Claro, todavía no la mando. Dime qué te cambio, o corrígelo en el carrito.'); }
+    if (ES_SI.test(t2) || SI_MANDA.test(t2) || (CIERRA.test(texto) && t2.split(' ').length <= 4)) return enviar();
     M.pide = '';
     const sinNo = t2.replace(/^(?:no+|nop|nel)\b\s*/, '');
     if (ES_NO.test(t2) && (!sinNo || sinNo === t2 || /^(?:es correcto|esta bien|esta correcto|gracias|asi no)$/.test(sinNo))) return decirNova('Claro. Dime qué te cambio, o corrígelo en el carrito.');
@@ -950,7 +1024,13 @@ function procesar_(texto){
   // 1) NOVA preguntó la opción de un producto («¿triple, doble o sencilla?»).
   if (pendientes.length){
     const x = pendientes[0], vi = opcion(x.p, tn);
-    if (/^(?:ninguna?|quita(?:la|lo)?|olvida(?:la|lo)?|ya no|cancela(?:la|lo)?|mejor no)\b/.test(tn)){ pendientes.shift(); return decirNova('Va, quité ' + x.p.n + '.' + (pendientes.length ? ' ' + preguntaOpcion() : sigue())); }
+    { const tl = limpio(texto), tq = tl.replace(new RegExp('^' + ARRANQUE), ''), mq = QUITA_CLARO.test(tl) ? tl.match(QUITA) : null, obj = mq ? (mq[1] || '').replace(/\b(?:por favor|porfa|gracias|nova)\b/g, ' ').trim() : null;
+      const NINGUNA = /^(?:ninguna?|olvida(?:la|lo)?|ya no|mejor no)\b/;
+      // «Quita la coca» con otra pregunta pendiente: se quita la coca del carrito y la pregunta sigue en pie.
+      if (obj && !x.p.kw.test(obj) && CAT.some(p => p !== x.p && p.kw.test(obj))){ const q = quitarDicho(texto, CAT); if (q && !q.duda) return decirNova(q.dicho + preguntaOpcion()); }
+      // «Quítala», «mejor no», «quita la original»: se suelta la que estaba en pregunta. («Quítale la cebolla» es una nota, no esto.)
+      const esDeEsta = obj != null && (!obj || /^(?:(?:l[ao]s?|el|es[ae]|eso|est[ae])(?:\s+tortas?)?|tortas?)$/.test(obj) || x.p.kw.test(obj));
+      if (esDeEsta || NINGUNA.test(tl) || NINGUNA.test(tq)){ pendientes.shift(); return decirNova('Va, quité ' + x.p.n + '.' + (pendientes.length ? ' ' + preguntaOpcion() : sigue())); } }
     if (vi != null && !CAT.some(p => p !== x.p && p.kw.test(tn.replace(x.p.v[vi].re, ' ')))){
       pendientes.shift(); ultimos = agregar(x.p, vi, x.qty); if (x.nota) ponerNota(ultimos, x.nota);
       return decirNova('Agregué ' + x.qty + ' ' + conOpcion(x.p.n, x.p.v[vi].label) + '. ' + despues(x.nota));
@@ -997,10 +1077,12 @@ function procesar_(texto){
   const platica = charla(texto, CAT);
   if (platica){ saludado = true; if (esperaba) pideNota = true; return decirNova(esperaba ? platica.replace(/ ¿Algo más, o es todo\?$/, ' ¿La quieres con todo, o le quitamos algo?') : platica); }
   // 5) «Es todo».
-  if (CIERRA.test(texto) && texto.split(/\s+/).length <= 6) return cerrar();
+  if ((CIERRA.test(texto) && texto.split(/\s+/).length <= 6) || (PIDE_MANDAR.test(limpio(texto)) && !NO_MANDES.test(limpio(texto)))) return cerrar();
   // 5b) «Quita la coca».
   let quitado = '';
   { const q = pendientes.length ? null : quitarDicho(texto, CAT);
+    // Pidió quitar algo pero no se alcanzó qué: NOVA pregunta (diciendo lo que lleva) y NO lo toma como pedido.
+    if (q && q.duda) return decirNova(cuenta().items.length ? '¿Qué te quito? Llevas ' + loQueLleva() + '.' : 'Tu carrito está vacío, no hay nada que quitar. ¿Qué te preparo?');
     if (q && !q.resto) return decirNova(q.dicho + (cuenta().items.length ? 'Van ' + money(total()) + '. ¿Algo más, o es todo?' : 'Tu carrito quedó vacío. ¿Qué te preparo?'));
     if (q){ quitado = q.dicho; texto = q.resto; } }
   // 6) El pedido.
@@ -1125,7 +1207,7 @@ let abierta = false, raiz = null, entrada = null;
 // El botón de entrada va primero en la barra de categorías: ahí se ve al abrir la página, baja pegado con ella
 // y no tapa los botones de los productos (antes flotaba sobre «+» y «−» en teléfonos comunes). Sin esa barra, flota.
 function ponerEntrada(){
-  if (!entrada) entrada = el('button', {type:'button', class:'nvo-sello', 'aria-label':'Ordenar con NOVA, hablando o escribiendo', 'aria-expanded':'false', onclick:() => mostrar(!abierta)}, el('span', {class:'nvo-mic', 'aria-hidden':'true'}, '🎙'), 'NOVA', el('span', {class:'nvo-sello-o'}));
+  if (!entrada) entrada = el('button', {type:'button', class:'nvo-sello', 'aria-label':'Ordenar con NOVA, hablando o escribiendo', 'aria-expanded':'false', onclick:() => mostrar(!abierta, true)}, el('span', {class:'nvo-mic', 'aria-hidden':'true'}, '🎙'), 'NOVA', el('span', {class:'nvo-sello-o'}));
   if (!entrada.isConnected){
     const barra = document.getElementById('menu-tabs-bar');
     entrada.classList.toggle('nvo-flota', !barra);
@@ -1148,12 +1230,15 @@ function medirHueco(){
   raiz.style.setProperty('--nvo-abajo', (abajo + 12) + 'px');
   raiz.style.setProperty('--nvo-alto', Math.max(140, window.innerHeight - abajo - 12 - arriba - 8) + 'px');
 }
-function mostrar(si){
+// «toque»: la abrió la persona con su dedo. Solo entonces NOVA saluda en voz (el navegador no deja hablar a una
+// página que nadie ha tocado, y NOVA tampoco debe hablar sola cuando se abre por un aviso del pedido).
+function mostrar(si, toque){
   abierta = si;
   if (si) medirHueco();
   if (!si){ continua = false; M.ubicando = false; clearTimeout(espera); if (escuchando) try { rec.stop(); } catch (e) {} if (window.speechSynthesis) speechSynthesis.cancel(); }
   else if (!chat.length) chat.push({q:'nova', t:APERTURAS[Math.floor(Math.random() * APERTURAS.length)](buenas())});
   pintar();
+  if (si && toque && !saludoDicho && voz && window.speechSynthesis && chat.length === 1 && chat[0].q === 'nova'){ saludoDicho = true; hablar(chat[0].t); }
   if (si) setTimeout(() => { const c = raiz.querySelector('.nvo-chat'); if (c) c.scrollTop = c.scrollHeight; }, 0);
 }
 const ETIQUETA = {aqui:'Comer aquí', llevar:'Para llevar', domicilio:'A domicilio'};
@@ -1176,8 +1261,12 @@ function pagoEl(o){
     el('ol', {class:'nvo-pasos', 'aria-label':'Pasos para pagar con tarjeta'},
       paso(0, 'Abre el pago seguro', el('span', {class:'nvo-paso-d'}, 'Se abre la página de Stripe en otra pestaña.'), liga('Abrir pago seguro', true)),
       paso(1, 'Paga en la página de Stripe', el('span', {class:'nvo-paso-d'}, 'Escribe tu correo y tu tarjeta, y toca «Pagar».' + (!PAGO.fijo && t ? ' Revisa que el monto diga ' + money(t) + '.' : '')),
-        el('button', {type:'button', class:'nvo-op nvo-si', onclick:yo('Ya pagué', yaPague)}, 'Ya pagué'), liga('Abrir otra vez')),
-      paso(2, 'Recibe tu comprobante', el('span', {class:'nvo-paso-d'}, 'Confirmando tu pago con el personal. Esta pantalla avanza sola.'), liga('Abrir otra vez'))),
+        el('button', {type:'button', class:'nvo-op nvo-si', onclick:yo('Ya pagué', yaPague)}, 'Ya pagué'), liga('Abrir Stripe otra vez')),
+      // En el paso 3 no se ofrece pagar de nuevo: solo una liga chica por si el pago no pasó. En modo de prueba se
+      // dice además dónde se confirma el cobro, porque quien prueba hace también de personal.
+      paso(2, 'Recibe tu comprobante', el('span', {class:'nvo-paso-d'}, 'Confirmando tu pago con el personal. Esta pantalla avanza sola.'),
+        PAGO.prueba && el('span', {class:'nvo-prueba-n'}, 'Para probar: en el panel Admin, toca Cobrar en esta orden y elige «Pagado con Tarjeta».'),
+        el('a', {class:'nvo-liga nvo-abrir-pago', href:ligaDe(o), target:'_blank', rel:'noopener noreferrer', onclick:abrioPago}, '¿No pasó tu pago? Abrir Stripe otra vez'))),
     el('button', {type:'button', class:'nvo-liga', onclick:yo('Mejor pago al recibir', pagoAlRecibir)}, 'Mejor pago al recibir'));
 }
 // La orden ya cobrada: una miniatura del comprobante con sus botones.
@@ -1307,6 +1396,7 @@ body.nvo-abierta #guia-cliente{display:none!important}
 #nova-ordenar .nvo-op.nvo-si{background:#FF5A00;border-color:#FF5A00}
 #nova-ordenar .nvo-nota{flex:1 1 100%;color:#FBB724;font-size:.8rem}
 .nvo-vivo{flex:0 1 auto;min-height:3.4rem;overflow-y:auto;overscroll-behavior:contain;box-sizing:border-box;background:#141414;border:1px solid rgba(255,90,0,.35);border-radius:12px;padding:.7rem .8rem;margin:.6rem .75rem 0;color:#fff;text-align:left;font-size:.88rem;line-height:1.35}
+#nova-ordenar .nvo-chat,.nvo-vivo,#nova-ordenar .nvo-visor-img{scrollbar-width:thin;scrollbar-color:rgba(255,90,0,.4) transparent}
 #nvo-vivo-aviso .nvo-vivo{margin:0 0 1rem}
 .nvo-vivo-t{display:flex;justify-content:space-between;align-items:baseline;gap:.5rem}
 .nvo-vivo-t b{color:#FF7A33;font-size:.95rem}
@@ -1344,7 +1434,7 @@ button.nvo-sello .nvo-sello-o:not(:empty){margin-left:.1rem;padding:.08rem .4rem
 .nvo-paso-t{align-self:center}
 .nvo-paso-c{grid-column:2;display:flex;flex-wrap:wrap;gap:.4rem;align-items:center}
 .nvo-paso-d{flex:1 1 100%;color:#ccc;font-weight:400;font-size:.82rem;line-height:1.35}
-.nvo-liga{flex:1 1 100%;background:none;border:none;color:#aaa;font-size:.78rem;text-decoration:underline;text-align:left;padding:.2rem 0;cursor:pointer}
+.nvo-vivo .nvo-liga{flex:1 1 100%;display:block;background:none;border:none;color:#aaa;font-size:.78rem;font-weight:400;text-decoration:underline;text-align:left;padding:.2rem 0;cursor:pointer}
 .nvo-comp{display:flex;gap:.7rem;align-items:flex-start;margin:.1rem 0 .6rem;padding:.6rem 0;border-top:1px solid rgba(255,255,255,.1);border-bottom:1px solid rgba(255,255,255,.1)}
 .nvo-comp .nvo-comp-mini{flex:none;width:58px;height:78px;object-fit:cover;object-position:top;border-radius:6px;background:#fff}
 .nvo-comp-d{flex:1;min-width:0;display:flex;flex-wrap:wrap;gap:.15rem .5rem;align-items:baseline}
