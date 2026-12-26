@@ -1442,6 +1442,16 @@ function cerrarOrdenModal() {
     z-index: 4;
     box-shadow: 0 18px 50px rgba(0,0,0,.5);
 }
+.menu-tab { min-height:44px; }
+/* En teléfono, con la barra de perfil arriba, el encabezado del logo repite y le quita espacio al menú. */
+@media (max-width:699px) { body.con-perfil .app-header { display:none; } }
+#barra-orden { position:fixed; left:10px; right:10px; bottom:calc(10px + var(--bo-abajo,0px) + env(safe-area-inset-bottom)); z-index:140; max-width:520px; margin:0 auto; min-height:52px;
+  display:flex; align-items:center; gap:.7rem; padding:.5rem 1rem; border:none; border-radius:14px; background:#1FA855; color:#fff; font-family:inherit; font-size:1rem; font-weight:800; cursor:pointer; box-shadow:0 6px 20px rgba(0,0,0,.45); }
+#barra-orden[hidden], body.nvo-abierta #barra-orden { display:none; }
+#barra-orden:focus-visible { outline:3px solid #fff; outline-offset:2px; }
+#barra-orden .bo-n { min-width:1.8rem; padding:.15rem .4rem; border-radius:8px; background:rgba(0,0,0,.25); text-align:center; }
+#barra-orden .bo-t { margin-left:auto; }
+body.con-orden { padding-bottom:calc(76px + var(--bo-abajo,0px)); }
 .carrusel-hint {
     text-align: center;
     font-size: 1.05rem;
@@ -1511,6 +1521,11 @@ html { -webkit-text-size-adjust: 100%; }
 </style>
 </head>
 <body>
+<script>
+// La barra de perfil se pone al final de la carga: aquí se le aparta su espacio para que el menú no brinque.
+(function(){ var l=function(k){ try { return sessionStorage.getItem(k)||localStorage.getItem(k); } catch(e){ return null; } };
+  if (l('tt_cliente_nombre')||l('tt_emp_id')||l('tt_cajero_nombre')) { document.body.classList.add('con-perfil'); document.write('<div id="tt-hueco" style="height:124px"></div>'); } })();
+</script>
 <!-- ═══ OVERLAY DE CONFIGURACIÓN DE ENTREGA (pasos antes del menú) ═══ -->
 <div id="entrega-overlay" style="display:none;position:fixed;inset:0;z-index:100001;
      background:#0E0E0E;overflow-y:auto;overscroll-behavior:contain;height:100dvh;
@@ -2225,7 +2240,7 @@ html { -webkit-text-size-adjust: 100%; }
     </div>
 </div>
 
-<script type="module" src="js/app.js?v=1798325100"></script>
+<script type="module" src="js/app.js?v=1798400100"></script>
 <script>
 function editarItemCuenta(idx) {
     var cs = window._cuentasSys;
@@ -2331,7 +2346,7 @@ function enviarOrdenModal() {
 
 </script>
 <script type="module">
-    import { seedProductos, renderMenu } from './js/menu.js?v=1787885199';
+    import { seedProductos, renderMenu } from './js/menu.js?v=1798400000';
     (async () => {
         try {
             await seedProductos();
@@ -3741,7 +3756,23 @@ document.addEventListener('click', function(e) {
 </div>
 
 <script src="js/tt-alert.js"></script>
-<script src="js/perfil-barra.js?v=1787439078"></script>
+<script src="js/perfil-barra.js?v=1798400000"></script>
+<button type="button" id="barra-orden" hidden onclick="abrirCarrito()"><span class="bo-n"></span><span>Ver mi orden</span><span class="bo-t"></span></button>
+<script>
+// Barra «Ver mi orden»: cuántos productos lleva y cuánto va, siempre a la mano mientras se escoge.
+(function(){
+  var b=document.getElementById('barra-orden');
+  document.body.appendChild(b); // fuera de la ventana del carrito, que se esconde
+  function pinta(){
+    var its=((window._cuentasSys||{}).cuentas||[]).reduce(function(a,c){ return a.concat(c.items||[]); },[]);
+    b.hidden=!its.length; document.body.classList.toggle('con-orden',!!its.length);
+    var nav=document.getElementById('tt-navbar'); document.body.style.setProperty('--bo-abajo',(nav?nav.offsetHeight:0)+'px');
+    b.querySelector('.bo-n').textContent=its.length;
+    b.querySelector('.bo-t').textContent='$'+its.reduce(function(s,i){ return s+(parseFloat(i.precio)||0); },0).toFixed(2);
+  }
+  window.addEventListener('tt:carrito',pinta); window.addEventListener('load',function(){ setTimeout(pinta,300); });
+})();
+</script>
 
 <!-- ═══ SISTEMA DE COLAS DE ENTREGA (acordeón integrado al carrito) ═══ -->
 <script type="module">
@@ -4337,7 +4368,7 @@ window.cartCompartirUbicacion = function() {
 
     var PASOS = [
         '🛒 <b>Paso 1:</b> Toca <b>Agregar</b> en las tortas o bebidas que quieras.',
-        '🧺 <b>Paso 2:</b> Abre tu carrito (arriba a la derecha) para ver tu orden.',
+        '🧺 <b>Paso 2:</b> Toca <b>Ver mi orden</b>, abajo, para revisarla.',
         '📍 <b>Paso 3:</b> En el carrito elige <b>Zona</b>, <b>Día</b>, <b>Horario</b> y comparte tu <b>Ubicación</b>.',
         '🚀 <b>Paso 4:</b> Toca <b>Enviar Orden</b> para completar tu pedido.'
     ];
@@ -4392,12 +4423,8 @@ window.cartCompartirUbicacion = function() {
         if (visible) ocultarGuia();
     }
 
-    // Tras 1 min de inactividad (sin scroll ni toques), reaparece
+    // (Ya no reaparece sola: tapaba el menú a media compra.)
     function reiniciarInactividad() {
-        clearTimeout(inactividadTimer);
-        inactividadTimer = setTimeout(function(){
-            if (esClienteGuia() && !visible) mostrarGuia();
-        }, 60000); // 60 segundos
     }
 
     function registrarActividad() {
@@ -4406,7 +4433,8 @@ window.cartCompartirUbicacion = function() {
 
     function init() {
         if (!esClienteGuia()) return;
-        // Mostrar al inicio
+        // Solo la primera vez en este aparato
+        try { if (localStorage.getItem('tt_guia_vista')) return; localStorage.setItem('tt_guia_vista', '1'); } catch(e) {}
         setTimeout(mostrarGuia, 800);
         // Escuchar scroll y actividad
         window.addEventListener('scroll', onScroll, { passive: true });
@@ -4663,6 +4691,6 @@ window.enviarTicketPOS = function() {
 };
 </script>
 <!-- NOVA toma la orden por voz y la mete en este mismo carrito. Sale para todos; en un aparato se apaga con ?nova=0 -->
-<script src="js/nova-ordenar.js?v=8" defer></script>
+<script src="js/nova-ordenar.js?v=9" defer></script>
 </body>
 </html>

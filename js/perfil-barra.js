@@ -316,6 +316,7 @@ window.textoItemAgrupado = function(g, opts) {
             '</div>' +
             _menuNavegacion(sesion);
 
+        var hueco = document.getElementById('tt-hueco'); if (hueco) hueco.remove(); // el espacio que la página le apartó
         document.body.insertBefore(barra, document.body.firstChild);
 
         // Barra inferior fija de navegación del equipo (solo empleados)
