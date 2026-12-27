@@ -122,7 +122,8 @@ html { -webkit-text-size-adjust: 100%; }
 <script src="../js/perfil-barra.js?v=1788059171"></script>
 <script src="../js/estados.js?v=1788145000"></script>
 <script src="../js/cobros.js?v=1"></script>
-<script src="../js/comprobante-wa.js?v=1"></script>
+<script src="../js/comprobante-img.js?v=1"></script>
+<script src="../js/comprobante-wa.js?v=2"></script>
 <script type="module">
 import { db } from '../js/firebase-config.js';
 import { collection, onSnapshot, doc, updateDoc, getDocs } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
@@ -250,7 +251,7 @@ function render() {
 window.enviarTicketWA = function(pedidoId) {
     var p = (window._pedidos || _pedidos || []).find(function(x){ return x.id === pedidoId; });
     if (!p) { alert('No se encontró el pedido.'); return; }
-    if (p.estadoPago === 'Pagado' && TTComprobante.sePuede(p)) { window.open(TTComprobante.enlace(p), '_blank'); anotarWA(pedidoId); return; }
+    if (p.estadoPago === 'Pagado' && TTComprobante.sePuede(p)) { TTComprobante.ofrecer(p, () => anotarWA(pedidoId), true); return; }
     var tel = String(p.telefono || p.cliente_telefono || p.telefonoCliente || '').replace(/[^0-9]/g,'');
     if (!tel) { alert('Este pedido no tiene teléfono del cliente.'); return; }
     if (tel.length === 10) tel = '1' + tel;  // código de país USA por defecto

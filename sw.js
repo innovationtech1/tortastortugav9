@@ -1,7 +1,8 @@
-// Service Worker — STALE-WHILE-REVALIDATE
-// Sirve la página AL INSTANTE desde caché (navegación rápida, sin recarga visible)
-// y en segundo plano descarga la versión nueva para la próxima vez.
-const CACHE_NAME = 'tortas-swr-v1794182849000';
+// Service Worker
+// Páginas, y JS/CSS sin número de versión: primero la red, para que la app abra siempre en su última versión. Si la
+// red tarda más de 4 segundos o no hay, se usa la copia guardada.
+// Lo demás (imágenes, y JS/CSS con ?v=): la copia guardada al instante y se renueva en segundo plano.
+const CACHE_NAME = 'tortas-red-v1798412400000';
 
 self.addEventListener('install', e => {
   self.skipWaiting();
@@ -39,6 +40,24 @@ self.addEventListener('fetch', e => {
                       url.pathname.endsWith('.jpg') || url.pathname.endsWith('.jpeg') ||
                       url.pathname.endsWith('.svg') || url.pathname.endsWith('.webp') ||
                       url.pathname.endsWith('.ico');
+
+  const propia = url.origin === self.location.origin;
+  const fresca = propia && !url.searchParams.has('v') && (e.request.mode === 'navigate' || /(\.html|\.js|\.css|\/)$/.test(url.pathname));
+  if (fresca) {
+    e.respondWith(
+      caches.open(CACHE_NAME).then(async cache => {
+        const red = fetch(e.request, { cache: 'no-cache' }).then(resp => {
+          if (resp && resp.status === 200) cache.put(e.request, resp.clone()).catch(()=>{});
+          return resp;
+        });
+        red.catch(() => {});
+        const guardada = await cache.match(e.request);
+        if (!guardada) return red;
+        return Promise.race([red, new Promise(r => setTimeout(() => r(guardada), 4000))]).catch(() => guardada);
+      })
+    );
+    return;
+  }
 
   if (esNavegable) {
     e.respondWith(
