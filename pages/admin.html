@@ -613,6 +613,7 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
 
 <script src="../js/estados.js?v=1788145000"></script>
 <script src="../js/cobros.js?v=1"></script>
+<script src="../js/comprobante-wa.js?v=1"></script>
 <script type="module">
     import { db } from '../js/firebase-config.js';
 
@@ -886,6 +887,8 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
         </div>
     </div>`}
 
+    ${TTComprobante.sePuede(p) ? `<a class="tt-wa-fila" href="${TTCobros.limpio(TTComprobante.enlace(p))}" target="_blank" rel="noopener noreferrer" onclick="anotarWA('${p.id}')"
+       style="margin-top:6px;justify-content:center;padding:7px 10px;background:rgba(37,211,102,.12);border:1px solid rgba(37,211,102,.4);color:#25D366;border-radius:8px;font-size:0.78rem;font-weight:700;display:flex;align-items:center;text-decoration:none;">${p.comprobanteWA ? 'Volver a mandar comprobante' : 'Comprobante por WhatsApp'}</a>` : ''}
     ${p.ubicacionCliente ? `
     <div style="margin-top:8px;padding:9px 11px;background:rgba(59,130,246,.08);border:1px solid rgba(59,130,246,.25);border-radius:10px;">
         <a href="https://www.google.com/maps?q=${p.ubicacionCliente.lat},${p.ubicacionCliente.lng}" target="_blank"
@@ -1160,12 +1163,14 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
     let currentOrderId = null;
     window.abrirCaja = (id, ticket, total) => { currentOrderId = id; document.getElementById('caja-ticket-id').textContent = '#' + ticket; document.getElementById('caja-total-monto').textContent = total; document.getElementById('caja-modal').classList.add('active'); };
     window.cerrarCaja = () => { document.getElementById('caja-modal').classList.remove('active'); currentOrderId = null; };
+    window.anotarWA = id => { let q = ''; try { q = sessionStorage.getItem('tt_cajero_nombre') || ''; } catch(e) {} return updateDoc(doc(db, 'pedidos', id), TTComprobante.marca(q || 'admin')).catch(() => {}); };
     window.procesarPago = async (metodoReal) => {
         if(!currentOrderId) return;
         try { var cobrador='admin';try{var cn=sessionStorage.getItem('tt_cajero_nombre');if(cn)cobrador=cn;}catch(e){} const _p = pedidosDB.find(x => x.id === currentOrderId);
             // Cobrar manda la orden a cocina solo si todavía no pasaba: una Lista o Entregada se queda como va.
             const _aCocina = !_p || TTEstados.es(_p.estado, 'NUEVO') ? { estado: TTEstados.ESTADOS.EN_COCINA.etiqueta } : {};
-            await updateDoc(doc(db, 'pedidos', currentOrderId), { estadoPago: 'Pagado', metodoPagoReal: metodoReal, ..._aCocina, cobradoPor: cobrador, cobradoEn: new Date().toISOString() }); cerrarCaja(); } catch(e) { alert('Error procesando cobro.'); }
+            await updateDoc(doc(db, 'pedidos', currentOrderId), { estadoPago: 'Pagado', metodoPagoReal: metodoReal, ..._aCocina, cobradoPor: cobrador, cobradoEn: new Date().toISOString() }); const _id = currentOrderId; cerrarCaja();
+            if (_p) TTComprobante.ofrecer({ ..._p, estadoPago: 'Pagado', metodoPagoReal: metodoReal }, () => anotarWA(_id)); } catch(e) { alert('Error procesando cobro.'); }
     };
 
     // Enviar a cocina SIN cobrar (para domicilio: se cobra al final, en la puerta)

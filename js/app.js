@@ -1550,7 +1550,7 @@ window.enviarTodasLasCuentas = async function() {
     var telDigitos = (telefono || '').replace(/\D/g, '');
     var faltaNombre = !nombre || nombre === 'Cliente' || /^Cuenta \d+$/.test(nombre);
 
-    if (faltaNombre && ordenoEnTortumovil) {
+    if (faltaNombre && (ordenoEnTortumovil || novaEnt)) {
         // Generar nombre automático "Cliente N" (contador diario en el navegador)
         var hoyKey = 'tt_cliente_contador_' + new Date().toISOString().slice(0,10);
         var n = parseInt(localStorage.getItem(hoyKey) || '0', 10) + 1;
@@ -1561,7 +1561,9 @@ window.enviarTodasLasCuentas = async function() {
         faltaNombre = false;
     }
 
-    var faltaTelefono = !ordenoEnTortumovil && telDigitos.length < 10;
+    // Sin registro (NOVA al frente), el teléfono solo hace falta a domicilio.
+    var sinTelOk = novaEnt && tipo !== 'domicilio' && window._clienteActivo && window._clienteActivo.invitado;
+    var faltaTelefono = !ordenoEnTortumovil && !sinTelOk && telDigitos.length < 10;
     if (faltaNombre) {
         alert('⚠️ Falta el nombre del cliente. Toca el campo de nombre arriba del carrito para escribirlo.');
         return;
@@ -1701,6 +1703,7 @@ window.enviarTodasLasCuentas = async function() {
         ubicacionCliente:     novaEnt ? novaUbi
             : ((esClientePuro && entregaCli.ubicacion && entregaCli.ubicacion.lat) ? entregaCli.ubicacion : null),
         ...((novaEnt && tipo === 'domicilio' && novaEnt.direccion) ? { referenciaCliente: String(novaEnt.direccion).replace(/[<>]/g, ' ').slice(0, 120) } : {}),
+        ...((novaEnt && tipo === 'domicilio' && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(novaEnt.foto || '')) ? { fotoReferencia: novaEnt.foto } : {}),
         tomadaEn:     new Date().toISOString(),
     };
     // Con NOVA, una orden para comer aquí o para llevar no aparta horario de entrega.
@@ -1758,7 +1761,7 @@ window.enviarTodasLasCuentas = async function() {
         // Guest checkout (sin login): crear una sesión ligera con el
         // nombre/teléfono que se acaba de usar, para que "Mi Pedido"
         // funcione sin tener que loguearse aparte.
-        if (!window._clienteActivo && nombre && nombre !== 'Cliente') {
+        if ((!window._clienteActivo || window._clienteActivo.invitado) && nombre && !/^Cliente( \d+)?$/.test(nombre)) {
             sessionStorage.setItem('tt_cliente_nombre', nombre);
             sessionStorage.setItem('tt_cliente_telefono', telefono || '');
             sessionStorage.setItem('tt_cliente_ts', Date.now().toString());

@@ -380,10 +380,21 @@ function telefonoDicho(t){
 }
 const direccionDicha = t => t.trim().replace(/^(?:es\s+|a\s+|en\s+)?(?:mi\s+direcci[oó]n\s+es|la\s+direcci[oó]n\s+es|es\s+en|vivo\s+en|a\s+la|en\s+la|en\s+el|al?)\s+/i, '').replace(/[<>]/g, ' ').replace(/[.\s]+$/, '').slice(0, 120);
 // Lo que NOVA lleva anotado del cierre de ESTA orden. Vive solo en la memoria de la página y se limpia al enviar.
-const nuevoM = () => ({serv:'', ubic:null, dir:'', pide:'', ubicando:false, gpsFallo:false, otraDir:false, turno:0, sinNombre:false, sinTel:false, dirVez:0, telVez:0, enviando:false, total:0, pago:'', cobrado:0, soloNombre:false});
+const nuevoM = () => ({serv:'', ubic:null, dir:'', pide:'', ubicando:false, gpsFallo:false, otraDir:false, turno:0, sinNombre:false, sinTel:false, dirVez:0, telVez:0, enviando:false, total:0, pago:'', cobrado:0, soloNombre:false, foto:'', fotoVista:false, otroTel:false});
 let M = nuevoM();
 // Lo que la página ya sabe de la entrega: el empleado o el visitante lo eligió en la pantalla de inicio («Ordenar en
 // Tortumóvil» o «Domicilio»). Para el cliente con sesión la página solo SUPONE domicilio, así que NOVA sí pregunta.
+// NOVA al frente («ordenar.html?con=nova»): la primera pantalla del cliente. Abre sola y atrás la página va cambiando.
+const FRENTE = /[?&]con=nova(?:&|$)/.test(location.search) && !hayStaff();
+const invitado = () => esCliente() && !!window._clienteActivo.invitado; // sin registro: el teléfono solo se pide a domicilio
+// A quién le toca cada teléfono, según las órdenes hechas en ESTE aparato. No se consulta en la base: así nadie puede
+// escribir un teléfono ajeno y enterarse de cómo se llama su dueño.
+const CONOCIDOS = 'tt_nova_conocidos';
+const conocidos = () => { try { const x = JSON.parse(localStorage.getItem(CONOCIDOS) || '[]'); return Array.isArray(x) ? x.filter(c => c && /^\d{10}$/.test(c.tel) && typeof c.nombre === 'string' && c.nombre) : []; } catch (e) { return []; } };
+function conocer(tel, nombre){
+  tel = String(tel || '').replace(/\D/g, '').slice(-10); if (tel.length !== 10 || !nombre) return;
+  try { localStorage.setItem(CONOCIDOS, JSON.stringify([{tel, nombre:String(nombre).slice(0, 40)}, ...conocidos().filter(c => c.tel !== tel)].slice(0, 20))); } catch (e) {}
+}
 function elegidoEnPagina(){
   if (esCliente()) return '';
   const tp = leer('tt_tipo_pedido') || (window._entregaCarrito && window._entregaCarrito.tipoPedido) || '';
@@ -443,6 +454,12 @@ function cerrar(antes){
     ofrecio = ofreciendo = true; return decirNova('Antes de cerrar, ¿te agrego una Miche Tortuga o una botana?');
   }
   ofreciendo = false;
+  // Sin registro: se identifica con su teléfono. Si ya ordenó en este aparato, NOVA usa el suyo y su nombre.
+  if (invitado() && !telCompleto() && !M.sinTel){
+    const c = !M.otroTel && !nombreDeLaOrden() && conocidos()[0];
+    if (!c){ M.pide = 'tel'; return decirNova(antes + '¿Me das tu teléfono, por favor? Así te reconozco la próxima vez.'); }
+    cuenta().telefono = c.tel; ponerNombre(c.nombre); antes += 'Qué gusto verte otra vez, ' + c.nombre + '. ';
+  }
   if (!nombreDeLaOrden() && !M.sinNombre){ M.pide = 'nombre'; return decirNova(antes + '¿A nombre de quién pongo la orden?'); }
   if (!M.serv && elegidoEnPagina() === 'domicilio') M.serv = 'domicilio';
   if (!M.serv){ M.pide = 'servicio'; return decirNova(antes + preguntaServicio()); }
@@ -450,12 +467,13 @@ function cerrar(antes){
     if (!M.ubic && !M.dir && !M.otraDir){ const u = ubicacionGuardada(); if (u){ M.ubic = u; M.dir = u.direccion || ''; } }
     if (!M.ubic && !M.dir) return pedirDestino(antes);
   }
-  if (esCliente() ? !telCompleto() : (M.serv === 'domicilio' && !telefonoDeLaOrden() && !M.sinTel)){ M.pide = 'tel'; return decirNova(antes + '¿Y un teléfono de contacto, por favor?'); }
+  if (invitado() ? M.serv === 'domicilio' && !telCompleto() : esCliente() ? !telCompleto() : (M.serv === 'domicilio' && !telefonoDeLaOrden() && !M.sinTel)){ M.pide = 'tel'; return decirNova(antes + '¿Y un teléfono de contacto, por favor?'); }
+  if (FRENTE && M.serv === 'domicilio' && !M.fotoVista){ M.pide = 'foto'; return decirNova(antes + '¿Quieres mandar una foto de tu entrada para que el repartidor te encuentre? Es opcional.'); }
   if (M.serv === 'aqui' && !M.pago){ M.pide = 'pago'; return decirNova(antes + preguntaPago()); }
   M.pide = 'confirma';
-  const aNombre = nombreDeLaOrden() ? ' A nombre de ' + nombreDeLaOrden() + '.' : '';
+  const aNombre = nombreDeLaOrden() ? ' A nombre de ' + nombreDeLaOrden() + (invitado() && telCompleto() ? ', con el teléfono que termina en ' + String(telefonoDeLaOrden()).slice(-4) : '') + '.' : '';
   const donde = M.serv === 'domicilio' ? 'A domicilio' + (M.dir ? ', en ' + M.dir : ', a tu ubicación') + '.' : M.serv === 'aqui' ? 'Para comer aquí.' : 'Para llevar.';
-  decirNova(antes + 'Te repito tu orden: ' + resumen().join('; ') + '. ' + donde + aNombre + ' Son ' + money(totalFinal()) + (totalFinal() !== total() ? ' con impuesto' : '') + '. ' + (porCobrarYa() ? 'Cóbralos con ' + M.pago + '. ¿Ya cobraste? Con tu «sí» la mando a cocina, ya pagada.' : (M.pago && M.pago !== DESPUES ? 'Pagas con ' + M.pago + '. ' : '') + '¿Es correcto? Con tu «sí» la mando a cocina.'));
+  decirNova(antes + 'Te repito tu orden: ' + resumen().join('; ') + '. ' + donde + aNombre + ' Son ' + money(totalFinal()) + (totalFinal() !== total() ? ' con impuesto' : '') + (FRENTE && M.serv === 'domicilio' ? ', más el envío, que se suma al asignar repartidor' : '') + '. ' + (porCobrarYa() ? 'Cóbralos con ' + M.pago + '. ¿Ya cobraste? Con tu «sí» la mando a cocina, ya pagada.' : (M.pago && M.pago !== DESPUES ? 'Pagas con ' + M.pago + '. ' : '') + '¿Es correcto? Con tu «sí» la mando a cocina.'));
 }
 // A dónde se lleva (solo a domicilio).
 const GPS_PRECISO = 150; // metros
@@ -586,7 +604,7 @@ function envolver(){
   const g = async function(){
     const c = cuenta(), mia = M.serv && (M.enviando || c.items.some(i => i.porNova));
     M.total = c.items.length ? totalFinal() : 0; // lo que NOVA dirá al confirmar: el total tal como sale en este envío
-    if (mia) c.novaEntrega = {servicio:SERVICIO[M.serv], ubicacion:M.serv === 'domicilio' ? M.ubic : null, direccion:M.serv === 'domicilio' ? M.dir : '',
+    if (mia) c.novaEntrega = {servicio:SERVICIO[M.serv], ubicacion:M.serv === 'domicilio' ? M.ubic : null, direccion:M.serv === 'domicilio' ? M.dir : '', foto:M.serv === 'domicilio' ? M.foto : '',
       // Si el total cambió después de cobrar, ya no se da por cobrada.
       pago:M.pago && M.pago !== DESPUES ? {metodo:M.pago, cobrado:M.cobrado > 0 && M.cobrado === totalFinal(), cobradoPor:leer('tt_cajero_nombre') || leer('tt_emp_nombre') || ''} : null};
     try { return await f.apply(this, arguments); }
@@ -685,6 +703,7 @@ function retomar(){
 window.addEventListener('tt:pedido-enviado', e => {
   const d = (e && e.detail) || {}, serv = M.serv || (d.tipo === 'domicilio' ? 'domicilio' : d.tipoServicio === 'Comer aquí' ? 'aqui' : 'llevar'), tot = M.total, metodo = M.pago === DESPUES ? '' : M.pago, cobrada = M.cobrado > 0 && M.cobrado === M.total;
   const conNova = !!M.enviando; // la mandó NOVA (y no el botón «Enviar» del carrito)
+  if (FRENTE && d.id && window._clienteActivo && !hayStaff()) conocer(window._clienteActivo.telefono, window._clienteActivo.nombre);
   M = nuevoM(); ofrecio = ofreciendo = pideNota = false; pendientes = []; ultimos = []; ofrecida = null;
   if (d.id) seguir({id:String(d.id), ticket:String(d.ticket || '').replace(/^#+/, ''), serv, total:tot, conNova, metodo, cobrada});
 });
@@ -776,11 +795,37 @@ const CON_TARJETA = /^(?:(?:si|ok|va|mejor|quiero|voy a|la|lo|pues|entonces|ahor
 const YA_PAGUE = /\b(?:ya\s+(?:pague|page|l[ao]\s+pague|quedo(?:\s+el\s+pago)?|hice\s+el\s+pago|esta\s+pagad[ao])|pago\s+(?:hecho|listo|realizado)|listo\s+el\s+pago|i\s+paid|already\s+paid)\b/;
 const AL_RECIBIR = /^(?:(?:no|mejor|pues|prefiero|yo|la|lo)\s+)*(?:(?:pago|pagar|pagare)\s+)?(?:al\s+recibir(?:l[ao])?|al\s+recoger(?:l[ao])?|en\s+efectivo|efectivo|cash|alla|ahi|en\s+caja|al\s+repartidor|cuando\s+(?:llegue|me\s+l[ao]\s+entreguen)|despues|luego)(?:\s+(?:por favor|porfa|gracias))?$/;
 const MI_COMPROBANTE = /\b(?:comprobante|recibo|ticket|receipt)\b/;
+// ───────── Comprobante por WhatsApp ─────────
+// Al cliente se le pregunta si lo quiere (después de mandar la orden, para no alargar el pedido) y se anota en su
+// pedido; quien se lo manda es el personal, desde el WhatsApp del negocio, al cobrar. Ver comprobante-wa.js.
+const WA = () => window.TTComprobante;
+const telDe = o => WA() && o.doc ? WA().telefono(o.doc) : '';
+const puedePedirWA = o => !!(!hayStaff() && o.estado !== 'CANCELADO' && !o.pagada && telDe(o));
+function quiereWA(si){
+  const o = sigo; if (!o) return;
+  conBase().then(({db, F}) => F.updateDoc(F.doc(db, 'pedidos', o.id), {quiereWA:si})).then(() => decirNova(si ? 'Listo. Cuando pagues, te mandamos tu comprobante por WhatsApp.' : 'Va, sin WhatsApp. Tu comprobante sale aquí mismo.'), () => decirNova('No pude anotarlo: revisa la conexión y dímelo otra vez.'));
+}
+// El botón para el personal, cuando la orden ya está pagada. El mismo enlace va en la tarjeta y, fijo, en el aviso.
+function waManda(o, id, clase){
+  const p = o.doc && {...o.doc, id:o.id}, url = hayStaff() && o.pagada && WA() && p ? WA().enlace(p) : '';
+  return url ? el('a', {id, class:clase, href:url, target:'_blank', rel:'noopener noreferrer', onclick:() => { conBase().then(({db, F}) => F.updateDoc(F.doc(db, 'pedidos', o.id), WA().marca(leer('tt_cajero_nombre') || leer('tt_emp_nombre')))).catch(() => {}); }}, p.comprobanteWA ? 'Volver a mandar por WhatsApp' : 'Enviar por WhatsApp') : null;
+}
+function waEl(o){
+  const v = o.doc && o.doc.quiereWA;
+  if (hayStaff()){
+    const b = waManda(o, null, 'nvo-op nvo-wa-manda'); return b && el('div', {class:'nvo-wa'}, b);
+  }
+  // Una pregunta a la vez: mientras se decide el pago con tarjeta, esta espera.
+  if (!puedePedirWA(o) || o.pregunta || guiando(o) || v === false) return null;
+  return v === true ? el('div', {class:'nvo-wa'}, el('span', {}, 'Tu comprobante irá por WhatsApp al número que termina en ' + telDe(o).slice(-4) + '.'))
+    : el('div', {class:'nvo-wa'}, el('span', {}, '¿Quieres tu comprobante por WhatsApp?'), el('button', {type:'button', class:'nvo-op nvo-si', onclick:() => quiereWA(true)}, 'Sí, por WhatsApp'), el('button', {type:'button', class:'nvo-op', onclick:() => quiereWA(false)}, 'No, gracias'));
+}
 function pagoDicho(texto){
   const o = sigo; if (!o) return false;
   const t = limpio(texto), preguntaba = o.pregunta; o.pregunta = false;
   if (MI_COMPROBANTE.test(t) && !catalogo().some(p => p.kw.test(t))){
     abierta = true; o.chica = false; // si estaba encogida se abre: ahí está el comprobante
+    if (/\bwh?ats/.test(t) && puedePedirWA(o)){ quiereWA(!/\b(?:no|sin)\b/.test(t)); return true; }
     decirNova(o.pagada ? 'Aquí tienes tu comprobante de la orden número ' + numero(o) + ': guárdalo o compártelo.' : o.estado === 'CANCELADO' ? 'Esta orden se canceló, así que no tiene comprobante.' : 'Tu comprobante sale en cuanto el personal registre tu pago.');
     return true;
   }
@@ -967,7 +1012,8 @@ document.addEventListener('keydown', e => {
 }, true);
 // Si algo falla por dentro, NOVA no se queda muda: se disculpa y sigue escuchando.
 function procesar(texto){
-  try { return procesar_(texto); }
+  const habia = cuenta().items.length;
+  try { const r = procesar_(texto); ponerFondo(texto, habia); return r; }
   catch (e) { try { console.error('NOVA:', e); } catch (e2) {} decirNova('Disculpa, se me fue. ¿Me lo repites, por favor?'); }
 }
 // «Cambia el nombre (del cliente) a María», «ponle el nombre de Lupe», «el nombre es Chuy».
@@ -1031,6 +1077,11 @@ function procesar_(texto){
     if (n) ponerNombre(n); else M.sinNombre = true;
     return cerrar(n ? 'Gracias, ' + n + '. ' : 'Va sin nombre. ');
   }
+  if (M.pide === 'foto'){
+    const t = limpio(texto);
+    if (/\b(?:sin|no|asi|despues|luego|omitir|saltar)\b/.test(t)){ M.fotoVista = true; return cerrar(''); }
+    return decirNova(ES_SI.test(t) ? 'Toca «Tomar foto» o «Elegir foto».' : 'Toca «Tomar foto», o di «sin foto» para seguir.');
+  }
   if (M.pide === 'pago'){
     const p = pagoDichoEn(limpio(texto));
     if (p){ M.pago = p; return cerrar(''); }
@@ -1051,12 +1102,18 @@ function procesar_(texto){
     if (d.length < 5 && !M.dirVez){ M.dirVez = 1; return decirNova('No alcancé la dirección. Dímela con número y calle, por favor.'); }
     return conDireccion(d || texto.trim().slice(0, 120));
   }
+  // «Ese no es mi teléfono», «cambia el teléfono».
+  if (invitado() && M.pide !== 'tel' && !pendientes.length && /\b(?:cambia\w*|corrige\w*|no\s+es|otro)\b.*\b(?:telefono|numero)\b/.test(limpio(texto))){
+    cuenta().telefono = ''; window._clienteActivo.telefono = ''; cuenta().nombre = ''; window._clienteActivo.nombre = ''; M.sinTel = false; M.otroTel = true; M.pide = 'tel'; return decirNova('Claro. ¿Cuál es tu teléfono?');
+  }
   if (M.pide === 'tel'){
     const tel = telefonoDicho(texto);
+    if (invitado() && tel.length !== 10 && M.serv !== 'domicilio' && (!tel || M.telVez >= 1) && (/\b(?:no|sin|prefiero|despues)\b/.test(limpio(texto)) || M.telVez >= 1)){ M.pide = ''; M.sinTel = true; return cerrar('Va, sin teléfono. '); }
     if (esCliente()){
       // Aquí el teléfono es obligatorio y de 10 dígitos: sin él la página no deja enviar.
       if (tel.length === 10){
         M.pide = ''; cuenta().telefono = tel;
+        if (invitado()){ const c = conocidos().find(c => c.tel === tel); if (c && !nombreDeLaOrden()){ ponerNombre(c.nombre); return cerrar('Hola de nuevo, ' + c.nombre + '. '); } return cerrar('Gracias. '); }
         // Se recuerda en la sesión del cliente (igual que hace la página al enviar), para no pedirlo en cada orden.
         if (!window._clienteActivo.telefono){ window._clienteActivo.telefono = tel; try { sessionStorage.setItem('tt_cliente_telefono', tel); localStorage.setItem('tt_cliente_telefono', tel); } catch (e) {} }
         return cerrar('Gracias. ');
@@ -1315,7 +1372,8 @@ const el = (tag, attrs, ...hijos) => { const e = document.createElement(tag); fo
 function medirHueco(){
   if (!raiz) return;
   const pb = document.getElementById('perfil-barra'), nav = document.getElementById('tt-navbar');
-  const arriba = pb ? Math.max(0, Math.round(pb.getBoundingClientRect().bottom)) : 0;
+  // En un teléfono chico cada renglón cuenta: el panel tapa la barra de perfil (que se va con la página) y gana su lugar.
+  const arriba = pb && !(window.innerHeight < 620 && getComputedStyle(pb).position === 'static') ? Math.max(0, Math.round(pb.getBoundingClientRect().bottom)) : 0;
   const abajo = nav && nav.offsetHeight ? Math.max(0, Math.round(window.innerHeight - nav.getBoundingClientRect().top)) : 0;
   raiz.style.setProperty('--nvo-abajo', (abajo + 12) + 'px');
   raiz.style.setProperty('--nvo-alto', Math.max(140, window.innerHeight - abajo - 12 - arriba - 8) + 'px');
@@ -1400,7 +1458,7 @@ function vivoEl(enAviso){
     el('div', {class:'nvo-vivo-t'}, el('b', {}, 'Orden #' + o.ticket), el('span', {}, cobro),
       !enAviso && el('button', {type:'button', class:'nvo-vivo-encoge', 'aria-expanded':'true', 'aria-label':'Encoger el avance de la orden', title:'Encoger', onclick:() => encoger(true, true)}, '▴')),
     el('div', {class:'nvo-vivo-f'}, fraseDe(o)),
-    pago, compEl(o),
+    pago, compEl(o), (enAviso && hayStaff()) ? null : waEl(o), // en el aviso, el personal ya lo tiene en la franja fija
     o.estado !== 'CANCELADO' && !guia && el('ol', {class:'nvo-ruta'}, orden.map((p, i) => el('li', {class:fin || i < k ? 'hecho' : i === k ? 'ahora' : ''}, dom && p === 'LISTO' ? 'Lista para salir' : PASOS[p]))),
     !terminado(o.estado) && !pago && !o.pagada && el('div', {class:'nvo-vivo-n'}, o.fallo ? 'No pude conectarme para avisarte en vivo. Tu orden sí quedó registrada.' : 'No tienes que hacer nada: esta pantalla avanza sola.'));
 }
@@ -1412,17 +1470,61 @@ function pintarEnAviso(){
   if (!caja || !sigo){ if (hueco) hueco.remove(); return; }
   if (!hueco || hueco.parentElement !== caja){ if (hueco) hueco.remove(); hueco = el('div', {id:'nvo-vivo-aviso'}); caja.insertBefore(hueco, fila); }
   hueco.replaceChildren(vivoEl(true));
+  // «Enviar por WhatsApp» va además en la franja fija de abajo: se ve sin bajar, junto a «Nueva orden».
+  { const v = document.getElementById('tt-aviso-wa'); if (v) v.remove(); const b = waManda(sigo, 'tt-aviso-wa', 'nvo-aviso-wa'); if (b){ fila.style.flexWrap = 'wrap'; fila.prepend(b); } }
   // Ese aviso se desplaza por dentro. Cuando el pago cambia de paso (y solo entonces, para no pelear con el dedo de
   // la persona) se recorre lo justo para que lo que toca —el paso actual o el comprobante— quede a la vista.
   const clave = sigo.id + '|' + sigo.tarjeta + '|' + (sigo.pagada && sigo.comp ? 'pagada' : '');
   if (clave !== vistoEnAviso){
     const antes = vistoEnAviso; vistoEnAviso = clave;
     const toca = hueco.querySelector('.nvo-pasos li.ahora, .nvo-comp');
-    if (toca && antes.split('|')[0] === sigo.id) try { toca.scrollIntoView({block:'nearest'}); } catch (e) {}
+    // La franja fija de botones tapa la parte de abajo: se descuenta su alto para que nada quede detrás.
+    if (toca && antes.split('|')[0] === sigo.id) try { toca.style.scrollMarginBottom = (fila.offsetHeight + 8) + 'px'; toca.scrollIntoView({block:'nearest'}); } catch (e) {}
   }
+}
+// Lo que se ve atrás de NOVA: la categoría de lo que se está pidiendo, y al cerrar, la orden con su total.
+const SECCION = {Tortas:'tortas', Bebidas:'drinks', Botanas:'botanas'};
+function ponerFondo(texto, habia){
+  if (!FRENTE || !abierta) return;
+  const its = cuenta().items, t = norm(texto || '');
+  const nuevo = its.length > habia ? its[its.length - 1] : null, pend = !nuevo && pendientes[0] && pendientes[0].p;
+  const tab = nuevo || pend ? SECCION[CATEGORIA((nuevo || pend).categoria)] : ofreciendo || /\b(?:bebidas?|tomar|refrescos?|micheladas?|drinks?)\b/.test(t) ? 'drinks' : /\b(?:botanas?|snacks?|papas)\b/.test(t) ? 'botanas' : /\btortas?\b/.test(t) ? 'tortas' : '';
+  if (!tab) return;
+  try {
+    if (window._menuTabActivo !== tab) window.switchMenuTab(tab, document.querySelector('.menu-tab[data-tab="' + tab + '"]'));
+    const n = (nuevo || pend || {}).nombre, c = n && [...document.querySelectorAll('#tab-' + tab + ' .prod-card')].find(x => norm(x.textContent).includes(norm(n)));
+    if (c) c.scrollIntoView({block:'start', behavior:'smooth'}); // queda arriba, donde el panel no la tapa
+  } catch (e) {}
+}
+function pintarFondo(){
+  const ver = FRENTE && abierta && !sigo_enAviso() && (M.ubicando || (M.pide && !M.soloNombre)) && cuenta().items.length;
+  let f = document.getElementById('nvo-fondo');
+  if (!ver){ if (f) f.remove(); return; }
+  if (!f){ f = el('div', {id:'nvo-fondo', role:'region', 'aria-label':'Tu orden'}); document.body.append(f); }
+  const filas = {}; for (const i of cuenta().items){ const k = i.nombre + (i.variante ? ' · ' + i.variante : ''), x = filas[k] = filas[k] || {n:0, m:0}; x.n++; x.m += Number(i.precio) || 0; }
+  const sub = total(), fin = totalFinal(), fila = (a, b, c) => el('div', {class:'nvf-fila' + (c || '')}, el('span', {}, a), el('span', {}, b));
+  f.replaceChildren(el('div', {class:'nvf'}, el('h2', {}, 'Tu orden'), ...Object.entries(filas).map(([k, x]) => fila(x.n + ' × ' + k, money(x.m))),
+    fin !== sub && fila('Impuesto y ajustes', money(fin - sub), ' nvf-gris'), fila('Total', money(fin), ' nvf-total')));
+}
+const sigo_enAviso = () => !!document.getElementById('btn-cerrar-confirmacion');
+// La foto se achica antes de guardarla (800 px): viaja dentro del pedido y así pesa poco.
+function ponerFoto(archivo){
+  if (!archivo) return;
+  const m = M, u = URL.createObjectURL(archivo), img = new Image(), mal = () => { URL.revokeObjectURL(u); if (M === m) decirNova('No pude abrir esa foto. Prueba con otra, o sigue sin foto.'); };
+  img.onerror = mal;
+  img.onload = () => { try {
+    const k = Math.min(1, 800 / Math.max(img.width, img.height)), c = document.createElement('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+    c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+    let d = c.toDataURL('image/jpeg', .6); if (d.length > 700000) d = c.toDataURL('image/jpeg', .35);
+    if (d.length > 700000) return mal();
+    URL.revokeObjectURL(u); if (M !== m) return;
+    M.foto = d; M.fotoVista = true; chat.push({q:'yo', t:'Foto agregada'}); cerrar('Gracias, ya tengo tu foto. ');
+  } catch (e) { mal(); } };
+  img.src = u;
 }
 function pintar(){
   if (!raiz) return;
+  document.body.classList.toggle('nvo-frente', FRENTE && abierta); pintarFondo();
   const viva = escuchando || continua;
   // Con NOVA abierta, la ayuda flotante de la página («¿Cómo pedir?») se quita de encima para no tapar sus botones.
   document.body.classList.toggle('nvo-abierta', abierta);
@@ -1432,7 +1534,7 @@ function pintar(){
   if (!abierta){ raiz.replaceChildren(...(grande ? [grande] : [])); return enfocarVisor(); }
   raiz.replaceChildren(
     el('section', {class:'nvo-panel' + (sigo && !sigo.chica && (puedeTarjeta(sigo) || sigo.pagada) ? ' nvo-guiando' : ''), role:'dialog', 'aria-label':'NOVA toma tu orden'},
-      el('div', {class:'nvo-cab'}, el('b', {}, 'NOVA ', el('small', {}, 'toma tu orden')), el('button', {type:'button', class:'nvo-x', 'aria-label':'Cerrar NOVA', onclick:() => mostrar(false)}, '✕')),
+      el('div', {class:'nvo-cab'}, el('b', {}, 'NOVA ', el('small', {}, 'toma tu orden')), el('button', {type:'button', class:'nvo-x', 'aria-label':'Cerrar NOVA', onclick:() => mostrar(false)}, FRENTE ? 'Ver menú' : '✕')),
       sigo && vivoEl(),
       el('div', {class:'nvo-chat', 'aria-live':'polite'}, chat.slice(-30).map(m => el('div', {class:'nvo-b ' + (m.q === 'yo' ? 'yo' : 'nova')}, m.t))),
       aviso && el('p', {class:'nvo-aviso', role:'status'}, aviso),
@@ -1440,6 +1542,11 @@ function pintar(){
         (elegidoEnPagina() === 'pickup' ? ['aqui', 'llevar'] : ['aqui', 'llevar', 'domicilio']).map(k => el('button', {type:'button', class:'nvo-op', onclick:() => { chat.push({q:'yo', t:ETIQUETA[k]}); ponerServicio(k); cerrar(''); }}, ETIQUETA[k]))),
       M.ubicando && el('div', {class:'nvo-preg', role:'status'}, el('span', {class:'nvo-nota'}, 'Tomando tu ubicación… Solo se usa para llevarte esta orden.'),
         el('button', {type:'button', class:'nvo-op', onclick:() => { M.ubicando = false; M.gpsFallo = true; M.pide = 'dir'; decirNova('¿A qué dirección la llevamos?'); }}, 'Mejor digo la dirección')),
+      FRENTE && !cuenta().items.length && !pendientes.length && !sigo && el('div', {class:'nvo-preg', role:'group', 'aria-label':'Ideas para empezar'},
+        ['¿Qué tortas tienes?', '¿Qué bebidas tienes?', '¿Qué botanas tienes?'].map(t => el('button', {type:'button', class:'nvo-op', onclick:() => procesar(t)}, t.slice(1, -1)))),
+      M.pide === 'foto' && el('div', {class:'nvo-preg', role:'group', 'aria-label':'Foto de tu entrada'},
+        [['Tomar foto', true], ['Elegir foto', false]].map(([t, cam]) => el('label', {class:'nvo-op nvo-foto'}, t, el('input', {type:'file', accept:'image/*', capture:cam ? 'environment' : false, 'aria-label':t, onchange:e => ponerFoto(e.target.files[0])}))),
+        el('button', {type:'button', class:'nvo-op', onclick:() => { chat.push({q:'yo', t:'Sin foto'}); M.fotoVista = true; cerrar(''); }}, 'Sin foto')),
       M.pide === 'pago' && el('div', {class:'nvo-preg', role:'group', 'aria-label':'Cómo se paga'},
         [...METODOS, ...(enMostrador() ? [DESPUES] : [])].map(k => { const t = k === DESPUES ? 'Cobrar después' : k; return el('button', {type:'button', class:'nvo-op', onclick:() => { chat.push({q:'yo', t}); M.pago = k; cerrar(''); }}, t); })),
       M.pide === 'confirma' && el('div', {class:'nvo-preg', role:'group', 'aria-label':'Confirma tu orden'},
@@ -1454,7 +1561,8 @@ function pintar(){
       el('div', {class:'nvo-pie'},
         el('button', {type:'button', class:'nvo-chip', 'aria-pressed':String(voz), onclick:() => { voz = !voz; if (!voz && window.speechSynthesis) speechSynthesis.cancel(); pintar(); }}, voz ? 'Voz: sí' : 'Voz: no'),
         el('button', {type:'button', class:'nvo-chip', onclick:() => { try { if (window.abrirCarrito) window.abrirCarrito(); } catch (e) {} }}, 'Ver carrito · ' + money(total())),
-        hayGerente() && el('a', {class:'nvo-chip nvo-cobradas', href:'pages/reportes.html?ver=cobradas'}, 'Cobradas'))),
+        hayGerente() && el('a', {class:'nvo-chip nvo-cobradas', href:'pages/reportes.html?ver=cobradas'}, 'Cobradas'),
+        FRENTE && el('a', {class:'nvo-chip nvo-empleados', href:'pages/empleados.html'}, 'Empleados'))),
     ...(grande ? [grande] : []));
   const c = raiz.querySelector('.nvo-chat'); if (c) c.scrollTop = c.scrollHeight;
   // En un teléfono chico el aviso del pedido se desplaza por dentro: se recorre lo justo para que el paso del pago
@@ -1472,6 +1580,21 @@ function enfocarVisor(){
   if (d && !d.contains(document.activeElement)){ const x = d.querySelector('.nvo-visor-x'); if (x) x.focus(); }
 }
 const ESTILO = `
+body.nvo-frente .app-header,body.nvo-frente #perfil-barra,body.nvo-frente #tt-hueco,body.nvo-frente #barra-orden,body.nvo-frente button.nvo-sello{display:none!important}
+body.nvo-frente #menu-tabs-bar{top:0!important}
+body.nvo-frente .menu-tab-content{scroll-margin-top:62px}
+body.nvo-frente{padding-bottom:60dvh!important}
+body.nvo-frente #nova-ordenar .nvo-panel{left:0;right:0;bottom:0;width:auto;height:56dvh;max-height:none;border-width:1px 0 0;border-radius:22px 22px 0 0;padding-bottom:env(safe-area-inset-bottom)}
+body.nvo-frente #nova-ordenar .nvo-x{min-height:40px;padding:.4rem .8rem;border:1px solid rgba(255,255,255,.2);border-radius:20px;color:#fff;font-size:.82rem;font-weight:700}
+body.nvo-frente #nova-ordenar .nvo-chat{min-height:60px}
+#nova-ordenar .nvo-foto{position:relative;overflow:hidden;cursor:pointer}
+#nova-ordenar .nvo-foto input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
+#nova-ordenar .nvo-foto:focus-within{outline:2px solid #fff;outline-offset:2px}
+#nvo-fondo{position:fixed;inset:0 0 54dvh;z-index:150;overflow-y:auto;background:#121212;color:#fff;padding:1rem 1.1rem 2rem;scrollbar-width:thin}
+#nvo-fondo .nvf{max-width:520px;margin:0 auto}#nvo-fondo h2{margin:0 0 .5rem;color:#FF7A33;font-size:1.25rem}
+#nvo-fondo .nvf-fila{display:flex;justify-content:space-between;gap:1rem;padding:.45rem 0;border-bottom:1px solid rgba(255,255,255,.08);font-size:.95rem}
+#nvo-fondo .nvf-gris{color:#aaa}#nvo-fondo .nvf-total{border:none;font-size:1.3rem;font-weight:800}
+@media (min-width:900px){body.nvo-frente{padding:0 452px 0 0!important}body.nvo-frente #nova-ordenar .nvo-panel{left:auto;right:16px;top:16px;bottom:16px;width:420px;height:auto;border-width:1px;border-radius:18px}#nvo-fondo{inset:0 452px 0 0;padding-top:3rem}}
 #nova-ordenar{font-family:inherit}
 #nova-ordenar *{box-sizing:border-box}
 #nova-ordenar button,#nova-ordenar input{font-family:inherit;margin:0;min-height:0;width:auto;text-transform:none;letter-spacing:normal}
@@ -1551,6 +1674,10 @@ button.nvo-sello .nvo-sello-o:not(:empty){margin-left:.1rem;padding:.08rem .4rem
 .nvo-vivo .nvo-liga{flex:1 1 100%;display:block;background:none;border:none;color:#aaa;font-size:.78rem;font-weight:400;text-decoration:underline;text-align:left;padding:.2rem 0;cursor:pointer}
 .nvo-comp{display:flex;gap:.7rem;align-items:flex-start;margin:.1rem 0 .6rem;padding:.6rem 0;border-top:1px solid rgba(255,255,255,.1);border-bottom:1px solid rgba(255,255,255,.1)}
 .nvo-comp .nvo-comp-mini{flex:none;width:58px;height:78px;object-fit:cover;object-position:top;border-radius:6px;background:#fff}
+.nvo-aviso-wa{flex:1 1 100%;box-sizing:border-box;display:flex;align-items:center;justify-content:center;min-height:46px;border-radius:10px;background:#25D366;color:#06210f;font-weight:800;font-size:.95rem;text-decoration:none}
+.nvo-wa{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;margin:.1rem 0 .6rem;font-size:.86rem;color:#ddd}
+.nvo-wa>span{flex:1 1 100%}
+.nvo-wa .nvo-op{text-decoration:none}
 .nvo-comp-d{flex:1;min-width:0;display:flex;flex-wrap:wrap;gap:.15rem .5rem;align-items:baseline}
 .nvo-comp-d b{color:#25D366;font-size:.9rem}
 .nvo-comp-d>span{color:#aaa;font-size:.78rem;font-weight:700}
@@ -1569,6 +1696,7 @@ button.nvo-sello .nvo-sello-o:not(:empty){margin-left:.1rem;padding:.08rem .4rem
 #nova-ordenar .nvo-visor-b{display:flex;flex-shrink:0;gap:.5rem;padding:.6rem .75rem .75rem}
 @keyframes nvo-pulso{0%{box-shadow:0 0 0 0 rgba(229,57,53,.6)}100%{box-shadow:0 0 0 14px rgba(229,57,53,0)}}
 @media (prefers-reduced-motion:reduce){#nova-ordenar .nvo-hablar.viva{animation:none}}
+@media (max-width:360px){#nova-ordenar .nvo-pie{gap:.3rem;padding-left:.6rem;padding-right:.6rem}#nova-ordenar .nvo-pie .nvo-chip{font-size:.75rem;padding:.35rem .5rem;white-space:nowrap}}
 @media (max-height:520px){#nova-ordenar .nvo-chat{min-height:0}#nova-ordenar .nvo-pie{display:none}#nova-ordenar .nvo-vivo .nvo-ruta,#nova-ordenar .nvo-vivo-n{display:none}#nova-ordenar .nvo-cab{padding:.35rem .9rem}#nova-ordenar .nvo-fila{padding:.4rem .75rem}}
 `;
 function iniciar(){
@@ -1578,6 +1706,7 @@ function iniciar(){
   document.body.append(raiz);
   pintar();
   retomar();
+  if (FRENTE) mostrar(true);
   // El envío de la página lo define otro archivo: se espera a que exista para pegarle lo que NOVA sabe de la entrega.
   // La barra de perfil sube y baja con la página: al desplazar o girar el teléfono se vuelve a medir el hueco del panel.
   let medir = 0; const remedir = () => { if (abierta && !medir) medir = requestAnimationFrame(() => { medir = 0; medirHueco(); }); };

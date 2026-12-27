@@ -98,7 +98,7 @@ html { -webkit-text-size-adjust: 100%; }
 
         <div class="opciones">
             <!-- CLIENTE -->
-            <a href="entrar.html" class="opcion-card cliente">
+            <a href="../ordenar.html?con=nova" class="opcion-card cliente">
                 <div class="opcion-head">
                     <div class="opcion-emoji">🛒</div>
                     <div>
@@ -106,7 +106,7 @@ html { -webkit-text-size-adjust: 100%; }
                     </div>
                     <div class="opcion-flecha">→</div>
                 </div>
-                <div class="opcion-desc" data-i18n="biz.cliente_desc">Entra con tu teléfono para hacer tu pedido rápido y fácil.</div>
+                <div class="opcion-desc" data-i18n="biz.cliente_desc">Pide hablando con NOVA, sin registrarte.</div>
             </a>
 
             <!-- EMPLEADO / CAJERO -->
@@ -142,7 +142,7 @@ html { -webkit-text-size-adjust: 100%; }
 
     // CLIENTE con sesión activa: ir DIRECTO al menú (no volver a pedir login)
     if (sesion.tipo === 'cliente') {
-        window.location.replace('../ordenar.html');
+        window.location.replace('../ordenar.html?con=nova');
         return;
     }
 
@@ -166,6 +166,6 @@ window.cerrarSesion = function() {
     location.reload();
 };
 </script>
-<script src="../js/idioma.js?v=1787110633"></script>
+<script src="../js/idioma.js?v=1798400200"></script>
 </body>
 </html>

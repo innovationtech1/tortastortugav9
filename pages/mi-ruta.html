@@ -241,6 +241,8 @@ html { -webkit-text-size-adjust: 100%; }
 
 <script src="../js/tt-alert.js"></script>
 <script src="../js/estados.js?v=1788145000"></script>
+<script src="../js/cobros.js?v=1"></script>
+<script src="../js/comprobante-wa.js?v=1"></script>
 <script type="module">
 import { db } from '../js/firebase-config.js';
 import { collection, onSnapshot, doc, updateDoc, setDoc, serverTimestamp, getDocs } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
@@ -617,7 +619,7 @@ function render(pedidos) {
               '<div style="text-align:center;font-size:.75rem;color:#25D366;margin-bottom:.5rem;font-weight:600;">✅ Cliente compartió su ubicación</div>'
             ) +
             '<button class="btn-maps" style="width:100%;border:1px solid rgba(66,133,244,.4);cursor:pointer;" onclick="abrirEntrega(\''+p.id+'\')">🗺️ Cómo llegar y cobrar</button>' +
-            '<button onclick="enviarTicketWA(\''+p.id+'\')" style="width:100%;margin-top:.5rem;padding:.55rem;background:rgba(37,211,102,.15);border:1px solid rgba(37,211,102,.4);color:#25D366;border-radius:8px;font-family:inherit;font-weight:700;font-size:.8rem;cursor:pointer;">📱 Enviar ticket por WhatsApp</button>' +
+            '<button onclick="enviarTicketWA(\''+p.id+'\')" style="width:100%;margin-top:.5rem;padding:.55rem;background:rgba(37,211,102,.15);border:1px solid rgba(37,211,102,.4);color:#25D366;border-radius:8px;font-family:inherit;font-weight:700;font-size:.8rem;cursor:pointer;">📱 ' + (p.estadoPago === 'Pagado' ? (p.comprobanteWA ? 'Volver a mandar comprobante' : 'Comprobante por WhatsApp') : 'Enviar ticket por WhatsApp') + '</button>' +
             (p.fotoReferencia ? '<button onclick="_toggleFotoRuta(\''+p.id+'\')" style="width:100%;margin-top:.5rem;padding:.55rem;background:rgba(91,155,255,.12);border:1px solid rgba(91,155,255,.35);color:#5B9BFF;border-radius:8px;font-family:inherit;font-weight:700;font-size:.8rem;cursor:pointer;">📸 <span id="fotor-txt-'+p.id+'">Ver foto de referencia</span></button><div id="fotor-cont-'+p.id+'" style="display:none;margin-top:.5rem;"><img src="'+p.fotoReferencia+'" style="width:100%;border-radius:8px;" onclick="window.open(this.src)"></div>' : '') +
 
             // ── Estado de la orden + repartidor + cliente ──
@@ -764,7 +766,7 @@ function escucharRuta() {
       }
         // Si hay una entrega abierta, refrescar su estado de pago en vivo
         if (_pedidoAbierto) {
-            const actualizado = mios.find(x => x.id === _pedidoAbierto.id);
+            const actualizado = _pedidosActuales.find(x => x.id === _pedidoAbierto.id);
             if (actualizado) { _pedidoAbierto = actualizado; refrescarZonaCobro(actualizado); }
         }
     }, err => {
@@ -778,6 +780,7 @@ function escucharRuta() {
 window.enviarTicketWA = function(pedidoId) {
     var p = _pedidosActuales.find(function(x){ return x.id === pedidoId; });
     if (!p) { alert('No se encontró el pedido.'); return; }
+    if (p.estadoPago === 'Pagado' && TTComprobante.sePuede(p)) { window.open(TTComprobante.enlace(p), '_blank'); anotarWA(pedidoId); return; }
     var tel = String(p.telefono || '').replace(/[^0-9]/g,'');
     if (!tel) { alert('Este pedido no tiene teléfono del cliente.'); return; }
     if (tel.length === 10) tel = '1' + tel;
@@ -924,6 +927,8 @@ window.marcarEnCamino = async function() {
     }
 };
 
+window.anotarWA = id => updateDoc(doc(db, 'pedidos', id), TTComprobante.marca(miNombre || miId)).catch(() => {});
+
 window.cobrarEntrega = async function(metodo) {
     if (!_pedidoAbierto) return;
     const confirmar = window.ttConfirm
@@ -938,7 +943,8 @@ window.cobrarEntrega = async function(metodo) {
             cobradoEn: new Date().toISOString()
         });
         // El onSnapshot refrescará la zona de cobro automáticamente
-        if (window.ttAlert) window.ttAlert('✅ Cobro registrado: ' + metodo);
+        const p = _pedidoAbierto || {}, id = p.id;
+        if (!TTComprobante.ofrecer({ ...p, estadoPago: 'Pagado', metodoPagoReal: metodo }, () => anotarWA(id)) && window.ttAlert) window.ttAlert('✅ Cobro registrado: ' + metodo);
     } catch(err) {
         alert('Error al registrar el cobro. Revisa tu conexión.');
     }
