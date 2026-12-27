@@ -795,11 +795,37 @@ const CON_TARJETA = /^(?:(?:si|ok|va|mejor|quiero|voy a|la|lo|pues|entonces|ahor
 const YA_PAGUE = /\b(?:ya\s+(?:pague|page|l[ao]\s+pague|quedo(?:\s+el\s+pago)?|hice\s+el\s+pago|esta\s+pagad[ao])|pago\s+(?:hecho|listo|realizado)|listo\s+el\s+pago|i\s+paid|already\s+paid)\b/;
 const AL_RECIBIR = /^(?:(?:no|mejor|pues|prefiero|yo|la|lo)\s+)*(?:(?:pago|pagar|pagare)\s+)?(?:al\s+recibir(?:l[ao])?|al\s+recoger(?:l[ao])?|en\s+efectivo|efectivo|cash|alla|ahi|en\s+caja|al\s+repartidor|cuando\s+(?:llegue|me\s+l[ao]\s+entreguen)|despues|luego)(?:\s+(?:por favor|porfa|gracias))?$/;
 const MI_COMPROBANTE = /\b(?:comprobante|recibo|ticket|receipt)\b/;
+// ───────── Comprobante por WhatsApp ─────────
+// Al cliente se le pregunta si lo quiere (después de mandar la orden, para no alargar el pedido) y se anota en su
+// pedido; quien se lo manda es el personal, desde el WhatsApp del negocio, al cobrar. Ver comprobante-wa.js.
+const WA = () => window.TTComprobante;
+const telDe = o => WA() && o.doc ? WA().telefono(o.doc) : '';
+const puedePedirWA = o => !!(!hayStaff() && o.estado !== 'CANCELADO' && !o.pagada && telDe(o));
+function quiereWA(si){
+  const o = sigo; if (!o) return;
+  conBase().then(({db, F}) => F.updateDoc(F.doc(db, 'pedidos', o.id), {quiereWA:si})).then(() => decirNova(si ? 'Listo. Cuando pagues, te mandamos tu comprobante por WhatsApp.' : 'Va, sin WhatsApp. Tu comprobante sale aquí mismo.'), () => decirNova('No pude anotarlo: revisa la conexión y dímelo otra vez.'));
+}
+// El botón para el personal, cuando la orden ya está pagada. El mismo enlace va en la tarjeta y, fijo, en el aviso.
+function waManda(o, id, clase){
+  const p = o.doc && {...o.doc, id:o.id}, url = hayStaff() && o.pagada && WA() && p ? WA().enlace(p) : '';
+  return url ? el('a', {id, class:clase, href:url, target:'_blank', rel:'noopener noreferrer', onclick:() => { conBase().then(({db, F}) => F.updateDoc(F.doc(db, 'pedidos', o.id), WA().marca(leer('tt_cajero_nombre') || leer('tt_emp_nombre')))).catch(() => {}); }}, p.comprobanteWA ? 'Volver a mandar por WhatsApp' : 'Enviar por WhatsApp') : null;
+}
+function waEl(o){
+  const v = o.doc && o.doc.quiereWA;
+  if (hayStaff()){
+    const b = waManda(o, null, 'nvo-op nvo-wa-manda'); return b && el('div', {class:'nvo-wa'}, b);
+  }
+  // Una pregunta a la vez: mientras se decide el pago con tarjeta, esta espera.
+  if (!puedePedirWA(o) || o.pregunta || guiando(o) || v === false) return null;
+  return v === true ? el('div', {class:'nvo-wa'}, el('span', {}, 'Tu comprobante irá por WhatsApp al número que termina en ' + telDe(o).slice(-4) + '.'))
+    : el('div', {class:'nvo-wa'}, el('span', {}, '¿Quieres tu comprobante por WhatsApp?'), el('button', {type:'button', class:'nvo-op nvo-si', onclick:() => quiereWA(true)}, 'Sí, por WhatsApp'), el('button', {type:'button', class:'nvo-op', onclick:() => quiereWA(false)}, 'No, gracias'));
+}
 function pagoDicho(texto){
   const o = sigo; if (!o) return false;
   const t = limpio(texto), preguntaba = o.pregunta; o.pregunta = false;
   if (MI_COMPROBANTE.test(t) && !catalogo().some(p => p.kw.test(t))){
     abierta = true; o.chica = false; // si estaba encogida se abre: ahí está el comprobante
+    if (/\bwh?ats/.test(t) && puedePedirWA(o)){ quiereWA(!/\b(?:no|sin)\b/.test(t)); return true; }
     decirNova(o.pagada ? 'Aquí tienes tu comprobante de la orden número ' + numero(o) + ': guárdalo o compártelo.' : o.estado === 'CANCELADO' ? 'Esta orden se canceló, así que no tiene comprobante.' : 'Tu comprobante sale en cuanto el personal registre tu pago.');
     return true;
   }
@@ -1431,7 +1457,7 @@ function vivoEl(enAviso){
     el('div', {class:'nvo-vivo-t'}, el('b', {}, 'Orden #' + o.ticket), el('span', {}, cobro),
       !enAviso && el('button', {type:'button', class:'nvo-vivo-encoge', 'aria-expanded':'true', 'aria-label':'Encoger el avance de la orden', title:'Encoger', onclick:() => encoger(true, true)}, '▴')),
     el('div', {class:'nvo-vivo-f'}, fraseDe(o)),
-    pago, compEl(o),
+    pago, compEl(o), waEl(o),
     o.estado !== 'CANCELADO' && !guia && el('ol', {class:'nvo-ruta'}, orden.map((p, i) => el('li', {class:fin || i < k ? 'hecho' : i === k ? 'ahora' : ''}, dom && p === 'LISTO' ? 'Lista para salir' : PASOS[p]))),
     !terminado(o.estado) && !pago && !o.pagada && el('div', {class:'nvo-vivo-n'}, o.fallo ? 'No pude conectarme para avisarte en vivo. Tu orden sí quedó registrada.' : 'No tienes que hacer nada: esta pantalla avanza sola.'));
 }
@@ -1443,13 +1469,16 @@ function pintarEnAviso(){
   if (!caja || !sigo){ if (hueco) hueco.remove(); return; }
   if (!hueco || hueco.parentElement !== caja){ if (hueco) hueco.remove(); hueco = el('div', {id:'nvo-vivo-aviso'}); caja.insertBefore(hueco, fila); }
   hueco.replaceChildren(vivoEl(true));
+  // «Enviar por WhatsApp» va además en la franja fija de abajo: se ve sin bajar, junto a «Nueva orden».
+  { const v = document.getElementById('tt-aviso-wa'); if (v) v.remove(); const b = waManda(sigo, 'tt-aviso-wa', 'nvo-aviso-wa'); if (b){ fila.style.flexWrap = 'wrap'; fila.prepend(b); } }
   // Ese aviso se desplaza por dentro. Cuando el pago cambia de paso (y solo entonces, para no pelear con el dedo de
   // la persona) se recorre lo justo para que lo que toca —el paso actual o el comprobante— quede a la vista.
   const clave = sigo.id + '|' + sigo.tarjeta + '|' + (sigo.pagada && sigo.comp ? 'pagada' : '');
   if (clave !== vistoEnAviso){
     const antes = vistoEnAviso; vistoEnAviso = clave;
     const toca = hueco.querySelector('.nvo-pasos li.ahora, .nvo-comp');
-    if (toca && antes.split('|')[0] === sigo.id) try { toca.scrollIntoView({block:'nearest'}); } catch (e) {}
+    // La franja fija de botones tapa la parte de abajo: se descuenta su alto para que nada quede detrás.
+    if (toca && antes.split('|')[0] === sigo.id) try { toca.style.scrollMarginBottom = (fila.offsetHeight + 8) + 'px'; toca.scrollIntoView({block:'nearest'}); } catch (e) {}
   }
 }
 // Lo que se ve atrás de NOVA: la categoría de lo que se está pidiendo, y al cerrar, la orden con su total.
@@ -1645,6 +1674,10 @@ button.nvo-sello .nvo-sello-o:not(:empty){margin-left:.1rem;padding:.08rem .4rem
 .nvo-vivo .nvo-liga{flex:1 1 100%;display:block;background:none;border:none;color:#aaa;font-size:.78rem;font-weight:400;text-decoration:underline;text-align:left;padding:.2rem 0;cursor:pointer}
 .nvo-comp{display:flex;gap:.7rem;align-items:flex-start;margin:.1rem 0 .6rem;padding:.6rem 0;border-top:1px solid rgba(255,255,255,.1);border-bottom:1px solid rgba(255,255,255,.1)}
 .nvo-comp .nvo-comp-mini{flex:none;width:58px;height:78px;object-fit:cover;object-position:top;border-radius:6px;background:#fff}
+.nvo-aviso-wa{flex:1 1 100%;box-sizing:border-box;display:flex;align-items:center;justify-content:center;min-height:46px;border-radius:10px;background:#25D366;color:#06210f;font-weight:800;font-size:.95rem;text-decoration:none}
+.nvo-wa{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;margin:.1rem 0 .6rem;font-size:.86rem;color:#ddd}
+.nvo-wa>span{flex:1 1 100%}
+.nvo-wa .nvo-op{text-decoration:none}
 .nvo-comp-d{flex:1;min-width:0;display:flex;flex-wrap:wrap;gap:.15rem .5rem;align-items:baseline}
 .nvo-comp-d b{color:#25D366;font-size:.9rem}
 .nvo-comp-d>span{color:#aaa;font-size:.78rem;font-weight:700}
