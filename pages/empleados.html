@@ -1153,6 +1153,9 @@ function renderAccesosPrivilegiados(){
 }
 
 function renderPerfil(){
+  // Una cuenta sin ficha completa también puede ver y editar su perfil.
+  ['nombre','apellido','telefono','puesto'].forEach(k=>{ if(empData[k]==null) empData[k]=''; });
+  if(!empData.empleadoId) empData.empleadoId = localStorage.getItem('tt_emp_id') || '';
   const R=ROLES[rolActual];
   const puestos = ['cajero','cocinero','mesero','repartidor','limpieza','otro'];
   el('prof-body').innerHTML=`
@@ -1239,6 +1242,18 @@ window.cancelarEditPerfil = function(){
   el('prof-edit-form').style.display = 'none';
 };
 
+// La ficha del empleado no siempre se llama como su cuenta: las de antes tienen otro identificador. Se busca por su
+// número; si de plano no hay ficha, se crea una con lo que ya se sabe de él.
+async function guardarFicha(datos){
+  const num = empData.empleadoId || localStorage.getItem('tt_emp_id');
+  let id = empData.id;
+  if(!id && num){ const s = await getDocs(query(collection(db,'empleados'), where('empleadoId','==',num))); if(!s.empty) id = s.docs[0].id; }
+  try{ if(id){ await updateDoc(doc(db,'empleados',id), datos); empData.id = id; return; } }
+  catch(e){ if(e.code!=='not-found' && !/No document to update/.test(e.message||'')) throw e; }
+  await setDoc(doc(db,'empleados',user.uid), { uid:user.uid, empleadoId:num, email:user.email||'', nombre:empData.nombre||'', apellido:empData.apellido||'', rol:rolActual, estado:'activo', ...datos }, { merge:true });
+  empData.id = user.uid;
+}
+
 window.guardarPerfil = async function(){
   const nombre   = el('edit-nombre').value.trim();
   const apellido = el('edit-apellido').value.trim();
@@ -1263,18 +1278,19 @@ window.guardarPerfil = async function(){
   try{
     // El PIN va primero, y primero en la cuenta real: si eso falla no se guarda nada y el PIN de antes sigue sirviendo.
     if(pwNew){
-      if(!auth.currentUser || !empData?.empleadoId) return falla('Tu sesión se cerró. Sal, vuelve a entrar y cambia el PIN.');
-      try{ await updatePassword(auth.currentUser, `${empData.empleadoId}${pwNew}`); }
+      const num = empData?.empleadoId || localStorage.getItem('tt_emp_id');
+      if(!auth.currentUser || !num) return falla('Tu sesión se cerró. Sal, vuelve a entrar y cambia el PIN.');
+      try{ await updatePassword(auth.currentUser, `${num}${pwNew}`); }
       catch(ePw){ return falla(ePw.code==='auth/requires-recent-login' ? 'Por seguridad, sal, vuelve a entrar y cambia el PIN enseguida. Tu PIN de antes sigue igual.' : 'No se pudo cambiar el PIN. El de antes sigue igual.'); }
       localStorage.setItem('tt_emp_pin', pwNew);
-      if(localStorage.getItem('tt_huella_empid') === empData.empleadoId) localStorage.setItem('tt_huella_pin', pwNew); // la huella entra con este PIN
+      if(localStorage.getItem('tt_huella_empid') === num) localStorage.setItem('tt_huella_pin', pwNew); // la huella entra con este PIN
       // La entrada ya usa el PIN nuevo. Esta copia la usan el reloj checador y «restaurar orden».
-      try{ await updateDoc(doc(db,'empleados',empData.id || user.uid), { pin: pwNew }); }
+      try{ await guardarFicha({ pin: pwNew }); }
       catch(eC){ el('edit-pw-new').value=''; el('edit-pw-confirm').value=''; return falla('Tu PIN nuevo ya sirve para entrar, pero no se guardó para el reloj checador. Revisa la conexión y ponlo otra vez.'); }
       empData.pin = pwNew;
     }
     // Guardar datos en Firestore
-    await updateDoc(doc(db,'empleados',empData.id || user.uid),{ nombre, apellido, telefono:tel, puesto });
+    await guardarFicha({ nombre, apellido, telefono:tel, puesto });
     empData.nombre = nombre; empData.apellido = apellido;
     empData.telefono = tel; empData.puesto = puesto;
     await updateProfile(user,{displayName:`${nombre} ${apellido}`});
