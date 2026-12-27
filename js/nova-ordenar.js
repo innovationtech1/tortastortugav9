@@ -1477,7 +1477,8 @@ function pintarEnAviso(){
   if (clave !== vistoEnAviso){
     const antes = vistoEnAviso; vistoEnAviso = clave;
     const toca = hueco.querySelector('.nvo-pasos li.ahora, .nvo-comp');
-    if (toca && antes.split('|')[0] === sigo.id) try { toca.scrollIntoView({block:'nearest'}); } catch (e) {}
+    // La franja fija de botones tapa la parte de abajo: se descuenta su alto para que nada quede detrás.
+    if (toca && antes.split('|')[0] === sigo.id) try { toca.style.scrollMarginBottom = (fila.offsetHeight + 8) + 'px'; toca.scrollIntoView({block:'nearest'}); } catch (e) {}
   }
 }
 // Lo que se ve atrás de NOVA: la categoría de lo que se está pidiendo, y al cerrar, la orden con su total.
