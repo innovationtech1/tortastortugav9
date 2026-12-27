@@ -1372,7 +1372,8 @@ const el = (tag, attrs, ...hijos) => { const e = document.createElement(tag); fo
 function medirHueco(){
   if (!raiz) return;
   const pb = document.getElementById('perfil-barra'), nav = document.getElementById('tt-navbar');
-  const arriba = pb ? Math.max(0, Math.round(pb.getBoundingClientRect().bottom)) : 0;
+  // En un teléfono chico cada renglón cuenta: el panel tapa la barra de perfil (que se va con la página) y gana su lugar.
+  const arriba = pb && !(window.innerHeight < 620 && getComputedStyle(pb).position === 'static') ? Math.max(0, Math.round(pb.getBoundingClientRect().bottom)) : 0;
   const abajo = nav && nav.offsetHeight ? Math.max(0, Math.round(window.innerHeight - nav.getBoundingClientRect().top)) : 0;
   raiz.style.setProperty('--nvo-abajo', (abajo + 12) + 'px');
   raiz.style.setProperty('--nvo-alto', Math.max(140, window.innerHeight - abajo - 12 - arriba - 8) + 'px');
@@ -1457,7 +1458,7 @@ function vivoEl(enAviso){
     el('div', {class:'nvo-vivo-t'}, el('b', {}, 'Orden #' + o.ticket), el('span', {}, cobro),
       !enAviso && el('button', {type:'button', class:'nvo-vivo-encoge', 'aria-expanded':'true', 'aria-label':'Encoger el avance de la orden', title:'Encoger', onclick:() => encoger(true, true)}, '▴')),
     el('div', {class:'nvo-vivo-f'}, fraseDe(o)),
-    pago, compEl(o), waEl(o),
+    pago, compEl(o), (enAviso && hayStaff()) ? null : waEl(o), // en el aviso, el personal ya lo tiene en la franja fija
     o.estado !== 'CANCELADO' && !guia && el('ol', {class:'nvo-ruta'}, orden.map((p, i) => el('li', {class:fin || i < k ? 'hecho' : i === k ? 'ahora' : ''}, dom && p === 'LISTO' ? 'Lista para salir' : PASOS[p]))),
     !terminado(o.estado) && !pago && !o.pagada && el('div', {class:'nvo-vivo-n'}, o.fallo ? 'No pude conectarme para avisarte en vivo. Tu orden sí quedó registrada.' : 'No tienes que hacer nada: esta pantalla avanza sola.'));
 }
