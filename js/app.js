@@ -1705,6 +1705,8 @@ window.enviarTodasLasCuentas = async function() {
         ...((novaEnt && tipo === 'domicilio' && novaEnt.direccion) ? { referenciaCliente: String(novaEnt.direccion).replace(/[<>]/g, ' ').slice(0, 120) } : {}),
         ...((novaEnt && tipo === 'domicilio' && /^data:image\/jpeg;base64,[A-Za-z0-9+/=]+$/.test(novaEnt.foto || '')) ? { fotoReferencia: novaEnt.foto } : {}),
         tomadaEn:     new Date().toISOString(),
+        // Para «Órdenes tomadas» de NOVA: quién la tomó y la plática, para poder validarla.
+        ...(novaEnt ? { tomadaPor: 'NOVA', platicaNova: String(novaEnt.platica || '').replace(/[<>]/g, ' ').slice(0, 3000) } : {}),
     };
     // Con NOVA, una orden para comer aquí o para llevar no aparta horario de entrega.
     if (novaEnt && tipo !== 'domicilio') {

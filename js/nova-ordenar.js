@@ -520,15 +520,23 @@ function pedirDestino(antes){
 // Una dirección dictada o escrita: se busca en el mapa (el mismo servicio que usa la app) para darle su punto al repartidor.
 async function conDireccion(d){
   M.pide = ''; M.dir = d; const m = M;
-  let punto = null;
-  try {
-    const q = /san antonio|\btx\b|texas|\b78\d{3}\b/i.test(d) ? d : d + ', San Antonio, TX';
-    const c = new AbortController(), t = setTimeout(() => c.abort(), 5000);
-    const r = await fetch('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=us&q=' + encodeURIComponent(q), {signal:c.signal});
-    clearTimeout(t);
-    const j = await r.json(), lat = j[0] && parseFloat(j[0].lat), lng = j[0] && parseFloat(j[0].lon);
-    if (lat > 28.6 && lat < 30.3 && lng > -99.4 && lng < -97.6) punto = {lat, lng};
-  } catch (e) {}
+  // Con el número; si no está en el mapa, la calle sola (punto aproximado); y si la calle se oyó pegada o distinta
+  // («Villahermosa» por «Villa Hermosa»), un segundo buscador que tolera eso.
+  const calle = d.replace(/^\s*\d+[a-z]?\s+/i, ''), pide = async u => { const c = new AbortController(), t = setTimeout(() => c.abort(), 5000); try { return await (await fetch(u, {signal:c.signal})).json(); } catch (e) { return null; } finally { clearTimeout(t); } };
+  const cerca = (lat, lng) => lat > 28.6 && lat < 30.3 && lng > -99.4 && lng < -97.6;
+  let punto = null, contesto = false;
+  for (const q of [...new Set([d, calle])]){
+    const j = await pide('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=us&q=' + encodeURIComponent(/san antonio|\btx\b|texas|\b78\d{3}\b/i.test(q) ? q : q + ', San Antonio, TX'));
+    if (Array.isArray(j)) contesto = true;
+    const lat = j && j[0] && parseFloat(j[0].lat), lng = j && j[0] && parseFloat(j[0].lon);
+    if (cerca(lat, lng)){ punto = {lat, lng, ...(q !== d ? {aprox:true} : {})}; break; }
+  }
+  if (!punto){
+    const junto = t => norm(t || '').replace(/[^a-z0-9]/g, ''), j = await pide('https://photon.komoot.io/api?limit=5&lat=29.42&lon=-98.49&bbox=-99.4,28.6,-97.6,30.3&q=' + encodeURIComponent(calle + ' San Antonio'));
+    const f = ((j && j.features) || []).find(f => { const n = junto((f.properties || {}).street || (f.properties || {}).name); return n.length > 3 && junto(calle).includes(n); });
+    if (f){ const [lng, lat] = f.geometry.coordinates; if (cerca(lat, lng)) punto = {lat, lng, aprox:true}; }
+  }
+  if (M === m && !punto && contesto && !M.dirRepite && M.serv === 'domicilio'){ M.dirRepite = true; M.pide = 'dir'; M.dir = ''; return decirNova('No encontré esa dirección en el mapa. ¿Me la repites, con número y calle?'); }
   if (M !== m || M.serv !== 'domicilio') return;
   M.ubic = {...(punto || {}), direccion:d, tipo:'direccion', compartidaEn:new Date().toISOString()};
   cerrar('Anotado. ');
@@ -624,7 +632,7 @@ function envolver(){
   const g = async function(){
     const c = cuenta(), mia = M.serv && (M.enviando || c.items.some(i => i.porNova));
     M.total = c.items.length ? totalFinal() : 0; // lo que NOVA dirá al confirmar: el total tal como sale en este envío
-    if (mia) c.novaEntrega = {servicio:SERVICIO[M.serv], ubicacion:M.serv === 'domicilio' ? M.ubic : null, direccion:M.serv === 'domicilio' ? M.dir : '', foto:M.serv === 'domicilio' ? M.foto : '',
+    if (mia) c.novaEntrega = {platica:chat.slice(-60).map(m => (m.q === 'yo' ? 'Cliente: ' : 'NOVA: ') + m.t).join('\n'), servicio:SERVICIO[M.serv], ubicacion:M.serv === 'domicilio' ? M.ubic : null, direccion:M.serv === 'domicilio' ? M.dir : '', foto:M.serv === 'domicilio' ? M.foto : '',
       // Si el total cambió después de cobrar, ya no se da por cobrada.
       pago:M.pago && M.pago !== DESPUES ? {metodo:M.pago, cobrado:M.cobrado > 0 && M.cobrado === totalFinal(), cobradoPor:leer('tt_cajero_nombre') || leer('tt_emp_nombre') || ''} : null};
     try { return await f.apply(this, arguments); }
@@ -707,6 +715,11 @@ function seguir(o, retoma){
       if (cambio && !callada) dice.push('Orden número ' + numero(yo) + '. ' + fraseDe(yo));
       if (pago && (!callada || aMedioPago)) dice.push('Pago confirmado. Aquí tienes tu comprobante: guárdalo o compártelo.');
       if (dice.length){ abierta = true; decirNova(dice.join(' ')); } else pintar();
+      // Entregada y pagada: ya no hay nada pendiente. El panel se quita solo y la orden queda en «Órdenes tomadas».
+      if (estado === 'ENTREGADO' && pagada && !yo.aProposito){
+        const quita = () => { if (sigo !== yo || visor) return; dejarDeSeguir(); const b = document.getElementById('btn-cerrar-confirmacion'); if (b) b.click(); pintar(); };
+        if (callada) quita(); else setTimeout(quita, window.__cierreRapido || 20000);
+      }
     }, () => { if (sigo === yo){ yo.fallo = true; pintar(); } });
   }).catch(() => { if (sigo === yo){ yo.fallo = true; pintar(); } });
 }
@@ -725,9 +738,62 @@ window.addEventListener('tt:pedido-enviado', e => {
   const conNova = !!M.enviando; // la mandó NOVA (y no el botón «Enviar» del carrito)
   if (FRENTE && d.id && window._clienteActivo && !hayStaff()) conocer(window._clienteActivo.telefono, window._clienteActivo.nombre);
   M = nuevoM(); ofrecio = ofreciendo = pideNota = false; pendientes = []; ultimos = []; ofrecida = null;
+  if (d.id) guardarTomada(String(d.id));
   if (d.id) seguir({id:String(d.id), ticket:String(d.ticket || '').replace(/^#+/, ''), serv, total:tot, conNova, metodo, cobrada, deCliente:FRENTE || esCliente()});
 });
 
+// ───────── «Órdenes tomadas» ─────────
+// El cliente ve solo las que se hicieron en su aparato (se anota el número del pedido, no sus datos). El personal ve
+// todas las que NOVA tomó hoy, de cualquier teléfono. El estado y el pago salen en vivo de la base.
+const CLAVE_TOMADAS = 'tt_nova_tomadas', HORAS_TOMADAS = 24;
+let verTomadas = false, tomadas = null, tomadaAbierta = '', sueltaTomadas = [];
+function misTomadas(){ try { const x = JSON.parse(localStorage.getItem(CLAVE_TOMADAS) || '[]'); return Array.isArray(x) ? x.filter(o => o && /^[A-Za-z0-9_-]{3,40}$/.test(o.id) && Date.now() - o.t < HORAS_TOMADAS * 3600e3) : []; } catch (e) { return []; } }
+function guardarTomada(id){ try { localStorage.setItem(CLAVE_TOMADAS, JSON.stringify([{id, t:Date.now()}, ...misTomadas().filter(o => o.id !== id)].slice(0, 15))); } catch (e) {} }
+function cerrarTomadas(){ verTomadas = false; sueltaTomadas.forEach(f => { try { f(); } catch (e) {} }); sueltaTomadas = []; tomadas = null; tomadaAbierta = ''; pintar(); }
+function abrirTomadas(){
+  sueltaTomadas.forEach(f => { try { f(); } catch (e) {} }); sueltaTomadas = [];
+  verTomadas = true; abierta = true; tomadas = null; soltarMicrofono(); pintar();
+  const mapa = new Map(), pinta = () => { tomadas = [...mapa.values()].sort((a, b) => String(b.tomadaEn || '').localeCompare(String(a.tomadaEn || ''))); if (verTomadas) pintar(); };
+  conBase().then(({db, F}) => {
+    if (!verTomadas) return;
+    const mias = () => { const l = misTomadas(); if (!l.length) return pinta(); for (const o of l) sueltaTomadas.push(F.onSnapshot(F.doc(db, 'pedidos', o.id), s => { if (s.exists()) mapa.set(o.id, {...s.data(), id:o.id}); else mapa.delete(o.id); pinta(); }, pinta)); };
+    if (FRENTE || !hayStaff()) return mias();
+    const hoy = new Date(); hoy.setHours(0, 0, 0, 0);
+    sueltaTomadas.push(F.onSnapshot(F.query(F.collection(db, 'pedidos'), F.orderBy('creado', 'desc'), F.limit(150)), q => { mapa.clear(); q.docs.forEach(s => { const p = s.data(); if (p.tomadaPor === 'NOVA' && Date.parse(p.tomadaEn || '') >= hoy.getTime()) mapa.set(s.id, {...p, id:s.id}); }); pinta(); }, () => mias()));
+  }).catch(pinta);
+}
+function tomadasEl(){
+  const l = tomadas, C = window.TTCobros, cobrada = p => p.estadoPago === 'Pagado', txt = v => String(v == null ? '' : v), hora = p => { const d = new Date(p.tomadaEn || ''); return isNaN(d) ? '' : d.toLocaleTimeString('es-US', {hour:'numeric', minute:'2-digit'}); };
+  return el('div', {class:'nvo-ordenes', role:'region', 'aria-label':'Órdenes tomadas'},
+    el('div', {class:'nvo-ot-t'}, el('b', {}, 'Órdenes tomadas'), el('button', {type:'button', class:'nvo-op nvo-volver', onclick:cerrarTomadas}, 'Volver')),
+    !l ? el('p', {class:'nvo-ot-n'}, 'Buscando tus órdenes…') : !l.length ? el('p', {class:'nvo-ot-n'}, 'Todavía no hay órdenes. Aquí van a aparecer las que tome NOVA.')
+      : el('p', {class:'nvo-ot-n'}, l.length + (l.length === 1 ? ' orden' : ' órdenes') + ', ' + l.filter(p => !cobrada(p) && claveDe(p.estado) !== 'CANCELADO').length + ' por pagar'),
+    (l || []).map(p => {
+      const k = claveDe(p.estado), abierta_ = tomadaAbierta === p.id, folio = C ? C.folio(p) : '#' + txt(p.folioStr);
+      return el('div', {class:'nvo-ot-c'},
+        el('button', {type:'button', class:'nvo-ot', 'aria-expanded':String(abierta_), onclick:() => { tomadaAbierta = abierta_ ? '' : p.id; pintar(); }},
+          el('span', {}, el('b', {}, folio.replace(/^#T-/, '#') + ' ' + txt(p.cliente).slice(0, 40)), el('small', {}, [hora(p), txt(p.tipoServicio)].filter(Boolean).join(', '))),
+          el('span', {class:'nvo-ot-d'}, el('b', {}, txt(p.total)), el('small', {class:k === 'CANCELADO' ? 'mal' : ''}, k === 'CANCELADO' ? 'Cancelada' : PASOS[k] || txt(p.estado)), k !== 'CANCELADO' && el('small', {class:cobrada(p) ? 'bien' : 'falta'}, cobrada(p) ? 'Pagada' + (p.metodoPagoReal ? ' con ' + txt(p.metodoPagoReal) : '') : 'Por pagar'))),
+        abierta_ && el('div', {class:'nvo-ot-x'},
+          (Array.isArray(p.itemsData) ? p.itemsData : []).map(i => el('div', {}, txt(i.nombre).replace(/^\s*\d+\.\s*/, '') + ((i.modificaciones || []).length ? ', ' + i.modificaciones.join(', ') : ''))),
+          p.platicaNova && el('div', {class:'nvo-ot-p'}, txt(p.platicaNova).split('\n').map(r => el('div', {class:/^Cliente:/.test(r) ? 'c' : ''}, r))),
+          (FRENTE || !hayStaff()) && el('button', {type:'button', class:'nvo-op nvo-si nvo-ot-ver', onclick:() => { const serv = p.tipoServicio === 'Domicilio' ? 'domicilio' : p.tipoServicio === 'Comer aquí' ? 'aqui' : 'llevar'; cerrarTomadas(); seguir({id:p.id, ticket:folio.replace(/^#/, '').replace(/^T-/, ''), serv}, {deCliente:true, aProposito:true, forma:METODOS.includes(p.metodoPago) ? p.metodoPago : ''}); }}, cobrada(p) ? 'Ver comprobante' : 'Ver y pagar'),
+          !FRENTE && hayStaff() && el('a', {class:'nvo-op nvo-ot-ir', href:'pages/mis-pedidos.html'}, 'Abrir Mis pedidos')));
+    }));
+}
+// ───────── «Nueva orden» ─────────
+// El botón deja la plática en limpio. Si hay productos sin mandar, primero pregunta: borrarlos no tiene regreso.
+function botonNueva(){
+  if (verTomadas) cerrarTomadas();
+  if (M.enviando) return;
+  if (cuenta().items.length || pendientes.length){ M.pide = 'borrar'; abierta = true; return decirNova('¿Borro lo que llevas y empezamos otra?'); }
+  enLimpio();
+}
+function enLimpio(){
+  cuenta().items.length = 0; pintarCarrito();
+  M = nuevoM(); ofrecio = ofreciendo = pideNota = false; pendientes = []; ultimos = []; ofrecida = null; tropiezos = 0; siguenOCierran = dudaQuita = false; chat = [];
+  nuevaOrden(true);
+}
 // ───────── La siguiente venta ─────────
 // La orden que NOVA sigue no debe estorbar la siguiente: su tarjeta se encoge a un renglón (número, estado y pago)
 // que se abre con un toque. Pasa con «Nueva orden» (el botón del aviso de la página, o dicho a NOVA) y sola, al
@@ -1134,6 +1200,9 @@ function procesar_(texto){
   const enCierre = M.pide === 'confirma', of = ofrecida; ofrecida = null;
   // «Nueva orden», con el carrito vacío: la orden anterior se hace a un lado y NOVA pregunta qué se prepara.
   if (!M.pide && !pendientes.length && !cuenta().items.length && NUEVA_ORDEN.test(limpio(texto))) return nuevaOrden(true);
+  if (M.pide === 'borrar'){ M.pide = ''; return ES_SI.test(limpio(texto)) || /\bborra/.test(limpio(texto)) ? enLimpio() : decirNova('Va, seguimos con tu orden.' + sigue()); }
+  if (NUEVA_ORDEN.test(limpio(texto))) return botonNueva();
+  if (/^(?:(?:quiero|puedo|dejame|a|ver|muestrame|ensename|mis|las|abre)\s+)*ordenes(?:\s+(?:tomadas|de hoy|anteriores|pasadas))?$/.test(limpio(texto))) return abrirTomadas();
   { const n = M.enviando || M.ubicando ? null : nombreNuevo(texto);
     if (n) return cambiarNombre(n);
     if (n === ''){ M.soloNombre = !M.pide; M.pide = 'nombre'; return decirNova('Claro. ¿A nombre de quién la pongo?'); } }
@@ -1668,8 +1737,9 @@ function pintar(){
   raiz.replaceChildren(
     el('section', {class:'nvo-panel' + (sigo && !sigo.chica && (puedePagar(sigo) || sigo.pagada) ? ' nvo-guiando' : ''), role:'dialog', 'aria-label':'NOVA toma tu orden'},
       el('div', {class:'nvo-cab'}, el('b', {}, 'NOVA ', el('small', {}, 'toma tu orden')), el('button', {type:'button', class:'nvo-x', 'aria-label':'Cerrar NOVA', onclick:() => mostrar(false)}, FRENTE ? 'Ver menú' : '✕')),
-      sigo && vivoEl(),
-      el('div', {class:'nvo-chat', 'aria-live':'polite'}, chat.slice(-30).map(m => el('div', {class:'nvo-b ' + (m.q === 'yo' ? 'yo' : 'nova')}, m.t))),
+      verTomadas ? tomadasEl() : null,
+      !verTomadas && sigo && vivoEl(),
+      !verTomadas && el('div', {class:'nvo-chat', 'aria-live':'polite'}, chat.slice(-30).map(m => el('div', {class:'nvo-b ' + (m.q === 'yo' ? 'yo' : 'nova')}, m.t))),
       aviso && el('p', {class:'nvo-aviso', role:'status'}, aviso),
       M.pide === 'servicio' && el('div', {class:'nvo-preg', role:'group', 'aria-label':'Cómo va a ser tu orden'},
         (elegidoEnPagina() === 'pickup' ? ['aqui', 'llevar'] : ['aqui', 'llevar', 'domicilio']).map(k => el('button', {type:'button', class:'nvo-op', onclick:() => { chat.push({q:'yo', t:ETIQUETA[k]}); ponerServicio(k); cerrar(''); }}, ETIQUETA[k]))),
@@ -1692,6 +1762,10 @@ function pintar(){
         el('button', {type:'button', class:'nvo-hablar' + (viva ? ' viva' : ''), 'aria-label':viva ? 'Dejar de escuchar' : 'Hablar con NOVA', onclick:microfono}, viva ? '⏸' : '🎙'),
         el('input', {type:'text', placeholder:'O escribe tu orden', 'aria-label':'Escribe tu orden', autocomplete:'off'}),
         el('button', {type:'submit', class:'nvo-enviar'}, 'Enviar')),
+      M.pide === 'borrar' && el('div', {class:'nvo-preg', role:'group', 'aria-label':'Empezar otra orden'}, el('button', {type:'button', class:'nvo-op nvo-si', onclick:() => { M.pide = ''; enLimpio(); }}, 'Sí, borrar'), el('button', {type:'button', class:'nvo-op', onclick:() => procesar('no')}, 'No, seguir')),
+      el('div', {class:'nvo-pie nvo-pie2'},
+        el('button', {type:'button', class:'nvo-chip nvo-nueva', onclick:botonNueva}, 'Nueva orden'),
+        el('button', {type:'button', class:'nvo-chip nvo-tomadas', 'aria-pressed':String(verTomadas), onclick:() => verTomadas ? cerrarTomadas() : abrirTomadas()}, 'Órdenes tomadas')),
       el('div', {class:'nvo-pie'},
         el('button', {type:'button', class:'nvo-chip', 'aria-pressed':String(voz), onclick:() => { voz = !voz; if (!voz && window.speechSynthesis) speechSynthesis.cancel(); pintar(); }}, voz ? 'Voz: sí' : 'Voz: no'),
         el('button', {type:'button', class:'nvo-chip', onclick:() => { try { if (window.abrirCarrito) window.abrirCarrito(); } catch (e) {} }}, 'Ver carrito · ' + money(total())),
@@ -1724,11 +1798,13 @@ body.nvo-frente #nova-ordenar .nvo-chat{min-height:60px}
 #nova-ordenar .nvo-foto{position:relative;overflow:hidden;cursor:pointer}
 #nova-ordenar .nvo-foto input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
 #nova-ordenar .nvo-foto:focus-within{outline:2px solid #fff;outline-offset:2px}
+@media (max-width:899px) and (max-height:620px){body.nvo-frente #nova-ordenar .nvo-panel{height:66dvh}body.nvo-frente #nova-ordenar .nvo-cab{padding:.35rem .9rem}body.nvo-frente #nova-ordenar .nvo-pie{padding-bottom:.4rem}}
 #nvo-fondo{position:fixed;inset:0 0 54dvh;z-index:150;overflow-y:auto;background:#121212;color:#fff;padding:1rem 1.1rem 2rem;scrollbar-width:thin}
 #nvo-fondo .nvf{max-width:520px;margin:0 auto}.nvf-t{display:flex;align-items:baseline;justify-content:space-between;gap:1rem;margin-bottom:.3rem}.nvf-t h2{margin:0;color:#FF7A33;font-size:1.15rem}.nvf-t b{font-size:1.3rem;color:#fff}
 .nvo-repaso{flex:0 1 auto;min-height:104px;max-height:34dvh;overflow-y:auto;background:#121212;color:#fff;padding:.6rem .9rem;border-top:1px solid rgba(255,255,255,.1);scrollbar-width:thin}
 .nvf-fila{display:flex;justify-content:space-between;gap:1rem;padding:.45rem 0;border-bottom:1px solid rgba(255,255,255,.08);font-size:.95rem}
 .nvf-fila>span:last-child{flex-shrink:0;max-width:65%;text-align:right}.nvf-fila small{display:block;color:#FFB37A;font-size:.85rem}.nvf-gris{color:#aaa}
+@media (max-width:899px) and (max-height:620px){#nvo-fondo{bottom:64dvh}}
 @media (min-width:900px){body.nvo-frente{padding:0 452px 0 0!important}body.nvo-frente #nova-ordenar .nvo-panel{left:auto;right:16px;top:16px;bottom:16px;width:420px;height:auto;border-width:1px;border-radius:18px}#nvo-fondo{inset:0 452px 0 0;padding-top:3rem}}
 #nova-ordenar{font-family:inherit}
 #nova-ordenar *{box-sizing:border-box}
@@ -1824,6 +1900,16 @@ button.nvo-sello .nvo-sello-o:not(:empty){margin-left:.1rem;padding:.08rem .4rem
 .nvo-comp{display:flex;gap:.7rem;align-items:flex-start;margin:.1rem 0 .6rem;padding:.6rem 0;border-top:1px solid rgba(255,255,255,.1);border-bottom:1px solid rgba(255,255,255,.1)}
 .nvo-comp .nvo-comp-mini{flex:none;width:58px;height:78px;object-fit:cover;object-position:top;border-radius:6px;background:#fff}
 .nvo-aviso-wa{flex:1 1 100%;box-sizing:border-box;display:flex;align-items:center;justify-content:center;min-height:46px;border-radius:10px;background:#25D366;color:#06210f;font-weight:800;font-size:.95rem;text-decoration:none}
+.nvo-pie.nvo-pie2{padding-bottom:.45rem!important}#nova-ordenar .nvo-pie2 .nvo-chip{flex:1;min-height:38px;border-radius:10px!important;border-color:rgba(255,122,51,.55)!important;color:#fff!important;font-weight:700}
+.nvo-ordenes{flex:1 1 auto;min-height:0;overflow-y:auto;padding:.7rem .9rem;color:#fff}
+.nvo-ot-t{display:flex;align-items:center;justify-content:space-between;gap:.6rem}.nvo-ot-t .nvo-op{flex:none!important;min-height:40px}
+.nvo-ot-n{margin:.3rem 0 .6rem;color:#aaa;font-size:.86rem}
+.nvo-ot-c{background:#222;border-radius:12px;margin-bottom:.5rem;overflow:hidden}
+#nova-ordenar .nvo-ot{display:flex;width:100%;justify-content:space-between;gap:.7rem;padding:.65rem .75rem;background:none;border:0;color:#fff;font-family:inherit;text-align:left;cursor:pointer}
+.nvo-ot b{display:block;font-size:.95rem}.nvo-ot small{display:block;color:#bbb;font-size:.8rem;line-height:1.35}.nvo-ot-d{flex-shrink:0;text-align:right}
+.nvo-ot small.bien{color:#4ADE80;font-weight:700}.nvo-ot small.falta{color:#FBB724;font-weight:700}.nvo-ot small.mal{color:#F87171}
+.nvo-ot-x{padding:0 .75rem .75rem;font-size:.86rem;color:#ddd;line-height:1.45}.nvo-ot-x .nvo-op{display:flex;align-items:center;justify-content:center;margin-top:.6rem;min-height:44px;text-decoration:none}
+.nvo-ot-p{margin-top:.5rem;padding:.5rem .6rem;background:#161616;border-radius:8px;max-height:9.5rem;overflow-y:auto;font-size:.8rem;color:#aaa}.nvo-ot-p .c{color:#fff}
 .nvo-wa{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;margin:.1rem 0 .6rem;font-size:.86rem;color:#ddd}
 .nvo-wa>span{flex:1 1 100%}
 .nvo-wa .nvo-op{text-decoration:none}
@@ -1846,7 +1932,7 @@ button.nvo-sello .nvo-sello-o:not(:empty){margin-left:.1rem;padding:.08rem .4rem
 @keyframes nvo-pulso{0%{box-shadow:0 0 0 0 rgba(229,57,53,.6)}100%{box-shadow:0 0 0 14px rgba(229,57,53,0)}}
 @media (prefers-reduced-motion:reduce){#nova-ordenar .nvo-hablar.viva{animation:none}}
 @media (max-width:360px){#nova-ordenar .nvo-pie{gap:.3rem;padding-left:.6rem;padding-right:.6rem}#nova-ordenar .nvo-pie .nvo-chip{font-size:.75rem;padding:.35rem .5rem;white-space:nowrap}}
-@media (max-height:520px){#nova-ordenar .nvo-chat{min-height:0}#nova-ordenar .nvo-pie{display:none}#nova-ordenar .nvo-vivo .nvo-ruta,#nova-ordenar .nvo-vivo-n{display:none}#nova-ordenar .nvo-cab{padding:.35rem .9rem}#nova-ordenar .nvo-fila{padding:.4rem .75rem}}
+@media (max-height:520px){#nova-ordenar .nvo-chat{min-height:0}#nova-ordenar .nvo-pie:not(.nvo-pie2){display:none}#nova-ordenar .nvo-vivo .nvo-ruta,#nova-ordenar .nvo-vivo-n{display:none}#nova-ordenar .nvo-cab{padding:.35rem .9rem}#nova-ordenar .nvo-fila{padding:.4rem .75rem}}
 `;
 function iniciar(){
   if (document.getElementById('nova-ordenar')) return;
