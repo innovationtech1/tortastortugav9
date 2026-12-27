@@ -830,7 +830,7 @@ const faltaEnvio = o => o.serv === 'domicilio' && !!o.doc && !o.doc.repartidorId
 const anotarPago = (o, datos) => conBase().then(({db, F}) => F.updateDoc(F.doc(db, 'pedidos', o.id), datos)).catch(() => {});
 function elegirForma(m){
   const o = sigo; if (!puedePagar(o)) return;
-  o.envio = o.copiado = false; o.forma = m;
+  o.envio = o.copiado = o.abrioApp = false; o.forma = m;
   if (m === 'Tarjeta' && pagoAqui) return elegirTarjeta();
   o.pregunta = false; o.tarjeta = 'no'; recordar(); abierta = true;
   anotarPago(o, {metodoPago:m});
@@ -841,7 +841,7 @@ function elegirForma(m){
 }
 function cambiarForma(){
   const o = sigo; if (!puedePagar(o)) return;
-  o.forma = o.tarjeta = ''; o.envio = o.copiado = false; o.pregunta = true; recordar(); abierta = true;
+  o.forma = o.tarjeta = ''; o.envio = o.copiado = o.abrioApp = false; o.pregunta = true; recordar(); abierta = true;
   decirNova('Claro. ' + PREGUNTA_FORMA);
 }
 function yaEnvie(){
@@ -935,8 +935,9 @@ function quiereWA(si){
 }
 // El botón para el personal, cuando la orden ya está pagada. El mismo enlace va en la tarjeta y, fijo, en el aviso.
 function waManda(o, id, clase){
-  const p = o.doc && {...o.doc, id:o.id}, url = hayStaff() && !deCliente(o) && o.pagada && WA() && p ? WA().enlace(p) : '';
-  return url ? el('a', {id, class:clase, href:url, target:'_blank', rel:'noopener noreferrer', onclick:() => { conBase().then(({db, F}) => F.updateDoc(F.doc(db, 'pedidos', o.id), WA().marca(leer('tt_cajero_nombre') || leer('tt_emp_nombre')))).catch(() => {}); }}, p.comprobanteWA ? 'Volver a mandar por WhatsApp' : 'Enviar por WhatsApp') : null;
+  const p = o.doc && {...o.doc, id:o.id}; if (!p || !hayStaff() || deCliente(o) || !o.pagada || !WA() || !WA().sePuede(p)) return null;
+  const anota = () => { conBase().then(({db, F}) => F.updateDoc(F.doc(db, 'pedidos', o.id), WA().marca(leer('tt_cajero_nombre') || leer('tt_emp_nombre')))).catch(() => {}); };
+  return el('button', {type:'button', id, class:clase, onclick:() => WA().ofrecer(p, anota, true)}, p.comprobanteWA ? 'Volver a mandar por WhatsApp' : 'Enviar por WhatsApp');
 }
 // La pidió un cliente en este aparato: aunque luego alguien entre como empleado en el mismo navegador, esa pantalla
 // sigue siendo la del cliente. Mandar el comprobante es cosa del personal, desde Caja, Mis pedidos o Mi ruta.
@@ -993,138 +994,14 @@ function pagoDicho(texto){
 // El comprobante se dibuja en el aparato del cliente (un lienzo que se guarda como PNG) con lo que dice el pedido en
 // la base de datos, y solo cuando el personal ya registró el cobro. Trae un código de validación: las últimas 4
 // letras del id del pedido, que es el código con el que el personal encuentra esa orden en su panel.
-const MESES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'];
-function fechaHora(d){ const h = d.getHours(); return {fecha:d.getDate() + ' ' + MESES[d.getMonth()] + ' ' + d.getFullYear(), hora:((h % 12) || 12) + ':' + String(d.getMinutes()).padStart(2, '0') + (h < 12 ? ' a. m.' : ' p. m.')}; }
-function datosComprobante(o){
-  const p = o.doc || {}, num = v => { const n = Number(v); return isFinite(n) ? Math.round(n * 100) / 100 : 0; };
-  const txt = (v, n) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim().slice(0, n || 80);
-  // Pedidos viejos sin la lista de productos: se saca del texto «Nombre - $precio | …».
-  const crudos = Array.isArray(p.itemsData) && p.itemsData.length ? p.itemsData
-    : String(p.items || '').split(' | ').filter(Boolean).map(t => { const m = t.match(/^(.*?)\s*-\s*\$([\d.]+)\s*$/); return {nombre:m ? m[1] : t, precio:m ? parseFloat(m[2]) : 0}; });
-  // La página guarda cada producto como «Nombre (opción — $precio)»: aquí el nombre va solo, la opción en su renglón
-  // y el precio de la etiqueta se quita (el importe ya sale a la derecha).
-  const g = new Map();
-  for (const i of crudos){
-    const entero = txt(sinNumero(i && i.nombre), 140), corte = entero.endsWith(')') ? entero.indexOf(' (') : -1;
-    const nombre = (corte > 0 ? entero.slice(0, corte) : entero).slice(0, 90), detalle = corte > 0 ? txt(sinPrecio(entero.slice(corte + 2, -1)), 90) : '';
-    const notas = txt((Array.isArray(i && i.modificaciones) ? i.modificaciones : []).join(', '), 120), precio = num(i && i.precio);
-    const k = [nombre, detalle, notas, precio].join('|'), x = g.get(k) || {n:0, nombre, detalle, notas, importe:0};
-    x.n++; x.importe = num(x.importe + precio); g.set(k, x);
-  }
-  const des = p.desglose || {}, metodo = txt(p.metodoPagoReal, 30) || 'Caja', conTarjeta = /tarj|card|stripe/i.test(metodo), pt = p.pagoTarjeta || {};
-  const fh = fechaHora(new Date(Date.parse(p.cobradoEn || '') || Date.now()));
-  return {negocio:'Tortas Tortuga', lugar:'San Antonio, TX', tel:'210-867-8210', orden:txt(o.ticket, 12), codigo:String(o.id).slice(-4).toUpperCase(), fecha:fh.fecha, hora:fh.hora,
-    cliente:txt(p.cliente, 60), servicio:txt(p.tipoServicio, 24) || ETIQUETA[o.serv] || '', renglones:[...g.values()],
-    subtotal:num(des.subtotal), descuento:num(des.descuento), impuesto:num(des.impuesto), tasa:num(Number(des.impuestoTasa) * 100), propina:num(des.propina), cargo:num(p.cargoServicio),
-    total:num(p.totalNum) || num(String(p.total || '').replace(/[^0-9.]/g, '')), metodo,
-    // «Prueba» solo si se cobró con tarjeta Y esta orden abrió la liga de prueba: un cobro en efectivo es un cobro real.
-    prueba:conTarjeta && (pt.prueba === true || o.usoPrueba === true), ref:conTarjeta ? txt(pt.ref || (o.abrio ? o.ref : ''), 60).replace(/[^A-Za-z0-9_-]/g, '') : ''};
-}
-// El comprobante en palabras, para quien no ve la imagen (lectores de pantalla) y como texto al compartir.
-function textoComprobante(d){
-  return 'Comprobante de pago de ' + d.negocio + '. Orden ' + d.orden + '. ' + d.fecha + ', ' + d.hora + (d.hora.endsWith('.') ? ' ' : '. ') + (d.cliente ? 'A nombre de ' + d.cliente + '. ' : '')
-    + d.renglones.map(r => r.n + ' ' + r.nombre + (r.detalle ? ', ' + r.detalle : '') + (r.notas ? ' (' + r.notas + ')' : '') + ', ' + money(r.importe)).join('; ') + '. Total ' + money(d.total) + '. Pagado con ' + d.metodo + '. '
-    + (d.prueba ? 'Pago de prueba: no se cobró dinero real. ' : '') + 'Código de validación ' + d.codigo + '.';
-}
-const TIPO = '"Outfit", system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif';
-// Corta un texto en renglones que quepan en «ancho» (una palabra más ancha que el renglón se corta por letras).
-function partir(c, texto, ancho){
-  const out = []; let l = '';
-  for (let w of String(texto).split(' ')){
-    while (w.length > 1 && c.measureText(w).width > ancho){
-      let k = w.length - 1; while (k > 1 && c.measureText(w.slice(0, k)).width > ancho) k--;
-      if (l){ out.push(l); l = ''; }
-      out.push(w.slice(0, k)); w = w.slice(k);
-    }
-    const junto = l ? l + ' ' + w : w;
-    if (c.measureText(junto).width <= ancho) l = junto; else { if (l) out.push(l); l = w; }
-  }
-  if (l) out.push(l);
-  return out.length ? out : [''];
-}
-const redondo = (c, x, y, w, h, r) => { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); };
-// Dibuja el comprobante y lo entrega como PNG: {blob, url, w, h}. Primero se acomoda todo (para saber el alto, que
-// depende de cuántos productos trae la orden) y luego se pinta.
-async function dibujarComprobante(d){
-  try { if (document.fonts && document.fonts.load) await Promise.race([Promise.all(['400', '600', '800'].map(w => document.fonts.load(w + ' 32px Outfit'))), new Promise(r => setTimeout(r, 1200))]); } catch (e) {}
-  const W = 720, M = 48, D = W - M, TINTA = '#161616', GRIS = '#5C5C5C', LINEA = '#B8B8B8', NARANJA = '#FF5A00', VERDE = '#0B7A3B', AMBAR = '#9A5200';
-  const med = document.createElement('canvas').getContext('2d'), ops = [];
-  const fu = (peso, px) => peso + ' ' + px + 'px ' + TIPO;
-  const ancho = (fuente, t) => { med.font = fuente; return med.measureText(t).width; };
-  const corta = (fuente, t, a) => { med.font = fuente; return partir(med, t, a); };
-  const pon = (t, x, y, fuente, color, alin) => ops.push(c => { c.font = fuente; c.fillStyle = color; c.textAlign = alin || 'left'; c.fillText(t, x, y); });
-  let y = 0; // el borde de arriba de lo siguiente que se dibuja
-  const renglon = (px, hueco) => { const b = y + Math.round(px * 0.8); y += Math.round(px * 1.28) + (hueco || 0); return b; };
-  const fila = (etq, valor, o) => {
-    o = o || {}; const px = o.px || 26, fv = fu(o.peso || 600, px), ls = corta(fv, valor, D - M - 200);
-    ls.forEach((l, i) => { const b = renglon(px, 8); if (!i) pon(etq, M, b, fu(o.peso === 800 ? 800 : 400, px), o.peso === 800 ? TINTA : GRIS); pon(l, D, b, fv, o.color || TINTA, 'right'); });
-  };
-  const raya = () => { const yy = y + 12; ops.push(c => { c.save(); c.strokeStyle = LINEA; c.lineWidth = 2; c.setLineDash([8, 8]); c.beginPath(); c.moveTo(M, yy); c.lineTo(D, yy); c.stroke(); c.restore(); }); y += 36; };
-  const centrado = (t, fuente, color, a, px, hueco) => { for (const l of corta(fuente, t, a)){ const b = renglon(px, hueco); pon(l, W / 2, b, fuente, color, 'center'); } };
-
-  // Encabezado: la marca.
-  ops.push(c => { c.fillStyle = '#1C1C1C'; c.fillRect(0, 0, W, 172); c.fillStyle = NARANJA; c.fillRect(0, 0, W, 12); });
-  pon(d.negocio, M, 94, fu(800, 52), '#FFFFFF'); pon(d.lugar, M, 138, fu(400, 24), '#C8C8C8'); pon(d.tel, D, 138, fu(400, 24), '#C8C8C8', 'right');
-  y = 212;
-  pon('Comprobante de pago', M, renglon(34, 14), fu(800, 34), TINTA);
-  pon('Orden', M, renglon(24), fu(600, 24), GRIS);
-  // El número, grande; se achica si el número de orden viene largo, para no chocar con el sello.
-  { const t = '#' + d.orden; let px = 96; while (px > 48 && ancho(fu(800, px), t) > 340) px -= 8;
-    const arriba = y, b = renglon(px, 6); pon(t, M, b, fu(800, px), TINTA);
-    const cx = D - 132, cy = arriba + Math.round(px * 0.52), sello = d.prueba ? 'PRUEBA' : 'PAGADO', col = d.prueba ? AMBAR : VERDE;
-    ops.push(c => { c.save(); c.translate(cx, cy); c.rotate(-0.13); c.strokeStyle = col; c.lineWidth = 6; redondo(c, -126, -46, 252, 92, 14); c.stroke(); c.lineWidth = 2; redondo(c, -115, -35, 230, 70, 8); c.stroke();
-      c.font = fu(800, 42); c.fillStyle = col; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillText(sello, 0, 3); c.restore(); }); }
-  y += 14;
-  fila('Fecha', d.fecha); fila('Hora', d.hora); if (d.cliente) fila('Cliente', d.cliente); if (d.servicio) fila('Servicio', d.servicio);
-  raya();
-  // Productos: cantidad, nombre (en los renglones que haga falta), importe y, debajo, las notas.
-  for (const r of d.renglones){
-    const fn = fu(600, 26), ls = corta(fn, r.nombre, D - M - 62 - 150);
-    ls.forEach((l, i) => { const b = renglon(26, 4); if (!i){ pon(r.n + ' ×', M, b, fn, GRIS); pon(money(r.importe), D, b, fn, TINTA, 'right'); } pon(l, M + 62, b, fn, TINTA); });
-    if (r.detalle) for (const l of corta(fu(400, 22), r.detalle, D - M - 62 - 20)) pon(l, M + 62, renglon(22, 2), fu(400, 22), GRIS);
-    if (r.notas) for (const l of corta(fu(600, 22), 'Nota: ' + r.notas, D - M - 62 - 20)) pon(l, M + 62, renglon(22, 2), fu(600, 22), TINTA);
-    y += 14;
-  }
-  if (!d.renglones.length){ pon('Orden registrada en mostrador', M, renglon(26, 12), fu(400, 26), GRIS); }
-  raya();
-  if (d.subtotal && Math.abs(d.subtotal - d.total) > 0.004) fila('Subtotal', money(d.subtotal));
-  if (d.descuento) fila('Descuento', '−' + money(d.descuento));
-  if (d.impuesto) fila('Impuesto' + (d.tasa ? ' (' + d.tasa + '%)' : ''), money(d.impuesto));
-  if (d.propina) fila('Propina', money(d.propina));
-  if (d.cargo) fila('Cargo de servicio', money(d.cargo));
-  y += 6; fila('Total', money(d.total), {px:42, peso:800});
-  raya();
-  fila('Forma de pago', d.metodo); if (d.ref) fila('Referencia', d.ref);
-  // El código con el que el personal valida la orden en su panel.
-  { y += 18; const arriba = y, fc = fu(800, 66), sep = 26, letras = [...d.codigo], total = letras.reduce((s, ch) => s + ancho(fc, ch), 0) + sep * Math.max(0, letras.length - 1);
-    const fondo = ops.length; ops.push(null);
-    y += 26; centrado('Código de validación', fu(600, 24), GRIS, W - 2 * M - 56, 24, 6);
-    const b = renglon(66, 8); let x = (W - total) / 2;
-    for (const ch of letras){ pon(ch, x, b, fc, TINTA); x += ancho(fc, ch) + sep; }
-    centrado('El personal lo busca en su panel para validar esta orden.', fu(400, 22), GRIS, W - 2 * M - 56, 22, 2);
-    y += 24; const alto = y - arriba;
-    ops[fondo] = c => { c.fillStyle = '#F1F1F1'; redondo(c, M, arriba, W - 2 * M, alto, 18); c.fill(); }; }
-  if (d.prueba){
-    y += 20; const arriba = y, marco = ops.length; ops.push(null);
-    y += 20; centrado('Pago hecho en modo de prueba de Stripe: no se cobró dinero real.', fu(600, 24), AMBAR, W - 2 * M - 56, 24, 4);
-    y += 18; const alto = y - arriba;
-    ops[marco] = c => { c.strokeStyle = AMBAR; c.lineWidth = 3; redondo(c, M + 1.5, arriba, W - 2 * M - 3, alto, 14); c.stroke(); };
-  }
-  y += 34; centrado('Gracias por tu compra', fu(400, 24), GRIS, W - 2 * M, 24, 0);
-  y += 30;
-  const H = y + 12, lienzo = document.createElement('canvas'); lienzo.width = W; lienzo.height = H;
-  const c = lienzo.getContext('2d'); c.textBaseline = 'alphabetic';
-  c.fillStyle = '#FFFFFF'; c.fillRect(0, 0, W, H);
-  for (const f of ops) if (f) f(c);
-  c.fillStyle = NARANJA; c.fillRect(0, H - 12, W, 12);
-  return new Promise((ok, mal) => { try { lienzo.toBlob(b => b ? ok({blob:b, url:URL.createObjectURL(b), w:W, h:H}) : mal(new Error('sin imagen')), 'image/png'); } catch (e) { mal(e); } });
-}
+// El dibujo vive en comprobante-img.js: es el mismo que manda el personal al cobrar.
+const IMG = () => window.TTComprobanteImg;
 function soltarComprobante(o){ if (o.comp && o.comp.url) try { URL.revokeObjectURL(o.comp.url); } catch (e) {} o.comp = null; }
 function prepararComprobante(yo){
-  const d = datosComprobante(yo), firma = yo.firma;
-  dibujarComprobante(d).then(img => {
+  const d = IMG().datos(yo), firma = yo.firma;
+  IMG().dibujar(d).then(img => {
     if (sigo !== yo || yo.firma !== firma || !yo.pagada){ try { URL.revokeObjectURL(img.url); } catch (e) {} return; }
-    yo.comp = {...img, alt:textoComprobante(d), nombre:'comprobante-tortas-tortuga-' + (d.orden || d.codigo) + '.png', titulo:'Comprobante de pago, orden ' + d.orden + ' de ' + d.negocio};
+    yo.comp = {...img, alt:IMG().texto(d), nombre:'comprobante-tortas-tortuga-' + (d.orden || d.codigo) + '.png', titulo:'Comprobante de pago, orden ' + d.orden + ' de ' + d.negocio};
     pintar();
   }).catch(() => { if (sigo === yo && yo.firma === firma){ yo.comp = {falla:true}; pintar(); } });
 }
@@ -1190,8 +1067,8 @@ const QUE_SIGA = /^(?:(?:si+|ok|okay|claro|va|pues|quiero|quisiera|vamos a)\s+)*
 const QUE_CIERRE = /^(?:(?:no+|si+|ok|okay|ya|pues|mejor)\s+)*(?:cierr\w*|cerr\w*|termin\w*|no+)(?:\s+(?:la|mi|orden|pedido|por favor|gracias|ya))*$/;
 const NO_QUIERO = /^(?:(?:ok|ay|oh|yo|pero|es que|mm+)\s+)*(?:no|ya no)\s+(?:quiero|queria|deseo)\s+(.+?)(?:\s+ya)?(?:\s+((?:mejor|pero|quiero|dame|agrega|pon)\b.+))?$/;
 const NO_OFERTA = /^(?:(?:mm+|yo|ok|okay|bueno|pues|va|si|ay|oh|eh|ahorita|ahora|por|mejor|ya|gracias|disculpa)\s+)*(?:no+|nop|nel|nada|ningun[ao]?)(?:\s+(?:no|gracias|muchas|ok|okay|asi|nada|mas|ya|ahorita|ahora|por|favor|el|momento|esta|estoy|bien|solo|eso|es|seria|todo|la|lo|quiero|deseo|necesito|ningun[ao]?|bebida|botana|gusta|con|agregues|pongas|me|le))*$/;
-const ACEPTA = /^(?:si+|sip|simon|claro(?:\s+que\s+si)?|ok|okay|va|sale|bueno|por\s+favor|es[ae]|un[ao]?|dos|tres|cuatro|cinco|\d+|dame|quiero|anota(?:me|la)?|pon(?:me|la)?|yes|sure)\b/;
-const RELLENO = /\b(?:si+|sip|simon|claro|que|ok|okay|va|sale|bueno|por|favor|porfa|gracias|es[ae]|un[ao]?|dos|tres|cuatro|cinco|seis|\d+|dame|quiero|anota(?:me|la)?|pon(?:me|la)?|me|la|lo|las|los|de|mas|yes|sure|please|one|two)\b/g;
+const ACEPTA = /^(?:si+|sip|simon|claro(?:\s+que\s+si)?|ok|okay|va|sale|bueno|por\s+favor|es[ae]|un[ao]?|dos|tres|cuatro|cinco|\d+|dame|quiero|anota(?:me|la)?|pon(?:me|la|mela|le)?|agrega(?:me|la|mela|le)?|suma(?:me|la|mela|le)?|echa(?:me|la|mela|le)?|pues|andale|orale|yes|sure)\b/;
+const RELLENO = /\b(?:si+|sip|simon|claro|que|ok|okay|va|sale|bueno|por|favor|porfa|gracias|es[ae]|un[ao]?|dos|tres|cuatro|cinco|seis|\d+|dame|quiero|anota(?:me|la)?|pon(?:me|la|mela|le)?|agrega(?:me|la|mela|le)?|suma(?:me|la|mela|le)?|echa(?:me|la|mela|le)?|pues|andale|orale|me|la|lo|las|los|de|mas|yes|sure|please|one|two)\b/g;
 function procesar_(texto){
   texto = String(texto || '').trim(); if (!texto) return;
   chat.push({q:'yo', t:texto}); silencios = 0;
@@ -1309,6 +1186,8 @@ function procesar_(texto){
         if (ES_SI.test(t2)) return enviar(true);
       }
     }
+    // Para llevar y a domicilio NOVA no pregunta el pago, pero si lo dicen aquí («en efectivo») se anota y se sigue confirmando.
+    if (M.serv !== 'aqui'){ const p = pagoDichoEn(t2); if (p && p !== DESPUES && p !== M.pago && t2.split(' ').length <= 6 && !/\bno\b/.test(t2)){ M.pago = p; return cerrar('Claro. '); } }
     if (ES_SI.test(t2) || SI_MANDA.test(t2) || (CIERRA.test(texto) && t2.split(' ').length <= 4)) return enviar();
     M.pide = '';
     const sinNo = t2.replace(/^(?:no+|nop|nel)\b\s*/, '');
@@ -1431,6 +1310,33 @@ function anotar(pedido, notaPend, antes, noHay){
   if (vacio && cuenta().items.length && sigo && !sigo.chica){ sigo.chica = true; sigo.pregunta = false; recordar(); }
   decirNova((antes || '') + (hechos.length ? 'Agregué ' + lista(hechos) + conNota + '. ' : 'Anotado. ') + (noHay || '') + despues(notaPend));
 }
+// Lo que la persona tocó en el menú: ya está en el carrito, y NOVA lo cuenta como si se lo hubieran dicho.
+function delMenu(items){
+  if (apagada || !items || !items.length || M.enviando) return;
+  const i = items[0], n = sinNumero(i.nombre), que = items.length + ' ' + (i.variante && (i.variantesDisp || []).length > 1 ? conOpcion(n, i.variante) : n);
+  // Si justo estaba preguntando la opción de ese producto, ya quedó contestada.
+  if (pendientes.length && pendientes[0].p.kw.test(norm(n))) pendientes.shift();
+  if (cuenta().items.length === items.length && sigo && !sigo.chica){ sigo.chica = true; sigo.pregunta = false; recordar(); }
+  chat.push({q:'yo', t:'Toqué en el menú: ' + que}); ultimos = items.slice(); ofrecida = null; pideNota = false; tropiezos = silencios = 0;
+  const dicho = 'Agregué ' + que + '. ';
+  if (M.pide === 'borrar') M.pide = '';
+  // NOVA cerrada: no habla ni se abre; lo anota para cuando vuelvan. A media confirmación, repite su pregunta.
+  if (!abierta){ if (!M.pide || M.soloNombre) chat.push({q:'nova', t:dicho + despues()}); else porRepetir = dicho; return; }
+  if (M.pide && !M.soloNombre) return cerrar(dicho);
+  decirNova(dicho + despues());
+}
+let porRepetir = '';
+window.addEventListener('tt:del-menu', e => { try { delMenu(e.detail && e.detail.items); } catch (x) {} });
+// Una línea siempre a la vista con lo que lleva la orden; al tocarla se abre el carrito.
+function llevaEl(){
+  if (!cuenta().items.length || document.getElementById('nvo-fondo') || M.pide === 'confirma') return null;
+  return el('button', {type:'button', class:'nvo-lleva', 'aria-label':'Ver tu orden: ' + loQueLleva() + ', ' + money(total()), onclick:() => { try { if (window.abrirCarrito) window.abrirCarrito(); } catch (e) {} }},
+    el('span', {class:'nvo-lleva-q'}, el('small', {}, 'Tu orden'), el('span', {}, loQueLleva())), el('b', {}, money(total())), el('span', {class:'nvo-lleva-v'}, 'Ver'));
+}
+window.addEventListener('tt:carrito', () => {
+  const c = raiz && raiz.querySelector('.nvo-panel .nvo-cab'); if (!c) return;
+  const v = raiz.querySelector('.nvo-lleva'), n = verTomadas ? null : llevaEl(); if (v) v.remove(); if (n) c.after(n);
+});
 // Lo que NOVA pregunta después de anotar: la opción que falta, cómo quiere la torta, o si es todo.
 function despues(notaYa){
   if (pendientes.length) return preguntaOpcion();
@@ -1563,6 +1469,7 @@ function mostrar(si, toque){
   abierta = si;
   if (si) medirHueco();
   if (!si){ continua = false; M.ubicando = false; clearTimeout(espera); if (escuchando) try { rec.stop(); } catch (e) {} if (window.speechSynthesis) speechSynthesis.cancel(); }
+  else if (porRepetir){ const d = porRepetir; porRepetir = ''; cerrar(d); }
   else if (!chat.length) chat.push({q:'nova', t:APERTURAS[Math.floor(Math.random() * APERTURAS.length)](buenas())});
   pintar();
   if (si && toque && !saludoDicho && voz && window.speechSynthesis && chat.length === 1 && chat[0].q === 'nova'){ saludoDicho = true; hablar(chat[0].t); }
@@ -1580,7 +1487,9 @@ function formaEl(o, yo){
   return el('div', {class:'nvo-pago'}, titulo,
     el('div', {class:'nvo-dato'}, el('span', {}, el('b', {}, c.dato), c.dueno && el('small', {}, 'A nombre de ' + c.dueno)), el('button', {type:'button', class:'nvo-op', onclick:() => copiarDato(c.copia)}, o.copiado ? 'Copiado' : 'Copiar')),
     el('span', {class:'nvo-pago-d nvo-pago-n'}, 'Envía ' + (t ? money(t) : 'el total') + ' y pon en la nota: orden #' + o.ticket + '.'),
-    c.liga && t ? el('a', {class:'nvo-op', href:c.liga(t), target:'_blank', rel:'noopener noreferrer'}, 'Abrir ' + o.forma) : null,
+    // Al abrir la app, la cuenta queda copiada: a veces Cash App abre en su inicio, sin decir a quién pagar.
+    c.liga && t ? el('a', {class:'nvo-op', href:c.liga(t), target:'_blank', rel:'noopener noreferrer', onclick:() => { o.abrioApp = true; copiarDato(c.copia); }}, 'Abrir ' + o.forma) : null,
+    c.liga && t && o.abrioApp ? el('div', {class:'nvo-pago-d nvo-sin-datos'}, el('b', {}, '¿No te salió a quién pagar?'), el('ol', {}, el('li', {}, 'En ' + o.forma + ' escribe ' + money(t) + ' y toca «Pay» o «Pagar».'), el('li', {}, 'En «To» o «Para» pega ' + c.dato + ' (ya está copiado).'), el('li', {}, 'Revisa el nombre y envía.'))) : null,
     el('button', {type:'button', class:'nvo-op nvo-si', onclick:yo('Ya envié el pago', yaEnvie)}, 'Ya envié el pago'), cambiar);
 }
 // El pago dentro del aviso del pedido: las formas de pago, los datos para enviarlo o la guía de la tarjeta.
@@ -1738,6 +1647,7 @@ function pintar(){
     el('section', {class:'nvo-panel' + (sigo && !sigo.chica && (puedePagar(sigo) || sigo.pagada) ? ' nvo-guiando' : ''), role:'dialog', 'aria-label':'NOVA toma tu orden'},
       el('div', {class:'nvo-cab'}, el('b', {}, 'NOVA ', el('small', {}, 'toma tu orden')), el('button', {type:'button', class:'nvo-x', 'aria-label':'Cerrar NOVA', onclick:() => mostrar(false)}, FRENTE ? 'Ver menú' : '✕')),
       verTomadas ? tomadasEl() : null,
+      !verTomadas && llevaEl(),
       !verTomadas && sigo && vivoEl(),
       !verTomadas && el('div', {class:'nvo-chat', 'aria-live':'polite'}, chat.slice(-30).map(m => el('div', {class:'nvo-b ' + (m.q === 'yo' ? 'yo' : 'nova')}, m.t))),
       aviso && el('p', {class:'nvo-aviso', role:'status'}, aviso),
@@ -1815,6 +1725,9 @@ button.nvo-sello[aria-expanded="true"]{background:#2A2A2A;border-color:rgba(255,
 button.nvo-sello:focus-visible{outline:2px solid #fff;outline-offset:2px}
 button.nvo-sello.nvo-flota{position:fixed;right:14px;bottom:88px;z-index:160;padding:.7rem 1rem;border-radius:999px;font-size:.95rem;box-shadow:0 8px 24px rgba(0,0,0,.45)}
 #nova-ordenar .nvo-panel{position:fixed;right:10px;bottom:var(--nvo-abajo,84px);z-index:160;width:min(370px,calc(100vw - 20px));max-height:min(var(--nvo-alto,72vh),560px);display:flex;flex-direction:column;background:#1C1C1C;border:1px solid rgba(255,90,0,.45);border-radius:16px;box-shadow:0 18px 50px rgba(0,0,0,.6);color:#fff;overflow:hidden}
+#nova-ordenar .nvo-lleva{display:flex;flex-shrink:0;align-items:center;gap:.7rem;width:100%;min-height:46px;padding:.35rem .9rem;border:none;border-bottom:1px solid rgba(255,255,255,.08);background:#1F1A17;color:#fff;text-align:left;cursor:pointer;font:inherit}
+.nvo-lleva-q{flex:1 1 auto;min-width:0}.nvo-lleva-q small{display:block;color:#bbb;font-size:.72rem;line-height:1.2}.nvo-lleva-q span{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:.88rem;line-height:1.3}
+.nvo-lleva b{color:#FF7A33;font-size:1rem}.nvo-lleva-v{font-size:.82rem;text-decoration:underline}
 #nova-ordenar .nvo-cab{display:flex;flex-shrink:0;align-items:center;justify-content:space-between;padding:.65rem .9rem;background:#141414;border-bottom:1px solid rgba(255,255,255,.08)}
 #nova-ordenar .nvo-cab b{color:#FF7A33;font-size:1rem}#nova-ordenar .nvo-cab small{color:#aaa;font-weight:600}
 #nova-ordenar .nvo-x{background:none;border:none;color:#bbb;font-size:1.1rem;cursor:pointer;padding:.25rem .5rem}
@@ -1879,6 +1792,7 @@ button.nvo-sello .nvo-sello-o:not(:empty){margin-left:.1rem;padding:.08rem .4rem
 .fe{background:#14532D}.ft{background:#1E3A8A}.fc{background:#00D64F;color:#05230F}.fz{background:#6D1ED4;color:#fff}
 @media (max-width:360px){.nvo-pago .nvo-forma{gap:.35rem;padding:.35rem}.nvo-forma-i{width:26px;height:26px;border-radius:7px;font-size:.9rem}.nvo-forma b{font-size:.82rem}.nvo-forma small{font-size:.7rem}}
 .nvo-dato{flex:1 1 100%;display:flex;align-items:center;justify-content:space-between;gap:.6rem;padding:.5rem .5rem .5rem .75rem;background:#111;border-radius:10px}
+.nvo-pago .nvo-sin-datos{flex:1 1 100%}.nvo-sin-datos b{color:#fff}.nvo-sin-datos ol{margin:.3rem 0 0;padding-left:1.2rem}
 .nvo-dato b{font-size:1.1rem;overflow-wrap:anywhere;user-select:all}
 .nvo-pago .nvo-dato .nvo-op{flex:none;min-height:44px;min-width:84px}
 .nvo-pago-t{flex:1 1 100%;display:flex;flex-wrap:wrap;align-items:baseline;gap:.2rem .5rem}
@@ -1949,6 +1863,6 @@ function iniciar(){
   let n = 0; const t = setInterval(() => { envolver(); if (++n > 40 || (window.enviarTodasLasCuentas && window.enviarTodasLasCuentas._nova)) clearInterval(t); }, 250);
 }
 // Para pruebas: permite manejar a NOVA desde la consola o desde una página de prueba.
-window._novaOrdenar = {decir:procesar, abrir:() => mostrar(true), chat:() => chat.slice(), cierre:() => ({...M}), siguiendo:() => sigo && {...sigo, fin:!!sigo.fin, doc:!!sigo.doc, comp:!!(sigo.comp && sigo.comp.url)}, comprobante:() => sigo && sigo.doc ? datosComprobante(sigo) : null};
+window._novaOrdenar = {decir:procesar, abrir:() => mostrar(true), chat:() => chat.slice(), cierre:() => ({...M}), siguiendo:() => sigo && {...sigo, fin:!!sigo.fin, doc:!!sigo.doc, comp:!!(sigo.comp && sigo.comp.url)}, comprobante:() => sigo && sigo.doc ? IMG().datos(sigo) : null};
 if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', iniciar); else iniciar();
 })();

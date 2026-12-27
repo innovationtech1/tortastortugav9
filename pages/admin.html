@@ -613,7 +613,8 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
 
 <script src="../js/estados.js?v=1788145000"></script>
 <script src="../js/cobros.js?v=1"></script>
-<script src="../js/comprobante-wa.js?v=1"></script>
+<script src="../js/comprobante-img.js?v=1"></script>
+<script src="../js/comprobante-wa.js?v=2"></script>
 <script type="module">
     import { db } from '../js/firebase-config.js';
 
@@ -887,8 +888,8 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
         </div>
     </div>`}
 
-    ${TTComprobante.sePuede(p) ? `<a class="tt-wa-fila" href="${TTCobros.limpio(TTComprobante.enlace(p))}" target="_blank" rel="noopener noreferrer" onclick="anotarWA('${p.id}')"
-       style="margin-top:6px;justify-content:center;padding:7px 10px;background:rgba(37,211,102,.12);border:1px solid rgba(37,211,102,.4);color:#25D366;border-radius:8px;font-size:0.78rem;font-weight:700;display:flex;align-items:center;text-decoration:none;">${p.comprobanteWA ? 'Volver a mandar comprobante' : 'Comprobante por WhatsApp'}</a>` : ''}
+    ${TTComprobante.sePuede(p) ? `<button type="button" class="tt-wa-fila" onclick="mandarWA('${p.id}')"
+       style="margin-top:6px;justify-content:center;padding:7px 10px;background:rgba(37,211,102,.12);border:1px solid rgba(37,211,102,.4);color:#25D366;border-radius:8px;font-size:0.78rem;font-weight:700;display:flex;align-items:center;text-decoration:none;">${p.comprobanteWA ? 'Volver a mandar comprobante' : 'Comprobante por WhatsApp'}</button>` : ''}
     ${p.ubicacionCliente ? `
     <div style="margin-top:8px;padding:9px 11px;background:rgba(59,130,246,.08);border:1px solid rgba(59,130,246,.25);border-radius:10px;">
         ${(p.ubicacionCliente.direccion || p.direccionLegible) ? `<div class="adm-dir" style="font-size:.8rem;color:#eee;margin-bottom:5px;">🏠 ${TTCobros.limpio(p.ubicacionCliente.direccion || p.direccionLegible)}</div>` : ''}
@@ -1164,6 +1165,7 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
     let currentOrderId = null;
     window.abrirCaja = (id, ticket, total) => { currentOrderId = id; document.getElementById('caja-ticket-id').textContent = '#' + ticket; document.getElementById('caja-total-monto').textContent = total; document.getElementById('caja-modal').classList.add('active'); };
     window.cerrarCaja = () => { document.getElementById('caja-modal').classList.remove('active'); currentOrderId = null; };
+    window.mandarWA = id => { const p = pedidosDB.find(x => x.id === id); if (p) TTComprobante.ofrecer(p, () => anotarWA(id), true); };
     window.anotarWA = id => { let q = ''; try { q = sessionStorage.getItem('tt_cajero_nombre') || ''; } catch(e) {} return updateDoc(doc(db, 'pedidos', id), TTComprobante.marca(q || 'admin')).catch(() => {}); };
     window.procesarPago = async (metodoReal) => {
         if(!currentOrderId) return;

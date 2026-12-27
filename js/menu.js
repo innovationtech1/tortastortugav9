@@ -311,6 +311,8 @@ function agregarAlCarrito(p, pid, idx, cantidad) {
     window._lastAddedCuenta = ca.id;
     if (window.renderCuentasTabs) window.renderCuentasTabs();
     if (window.renderCartItems) window.renderCartItems();
+    // NOVA lleva la cuenta también de lo que se toca aquí.
+    window.dispatchEvent(new CustomEvent('tt:del-menu', { detail: { items: ca.items.slice(-cantidad) } }));
 }
 function crearCard(p) {
     window._cardCounter = (window._cardCounter || 0) + 1;
