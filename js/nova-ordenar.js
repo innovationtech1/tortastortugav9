@@ -360,6 +360,9 @@ const SI_P = '(?:si+|sip|simon|claro que si|claro|es correcto|esta correcto|corr
 const TODO_P = '(?:(?:ya\\s+)?(?:eso\\s+)?(?:es|seria)\\s+todo|nada\\s+mas|solo\\s+eso)';
 const MANDA_P = '(?:(?:ya|pues|entonces|ahora|nova|por favor)\\s+)*(?:(?:me\\s+)?(?:puedes|podrias|puede|podria)\\s+|(?:quiero|quisiera|necesito)\\s+)?(?:manda(?:rl[ao]|r|l[ao]|mel[ao]|me)?|mande(?:l[ao])?|envia(?:rl[ao]|r|l[ao]|mel[ao])?|envie(?:l[ao])?|pasa(?:rl[ao]|l[ao])|que\\s+(?:salga|se\\s+vaya))(?:\\s+(?:ya|ahora|de\\s+una\\s+vez))?(?:\\s+(?:mi|la|el|esa|esta|ese|este)\\s+(?:orden|pedido))?(?:\\s+(?:a|para|con)\\s+(?:la\\s+)?cocina)?';
 const COLA_P = '(?:\\s+(?:por favor|porfa|gracias|nova))*';
+// «Ok, sería todo», «no, es todo por ahora, gracias», «ya terminé mi orden»: terminó de pedir. Toda la frase tiene que
+// ser eso; si trae un producto («una vegana y sería todo»), sigue el camino de siempre.
+const TERMINE = new RegExp('^(?:(?:' + SI_P + '|no+|bueno|listo|pues|entonces|ya|y|creo que|gracias)\\s+)*(?:(?:(?:con\\s+)?eso\\s+)?(?:es|seria|sera|son|serian)\\s+(?:todo|todos|todas)(?:\\s+lo\\s+que\\s+(?:quiero|queria|necesito|pido|ordeno|(?:voy|vamos)\\s+a\\s+(?:ordenar|pedir|querer|llevar)))?|nada\\s+mas(?:\\s+eso)?|(?:solo|nomas|solamente)\\s+eso|con\\s+eso(?:\\s+(?:esta\\s+bien|es\\s+suficiente|basta|ya))?|(?:ya\\s+)?termine(?:\\s+(?:(?:con\\s+)?(?:mi|la)\\s+(?:orden|pedido)|de\\s+(?:ordenar|pedir)))?|that\\s+(?:s|is|will\\s+be|would\\s+be)\\s+(?:all|it))(?:\\s+(?:por favor|porfa|muchas gracias|gracias|nova|por (?:el momento|ahora|hoy)))*$');
 // Un «no» al principio solo cuenta como «nada más» si sigue «es todo» («no, es todo, mándala»). «No mande», «no la
 // mandes», «todavía no» son lo contrario: la orden NO sale.
 const SI_MANDA = new RegExp('^(?:no\\s+(?=' + TODO_P + '\\s))?(?:(?:' + SI_P + '|' + TODO_P + ')\\s+)*' + MANDA_P + COLA_P + '$');
@@ -1104,6 +1107,7 @@ function procesar_(texto){
   if (pagoDicho(texto)) return;
   // Una orden nueva después de una ya entregada o cancelada: el aviso de la anterior se quita.
   if (sigo && terminado(sigo.estado)) dejarDeSeguir();
+  if (!M.pide && TERMINE.test(limpio(texto))) texto = 'es todo';
   const CAT = catalogo(); let tn = norm(texto);
   // ── El cierre: lo que NOVA preguntó y el cliente contesta ──
   // «Mejor para llevar»: si NOVA estaba con lo de la entrega a domicilio, el cambio se respeta.
