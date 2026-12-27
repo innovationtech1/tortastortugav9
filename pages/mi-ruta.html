@@ -582,7 +582,7 @@ function render(pedidos) {
     cont.innerHTML = pedidos.map(p => {
         const pago = metodoPagoInfo(p);
         const folio = p.codigoOrden || (p.id ? p.id.slice(-4).toUpperCase() : (p.folioStr||''));
-        const dir = p.ubicacionCliente && p.ubicacionCliente.direccion ? p.ubicacionCliente.direccion : '';
+        const dir = dirDe(p);
         const lat = p.ubicacionCliente && p.ubicacionCliente.lat;
         const lng = p.ubicacionCliente && p.ubicacionCliente.lng;
         const mapsUrl = (lat && lng) ? 'https://www.google.com/maps?q='+lat+','+lng
@@ -603,7 +603,7 @@ function render(pedidos) {
               '<div class="pc-total">'+(p.total||'')+'</div>' +
             '</div>' +
             (p.telefono ? '<div class="pc-linea">📞 <a href="tel:'+p.telefono+'" style="color:#5B9BFF;">'+p.telefono+'</a></div>' : '') +
-            (dir ? '<div class="pc-linea">📍 '+dir+'</div>' : '') +
+            ((dir || mapsUrl) ? '<div class="pc-linea pc-dir">📍 <a href="'+mapsUrl+'" target="_blank" rel="noopener noreferrer" style="color:#5B9BFF;">'+(dir || 'Ver ubicación en el mapa')+'</a></div>' : '') +
             (p.horarioEntregaEtiqueta ? '<div class="pc-linea">🕐 '+p.horarioEntregaEtiqueta+'</div>' : '') +
             (itemsTxt.length ? '<div class="pc-linea" style="flex-direction:column;gap:.1rem;margin-top:.4rem;text-align:center;align-items:center;">'+
                 itemsTxt.map(function(it){ return '<div>• '+it+'</div>'; }).join('')+'</div>' : '') +
@@ -819,7 +819,7 @@ window.abrirEntrega = function(pedidoId) {
     _pedidoAbierto = p;
 
     const folio = p.folioStr || (p.id ? p.id.slice(-4).toUpperCase() : '');
-    const dir = p.ubicacionCliente && p.ubicacionCliente.direccion ? p.ubicacionCliente.direccion : '';
+    const dir = dirDe(p);
     const lat = p.ubicacionCliente && p.ubicacionCliente.lat;
     const lng = p.ubicacionCliente && p.ubicacionCliente.lng;
 
@@ -927,6 +927,24 @@ window.marcarEnCamino = async function() {
     }
 };
 
+// La dirección del cliente: la que dictó, la que se guardó al aceptar o, si solo mandó su GPS, la calle más cercana
+// (se busca una vez y se guarda en memoria). Sin caracteres que rompan la página.
+const _callePorPunto = {};
+function dirDe(p) {
+    const u = p.ubicacionCliente || {}, limpia = t => String(t || '').replace(/[<>&"']/g, ' ').trim();
+    const dir = limpia(u.direccion) || limpia(p.direccionLegible);
+    if (dir || !u.lat || !u.lng) return dir;
+    const k = u.lat + ',' + u.lng;
+    if (_callePorPunto[k] === undefined) {
+        _callePorPunto[k] = '';
+        fetch('https://nominatim.openstreetmap.org/reverse?format=json&zoom=18&addressdetails=1&lat=' + encodeURIComponent(u.lat) + '&lon=' + encodeURIComponent(u.lng), { headers: { 'Accept-Language': 'es' } })
+            .then(r => r.json()).then(j => { const a = j.address || {};
+                _callePorPunto[k] = limpia([((a.house_number || '') + ' ' + (a.road || a.pedestrian || '')).trim(), a.neighbourhood || a.suburb, a.city || a.town].filter(Boolean).join(', ')).slice(0, 120);
+                if (_callePorPunto[k]) document.querySelectorAll('.pc-dir a').forEach(e => { if (e.href.includes('q=' + k)) e.textContent = _callePorPunto[k]; });
+            }).catch(() => {});
+    }
+    return _callePorPunto[k];
+}
 window.anotarWA = id => updateDoc(doc(db, 'pedidos', id), TTComprobante.marca(miNombre || miId)).catch(() => {});
 
 window.cobrarEntrega = async function(metodo) {

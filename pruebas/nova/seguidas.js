@@ -8,23 +8,23 @@ const ORD = STAFF ? [
   [['dos kids', 'es todo', 'no gracias', 'María', 'para comer aquí', 'efectivo', 'sí'], 'María'],
   [['una torta de pavo doble sin cebolla', 'es todo', 'no', 'Pedro', 'para llevar', 'sí'], 'Pedro'],
   [['una vegana y una coca', 'con todo', 'es todo', 'no', 'Ana', 'para llevar', 'sí'], 'Ana'],
-  [['una michelada sola', 'es todo', 'Luis', 'para comer aquí', 'efectivo', 'sí'], 'Luis'],
+  [['una michelada sola', 'es todo', 'no', 'Luis', 'para comer aquí', 'efectivo', 'sí'], 'Luis'],
   [['una original sencilla partida a la mitad', 'es todo', 'no', 'Rosa', 'para llevar', 'sí'], 'Rosa'],
   [['tres originales doble', 'con todo', 'es todo', 'no', 'Beto', 'para llevar', 'sí'], 'Beto'],
   [['una torta de camarón sencilla', 'sin tomate', 'es todo', 'no', 'Lupe', 'para comer aquí', 'efectivo', 'sí'], 'Lupe'],
   [['una special double t', 'con todo', 'es todo', 'no', 'Memo', 'para llevar', 'sí'], 'Memo'],
-  [['una kids y una botana japonesa grande', 'es todo', 'Sara', 'para llevar', 'sí'], 'Sara'],
+  [['una kids y una botana japonesa grande', 'es todo', 'no', 'Sara', 'para llevar', 'sí'], 'Sara'],
 ] : [
   [['una original triple', 'con todo', 'es todo', 'no', 'Juan', 'para llevar', 'sí'], 'Juan'],
   [['dos kids', 'es todo', 'no gracias', 'para comer aquí', '210 555 1234', 'efectivo', 'sí'], 'Juan'],
   [['una torta de pavo doble sin cebolla', 'es todo', 'no', 'para llevar', 'no, a nombre de Pedro', 'sí'], 'Pedro'],
   [['una vegana y una coca', 'con todo', 'es todo', 'no', 'para llevar', 'sí'], 'Juan'],
-  [['una michelada sola', 'es todo', 'para comer aquí', 'efectivo', 'sí'], 'Juan'],
+  [['una michelada sola', 'es todo', 'no', 'para comer aquí', 'efectivo', 'sí'], 'Juan'],
   [['una original sencilla partida a la mitad', 'es todo', 'no', 'para llevar', 'sí'], 'Juan'],
   [['tres originales doble', 'con todo', 'es todo', 'no', 'para llevar', 'sí'], 'Juan'],
   [['una torta de camarón sencilla', 'sin tomate', 'es todo', 'no', 'para comer aquí', 'efectivo', 'sí'], 'Juan'],
   [['una special double t', 'con todo', 'es todo', 'no', 'para llevar', 'sí'], 'Juan'],
-  [['una kids y una botana japonesa grande', 'es todo', 'para llevar', 'sí'], 'Juan'],
+  [['una kids y una botana japonesa grande', 'es todo', 'no', 'para llevar', 'sí'], 'Juan'],
 ];
 (async () => {
   const srv = await servidor(), base = 'http://127.0.0.1:' + srv.address().port, browser = await chromium.launch();

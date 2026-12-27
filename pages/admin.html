@@ -891,10 +891,11 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
        style="margin-top:6px;justify-content:center;padding:7px 10px;background:rgba(37,211,102,.12);border:1px solid rgba(37,211,102,.4);color:#25D366;border-radius:8px;font-size:0.78rem;font-weight:700;display:flex;align-items:center;text-decoration:none;">${p.comprobanteWA ? 'Volver a mandar comprobante' : 'Comprobante por WhatsApp'}</a>` : ''}
     ${p.ubicacionCliente ? `
     <div style="margin-top:8px;padding:9px 11px;background:rgba(59,130,246,.08);border:1px solid rgba(59,130,246,.25);border-radius:10px;">
-        <a href="https://www.google.com/maps?q=${p.ubicacionCliente.lat},${p.ubicacionCliente.lng}" target="_blank"
+        ${(p.ubicacionCliente.direccion || p.direccionLegible) ? `<div class="adm-dir" style="font-size:.8rem;color:#eee;margin-bottom:5px;">🏠 ${TTCobros.limpio(p.ubicacionCliente.direccion || p.direccionLegible)}</div>` : ''}
+        <a href="${p.ubicacionCliente.lat ? `https://www.google.com/maps?q=${p.ubicacionCliente.lat},${p.ubicacionCliente.lng}` : `https://www.google.com/maps/search/${encodeURIComponent(p.ubicacionCliente.direccion || '')}`}" target="_blank"
            style="color:#3B82F6;font-family:inherit;font-size:0.8rem;font-weight:700;text-decoration:none;display:inline-flex;align-items:center;gap:5px;">
            <span>🗺️</span> Ver ubicación en mapa</a>
-        <div style="font-size:0.72rem;color:#25D366;margin-top:5px;font-weight:600;">✅ Recibida (±${p.ubicacionCliente.precision||'?'}m)</div>
+        <div style="font-size:0.72rem;color:#25D366;margin-top:5px;font-weight:600;">${p.ubicacionCliente.lat ? `✅ Recibida${p.ubicacionCliente.precision ? ` (±${p.ubicacionCliente.precision}m)` : ''}` : '✅ Dirección dictada'}</div>
         ${p.referenciaCliente ? `<div style="font-size:0.75rem;color:#FBB724;margin-top:4px;">📌 ${p.referenciaCliente}</div>` : ''}
         ${p.repartidorId ? `<button onclick="abrirMapaVivo('${p.id}')"
            style="width:100%;margin-top:8px;padding:7px 10px;background:rgba(255,90,0,.12);border:1px solid rgba(255,90,0,.4);color:#FF5A00;border-radius:8px;font-family:inherit;font-size:0.78rem;font-weight:700;cursor:pointer;display:inline-flex;align-items:center;justify-content:center;gap:5px;">
