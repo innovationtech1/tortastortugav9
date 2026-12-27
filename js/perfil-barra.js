@@ -170,7 +170,8 @@ window.textoItemAgrupado = function(g, opts) {
         } else {
             // Menú de CLIENTE — más simple
             items = [
-                ['🏠', 'Inicio', _raiz() + 'index.html', false],
+                ['🏠', 'Inicio', _raiz() + 'index.html?inicio=1', false],
+                ['🎙️', 'NOVA', _raiz() + 'ordenar.html?con=nova', false],
                 ['🐢', 'Menú', _raiz() + 'ordenar.html', false],
                 ['🛍️', 'Mi Orden', _base() + 'mi-pedido.html', false],
                 ['⭐', 'Mis Puntos', _raiz() + 'perfil.html', false],

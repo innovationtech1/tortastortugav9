@@ -152,6 +152,11 @@ window._pendingItem = window._pendingItem || null;
     var cliTs = parseInt(_leerSesOrd('tt_cliente_ts') || '0');
     var hayCliente = !!(cliNombre && (Date.now() - cliTs < VEINTE_MIN));
 
+    // NOVA al frente (?con=nova): quien no tiene sesión ordena como invitado, sin registrarse.
+    if (!hayCliente && !hayStaff && !_leerSesOrd('tt_emp_id') && !_leerSesOrd('tt_cajero_nombre') && /[?&]con=nova(&|$)/.test(location.search)) {
+        window._clienteActivo = { nombre: '', telefono: '', invitado: true };
+    }
+
     // Si hay cliente logueado (sin sesion de staff), precargar su nombre/telefono
     // en el formulario para dejar claro "quien esta ordenando" y evitar que lo
     // vuelva a escribir.
@@ -2240,7 +2245,7 @@ html { -webkit-text-size-adjust: 100%; }
     </div>
 </div>
 
-<script type="module" src="js/app.js?v=1798400100"></script>
+<script type="module" src="js/app.js?v=1798400200"></script>
 <script>
 function editarItemCuenta(idx) {
     var cs = window._cuentasSys;
@@ -3756,7 +3761,7 @@ document.addEventListener('click', function(e) {
 </div>
 
 <script src="js/tt-alert.js"></script>
-<script src="js/perfil-barra.js?v=1798400000"></script>
+<script src="js/perfil-barra.js?v=1798400200"></script>
 <button type="button" id="barra-orden" hidden onclick="abrirCarrito()"><span class="bo-n"></span><span>Ver mi orden</span><span class="bo-t"></span></button>
 <script>
 // Barra «Ver mi orden»: cuántos productos lleva y cuánto va, siempre a la mano mientras se escoge.
@@ -4432,7 +4437,7 @@ window.cartCompartirUbicacion = function() {
     }
 
     function init() {
-        if (!esClienteGuia()) return;
+        if (!esClienteGuia() || /[?&]con=nova(&|$)/.test(location.search)) return;
         // Solo la primera vez en este aparato
         try { if (localStorage.getItem('tt_guia_vista')) return; localStorage.setItem('tt_guia_vista', '1'); } catch(e) {}
         setTimeout(mostrarGuia, 800);
@@ -4691,6 +4696,6 @@ window.enviarTicketPOS = function() {
 };
 </script>
 <!-- NOVA toma la orden por voz y la mete en este mismo carrito. Sale para todos; en un aparato se apaga con ?nova=0 -->
-<script src="js/nova-ordenar.js?v=9" defer></script>
+<script src="js/nova-ordenar.js?v=10" defer></script>
 </body>
 </html>

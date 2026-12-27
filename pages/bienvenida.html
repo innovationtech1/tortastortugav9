@@ -98,7 +98,7 @@ html { -webkit-text-size-adjust: 100%; }
 
         <div class="opciones">
             <!-- CLIENTE -->
-            <a href="entrar.html" class="opcion-card cliente">
+            <a href="../ordenar.html?con=nova" class="opcion-card cliente">
                 <div class="opcion-head">
                     <div class="opcion-emoji">🛒</div>
                     <div>
@@ -142,7 +142,7 @@ html { -webkit-text-size-adjust: 100%; }
 
     // CLIENTE con sesión activa: ir DIRECTO al menú (no volver a pedir login)
     if (sesion.tipo === 'cliente') {
-        window.location.replace('../ordenar.html');
+        window.location.replace('../ordenar.html?con=nova');
         return;
     }
 
