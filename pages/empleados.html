@@ -535,7 +535,7 @@ html,body{min-height:100vh;background:var(--bg);color:var(--tx);font-family:'Out
       <div class="f"><label>Salario por hora ($) — opcional</label><input type="number" id="n-sal" placeholder="0.00" min="0" step="0.25"></div>
       <div class="f">
         <label>PIN de acceso (6 dígitos) *</label>
-        <input type="tel" id="n-pin" value="123456" placeholder="Ej: 123456" maxlength="6" style="letter-spacing:.3em;font-size:1.1rem;font-weight:700;">
+        <input type="tel" id="n-pin" value="" placeholder="6 números" maxlength="6" style="letter-spacing:.3em;font-size:1.1rem;font-weight:700;">
         <span class="ferr" id="e-npin"></span>
         <span class="fhint">El empleado usará su número EMP-001 + este PIN para entrar. Fácil de recordar.</span>
       </div>
@@ -920,23 +920,8 @@ setPersistence(auth, browserLocalPersistence).catch(function(e){
 });
 
 /* ─── ROLES ───────────────────────────────────── */
-/* ════════════════════════════════════════════════
-   CUENTA INICIAL DEL GERENTE
-   Se crea automaticamente la primera vez que alguien entra con
-   EMP-GERENTE + tu PIN real (ver campo "pin" abajo). Puedes cambiar
-   tu propio PIN despues desde "Editar perfil" una vez logueado —
-   hazlo pronto si este PIN ya no es privado.
-   ════════════════════════════════════════════════ */
-const GERENTE_INICIAL = {
-  email:    'emp-gerente@tortuga.local',   // número: EMP-GERENTE
-  password: 'EMP-GERENTE123456',           // número + PIN 123456
-  empId:    'EMP-GERENTE',
-  pin:      '123456',
-  nombre:   'Gerente',
-  apellido: 'Principal',
-  puesto:   'Gerente General',
-  rol:      'gerente',
-};
+// Un PIN que cualquiera probaría primero: todos iguales o números seguidos (también al revés).
+function pinFacil(p){ return /^(\d)\1+$/.test(p) || '01234567890'.includes(p) || '09876543210'.includes(p); }
 
 const ROLES = {
   gerente:   { nivel:4, label:'Gerente',      ico:'👑', css:'g' },
@@ -1022,61 +1007,6 @@ function actualizarTimers(now){
   }
 }
 
-/* ════════════════════════════════════════════════
-   SETUP INICIAL — crea la cuenta del gerente
-   si no existe en Firebase al cargar la app.
-   ════════════════════════════════════════════════ */
-async function setupInicial(){
-  try {
-    // Intentar login silencioso para ver si ya existe
-    const cred = await signInWithEmailAndPassword(auth,
-      GERENTE_INICIAL.email, GERENTE_INICIAL.password).catch(()=>null);
-
-    if(cred){
-      // Ya existe — verificar que tenga perfil Firestore
-      const snap = await getDoc(doc(db,'empleados', cred.user.uid));
-      if(!snap.exists()){
-        const empId = GERENTE_INICIAL.empId;
-        await setDoc(doc(db,'empleados', cred.user.uid),{
-          uid:cred.user.uid, empleadoId:empId,
-          nombre:GERENTE_INICIAL.nombre, apellido:GERENTE_INICIAL.apellido,
-          email:GERENTE_INICIAL.email, telefono:'2100000000',
-          puesto:GERENTE_INICIAL.puesto, rol:GERENTE_INICIAL.rol,
-          pin:GERENTE_INICIAL.pin,
-          salarioHora:0, estado:'activo',
-          creado:serverTimestamp(), turnoActivo:false
-        });
-      }
-      await signOut(auth); // volver a pantalla de login
-      return;
-    }
-
-    // No existe — crear cuenta nueva
-    const newCred = await createUserWithEmailAndPassword(auth,
-      GERENTE_INICIAL.email, GERENTE_INICIAL.password);
-    await updateProfile(newCred.user,{displayName:'Gerente Principal'});
-    await setDoc(doc(db,'empleados', newCred.user.uid),{
-      uid:newCred.user.uid, empleadoId:GERENTE_INICIAL.empId,
-      nombre:GERENTE_INICIAL.nombre, apellido:GERENTE_INICIAL.apellido,
-      email:GERENTE_INICIAL.email, telefono:'2100000000',
-      puesto:GERENTE_INICIAL.puesto, rol:GERENTE_INICIAL.rol,
-      pin:GERENTE_INICIAL.pin,
-      salarioHora:0, estado:'activo',
-      creado:serverTimestamp(), turnoActivo:false
-    });
-    await signOut(auth);
-    console.log('✅ Cuenta de gerente creada:', GERENTE_INICIAL.email);
-  } catch(e){
-    // Si el correo ya está en uso por otra cuenta, ignorar
-    if(e.code !== 'auth/email-already-in-use'){
-      console.warn('Setup inicial:', e.message);
-    }
-  }
-}
-
-// Ejecutar al cargar — con pequeño delay para que Firebase se inicialice
-setTimeout(setupInicial, 500);
-
 /* ─── AUTH STATE ──────────────────────────────── */
 onAuthStateChanged(auth, async u=>{
   // Si estamos en modo admin silencioso, ignorar este cambio
@@ -1085,26 +1015,6 @@ onAuthStateChanged(auth, async u=>{
     user=u;
     const s=await getDoc(doc(db,'empleados',u.uid));
     if(!s.exists()){
-      // Si es la cuenta del gerente, crear el perfil automáticamente
-      if(u.email === GERENTE_INICIAL.email){
-        const empId = GERENTE_INICIAL.empId;
-        await setDoc(doc(db,'empleados', u.uid),{
-          uid:u.uid, empleadoId:empId,
-          nombre:GERENTE_INICIAL.nombre, apellido:GERENTE_INICIAL.apellido,
-          email:GERENTE_INICIAL.email, telefono:'2100000000',
-          puesto:GERENTE_INICIAL.puesto, rol:GERENTE_INICIAL.rol,
-          pin:GERENTE_INICIAL.pin,
-          salarioHora:0, estado:'activo',
-          creado:serverTimestamp(), turnoActivo:false
-        });
-        // Recargar datos recién creados
-        const snap2 = await getDoc(doc(db,'empleados', u.uid));
-        empData = snap2.data();
-        rolActual   = empData.rol || 'gerente';
-        nivelActual = ROLES[rolActual]?.nivel || 4;
-        mostrarEmp();
-        return;
-      }
       // Fallback: buscar por email en empleados
       const qEmail = query(collection(db,'empleados'), where('email','==', u.email));
       const snapEmail = await getDocs(qEmail);
@@ -1281,18 +1191,18 @@ function renderPerfil(){
       </div>
       /* CAMBIO DE CONTRASENA */
       <div style="border-top:1px solid var(--bd);margin:.75rem 0 .75rem;padding-top:.75rem;">
-        <div style="font-size:.72rem;font-weight:800;color:var(--mu);letter-spacing:.05em;margin-bottom:.55rem;"><span id="pw-section-label">CAMBIAR CONTRASEÑA / PIN (opcional)</span></div>
+        <div style="font-size:.72rem;font-weight:800;color:var(--mu);letter-spacing:.05em;margin-bottom:.55rem;"><span id="pw-section-label">CAMBIAR PIN (opcional)</span></div>
         <div style="margin-bottom:.6rem;">
-          <div style="font-size:.72rem;color:var(--mu);margin-bottom:.25rem;" id="pw-new-label">Nueva contraseña o PIN</div>
+          <div style="font-size:.72rem;color:var(--mu);margin-bottom:.25rem;" id="pw-new-label">PIN nuevo</div>
           <div style="position:relative;">
-            <input type="password" id="edit-pw-new" placeholder="PIN (6 dígitos) o contraseña (mín 6)" style="width:100%;padding:.6rem 2.8rem .6rem .75rem;background:var(--sf3);border:1.5px solid var(--bd);border-radius:var(--rxs);color:var(--tx);font-family:inherit;font-size:.88rem;outline:none;" onfocus="this.style.borderColor='var(--primary)'" onblur="this.style.borderColor='var(--bd)'" oninput="checkPwMatch()">
+            <input type="password" id="edit-pw-new" placeholder="6 números" inputmode="numeric" maxlength="6" autocomplete="new-password" style="width:100%;padding:.6rem 2.8rem .6rem .75rem;background:var(--sf3);border:1.5px solid var(--bd);border-radius:var(--rxs);color:var(--tx);font-family:inherit;font-size:.88rem;outline:none;" onfocus="this.style.borderColor='var(--primary)'" onblur="this.style.borderColor='var(--bd)'" oninput="checkPwMatch()">
             <button type="button" onclick="togglePwEdit('edit-pw-new',this)" style="position:absolute;right:.6rem;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;font-size:.9rem;opacity:.5;">👁️</button>
           </div>
         </div>
         <div style="margin-bottom:.6rem;">
-          <div style="font-size:.72rem;color:var(--mu);margin-bottom:.25rem;">Confirmar nueva contraseña</div>
+          <div style="font-size:.72rem;color:var(--mu);margin-bottom:.25rem;">Repite el PIN nuevo</div>
           <div style="position:relative;">
-            <input type="password" id="edit-pw-confirm" placeholder="Repite la contraseña" style="width:100%;padding:.6rem 2.8rem .6rem .75rem;background:var(--sf3);border:1.5px solid var(--bd);border-radius:var(--rxs);color:var(--tx);font-family:inherit;font-size:.88rem;outline:none;" onfocus="this.style.borderColor='var(--primary)'" onblur="this.style.borderColor='var(--bd)'" oninput="checkPwMatch()">
+            <input type="password" id="edit-pw-confirm" placeholder="Repite los 6 números" inputmode="numeric" maxlength="6" autocomplete="new-password" style="width:100%;padding:.6rem 2.8rem .6rem .75rem;background:var(--sf3);border:1.5px solid var(--bd);border-radius:var(--rxs);color:var(--tx);font-family:inherit;font-size:.88rem;outline:none;" onfocus="this.style.borderColor='var(--primary)'" onblur="this.style.borderColor='var(--bd)'" oninput="checkPwMatch()">
             <button type="button" onclick="togglePwEdit('edit-pw-confirm',this)" style="position:absolute;right:.6rem;top:50%;transform:translateY(-50%);background:none;border:none;cursor:pointer;font-size:.9rem;opacity:.5;">👁️</button>
           </div>
         </div>
@@ -1343,49 +1253,40 @@ window.guardarPerfil = async function(){
   if(nombre.length < 2){ msgEl.textContent='❌ Nombre muy corto'; msgEl.style.color='var(--er)'; return; }
   if(apellido.length < 2){ msgEl.textContent='❌ Apellido muy corto'; msgEl.style.color='var(--er)'; return; }
   if(tel.length !== 10){ msgEl.textContent='❌ Teléfono debe tener 10 dígitos'; msgEl.style.color='var(--er)'; return; }
-  // Validar: PIN (6 dígitos) O contraseña (mín 6 chars)
-  const esPIN = pwNew && /^\d{4,6}$/.test(pwNew);
-  const esPW  = pwNew && pwNew.length >= 6;
-  if(pwNew && !esPIN && !esPW){
-    msgEl.textContent='❌ Ingresa un PIN de 6 dígitos o una contraseña de mínimo 6 caracteres';
-    msgEl.style.color='var(--er)'; return;
-  }
+  // Solo PIN de 6 números: la entrada arma la clave con número de empleado + PIN, así que otra cosa dejaría fuera.
+  const falla = t=>{ msgEl.textContent='❌ '+t; msgEl.style.color='var(--er)'; };
+  if(pwNew && !/^\d{6}$/.test(pwNew)) return falla('El PIN nuevo debe ser de 6 números');
+  if(pwNew && pinFacil(pwNew)) return falla('Ese PIN es muy fácil de adivinar. Usa otros 6 números');
   if(pwNew && pwNew !== pwCfg){ msgEl.textContent='❌ No coinciden — vuelve a escribir'; msgEl.style.color='var(--er)'; return; }
 
   btn.textContent = 'Guardando…'; btn.disabled = true;
   try{
+    // El PIN va primero, y primero en la cuenta real: si eso falla no se guarda nada y el PIN de antes sigue sirviendo.
+    if(pwNew){
+      if(!auth.currentUser || !empData?.empleadoId) return falla('Tu sesión se cerró. Sal, vuelve a entrar y cambia el PIN.');
+      try{ await updatePassword(auth.currentUser, `${empData.empleadoId}${pwNew}`); }
+      catch(ePw){ return falla(ePw.code==='auth/requires-recent-login' ? 'Por seguridad, sal, vuelve a entrar y cambia el PIN enseguida. Tu PIN de antes sigue igual.' : 'No se pudo cambiar el PIN. El de antes sigue igual.'); }
+      localStorage.setItem('tt_emp_pin', pwNew);
+      if(localStorage.getItem('tt_huella_empid') === empData.empleadoId) localStorage.setItem('tt_huella_pin', pwNew); // la huella entra con este PIN
+      // La entrada ya usa el PIN nuevo. Esta copia la usan el reloj checador y «restaurar orden».
+      try{ await updateDoc(doc(db,'empleados',empData.id || user.uid), { pin: pwNew }); }
+      catch(eC){ el('edit-pw-new').value=''; el('edit-pw-confirm').value=''; return falla('Tu PIN nuevo ya sirve para entrar, pero no se guardó para el reloj checador. Revisa la conexión y ponlo otra vez.'); }
+      empData.pin = pwNew;
+    }
     // Guardar datos en Firestore
-    await updateDoc(doc(db,'empleados',user.uid),{ nombre, apellido, telefono:tel, puesto });
+    await updateDoc(doc(db,'empleados',empData.id || user.uid),{ nombre, apellido, telefono:tel, puesto });
     empData.nombre = nombre; empData.apellido = apellido;
     empData.telefono = tel; empData.puesto = puesto;
     await updateProfile(user,{displayName:`${nombre} ${apellido}`});
 
-    // Cambiar credencial si se ingresó
     if(pwNew){
-      const esPINnuevo = /^\d{4,6}$/.test(pwNew);
-      if(esPINnuevo){
-        // Actualizar PIN en Firestore
-        const docId = empData?.id || empData?.docId || (user ? user.uid : null);
-        if(docId) await updateDoc(doc(db,'empleados',docId), { pin: pwNew });
-        if(empData) empData.pin = pwNew;
-        // Mantener sincronizada la contraseña real de Firebase Auth
-        // (empId+PIN) — si no se actualiza aquí, el proximo login con el
-        // PIN nuevo fallaria en Auth y caeria a modo "solo Firestore".
-        if(user && empData?.empleadoId){
-          try{ await updatePassword(user, `${empData.empleadoId}${pwNew}`); }
-          catch(ePw){ console.warn('No se pudo sincronizar Auth con el nuevo PIN:', ePw.message); }
-        }
-      } else if(user){
-        // Actualizar contraseña Firebase Auth (solo si tiene cuenta Auth)
-        await updatePassword(user, pwNew);
-      }
       if(el('edit-pw-new'))    el('edit-pw-new').value='';
       if(el('edit-pw-confirm')) el('edit-pw-confirm').value='';
       if(el('pw-match-msg'))   el('pw-match-msg').textContent='';
     }
 
     msgEl.textContent = pwNew
-      ? '✅ Perfil y contraseña actualizados correctamente'
+      ? '✅ Listo: tu PIN nuevo ya quedó'
       : '✅ Perfil actualizado correctamente';
     msgEl.style.color='var(--ok)';
 
@@ -1501,6 +1402,8 @@ window.guardarTelefono = async function(){
 
 /* ─── MOSTRAR PANEL ADMIN ─────────────────────── */
 async function mostrarAdmin(nivel){
+  // Sin sesión real no se abre el panel (antes entraba con una clave escrita en el código).
+  if(!user){ alert('Tu sesión se cerró. Sal y vuelve a entrar con tu número y tu PIN.'); return; }
   nivelAdmin=nivel;
   showScreen('s-admin');
   el('btn-logout').style.display='flex';
@@ -1510,20 +1413,6 @@ async function mostrarAdmin(nivel){
   el('rchip').style.display='inline-flex';
   el('hname').textContent=nivel>=4?'Gerente':'Supervisor';
   el('hname').style.display='inline';
-
-  // Login silencioso para poder leer Firestore (no dispara pantalla de empleado)
-  if(!user){
-    try{
-      skipAuthChange = true;  // bloquear onAuthStateChanged
-      const cred = await signInWithEmailAndPassword(auth,
-        GERENTE_INICIAL.email, GERENTE_INICIAL.password);
-      user = cred.user;
-      skipAuthChange = false;
-    } catch(e){
-      skipAuthChange = false;
-      console.warn('Login silencioso admin falló:', e.message);
-    }
-  }
 
   cargarListaEmps();
   semOffA=0; cargarRep();
@@ -2093,7 +1982,7 @@ window.crearEmpAdmin = async function(){
   const tel=el('n-tel').value.replace(/\D/g,'');
   const psto=el('n-puesto').value, rol=el('n-rol').value||'empleado';
   const sal=parseFloat(el('n-sal').value)||0;
-  // PIN de 6 dígitos para acceso rápido del empleado (default 123456)
+  // PIN de 6 dígitos para acceso rápido del empleado (sin valor de fábrica)
   const pin=el('n-pin').value.replace(/\D/g,'');
   let ok=true;
 
@@ -2101,7 +1990,7 @@ window.crearEmpAdmin = async function(){
   if(ape.length<2){ fErr('n-ape','e-nape','Mínimo 2 caracteres'); ok=false; } else fOk('n-ape');
   if(tel.length!==10){ fErr('n-tel','e-ntel','10 dígitos exactos'); ok=false; } else fOk('n-tel');
   if(!psto){ fErr('n-puesto','e-npuesto','Selecciona un puesto'); ok=false; }
-  if(pin.length!==6){ fErr('n-pin','e-npin','PIN de exactamente 6 dígitos'); ok=false; } else fOk('n-pin');
+  if(pin.length!==6){ fErr('n-pin','e-npin','PIN de exactamente 6 dígitos'); ok=false; } else if(pinFacil(pin)){ fErr('n-pin','e-npin','Muy fácil de adivinar: usa otros 6 números'); ok=false; } else fOk('n-pin');
   if(!ok) return;
 
   btnLd('btn-new',true);
@@ -2282,13 +2171,14 @@ window.resetearPinEmpleado = async function(docId, nombre, empId){
         if (window.ttAlert) window.ttAlert('Solo el gerente o supervisor puede resetear PINs.');
         return;
     }
-    const nuevoPin = window.prompt('🔑 Nuevo PIN de 6 dígitos para ' + (nombre||'el empleado') + ':', '123456');
+    const nuevoPin = window.prompt('🔑 Nuevo PIN de 6 dígitos para ' + (nombre||'el empleado') + ':', '');
     if (nuevoPin === null) return; // canceló
     const pinLimpio = (nuevoPin||'').replace(/\D/g,'');
     if (pinLimpio.length !== 6) {
         if (window.ttAlert) window.ttAlert('El PIN debe ser exactamente 6 dígitos.');
         return;
     }
+    if (pinFacil(pinLimpio)) { if (window.ttAlert) window.ttAlert('Ese PIN es muy fácil de adivinar. Usa otros 6 números.'); return; }
     try {
         await updateDoc(doc(db,'empleados',docId), { pin: pinLimpio });
         // Intentar sincronizar la contraseña de Firebase Auth si aplica (mismo

@@ -606,7 +606,7 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
 </div>
 
 <script>
-// NOTA: el login por contraseña (tortuga2025 / supervisor) se eliminó.
+// NOTA: el login por contraseña fija se eliminó.
 // El acceso ahora lo controla exclusivamente el gate de sesión real al
 // inicio del <head> (exige rol gerente/supervisor autenticado de verdad).
 </script>
@@ -2271,7 +2271,7 @@ window.guardarProducto = async function(id) {
       </div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:.4rem;margin-bottom:.4rem;">
         <input id="caj-id" placeholder="ID (EMP-001)" style="background:#111;border:1px solid rgba(255,255,255,.1);color:#fff;border-radius:8px;padding:.45rem .65rem;font-family:inherit;font-size:.82rem;">
-        <input id="caj-pin" type="password" placeholder="PIN (4 dígitos)" maxlength="4" style="background:#111;border:1px solid rgba(255,255,255,.1);color:#fff;border-radius:8px;padding:.45rem .65rem;font-family:inherit;font-size:.82rem;">
+        <input id="caj-pin" type="password" placeholder="PIN (6 dígitos)" maxlength="6" style="background:#111;border:1px solid rgba(255,255,255,.1);color:#fff;border-radius:8px;padding:.45rem .65rem;font-family:inherit;font-size:.82rem;">
       </div>
       <select id="caj-rol" style="width:100%;background:#111;border:1px solid rgba(255,255,255,.1);color:#fff;border-radius:8px;padding:.45rem .65rem;font-family:inherit;font-size:.82rem;margin-bottom:.5rem;">
         <option value="cajero">Cajero</option>
@@ -2546,7 +2546,7 @@ window.crearCajero = async function() {
     var rol      = document.getElementById('caj-rol').value;
 
     if (!nombre || !empId || !pin) { alert('Llena nombre, ID y PIN'); return; }
-    if (pin.length !== 4 || isNaN(Number(pin))) { alert('El PIN debe ser de 4 dígitos numéricos'); return; }
+    if (!/^\d{6}$/.test(pin)) { alert('El PIN debe ser de 6 números'); return; }
     if (!window._adminAddDoc) { alert('Firebase cargando, intenta en 2 segundos'); return; }
 
     try {

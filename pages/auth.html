@@ -174,11 +174,11 @@
             </div>
 
             <div class="field-wrap">
-                <label class="field-label">PIN (4 dígitos)</label>
+                <label class="field-label">PIN (6 dígitos)</label>
                 <div class="password-wrap">
                     <input type="password" id="cajero-pin" class="field-input"
                         placeholder="••••"
-                        maxlength="4"
+                        maxlength="6"
                         inputmode="numeric"
                         pattern="[0-9]*"
                         autocomplete="off">
@@ -272,8 +272,8 @@ async function loginCajero() {
         if (errId) errId.textContent = 'Ingresa tu número (Ej: EMP-001)';
         cajeroIdInp?.focus(); return;
     }
-    if (pin.length !== 4) {
-        if (errPin) errPin.textContent = 'PIN debe ser de 4 dígitos';
+    if (pin.length < 4) { // hay PIN de antes con 4 números
+        if (errPin) errPin.textContent = 'Escribe tu PIN completo';
         cajeroPin?.focus(); return;
     }
 
@@ -288,18 +288,7 @@ async function loginCajero() {
         // para que auth.js no redirija automáticamente
         sessionStorage.setItem('tt_cajero_logging_in', 'true');
 
-        let userCred;
-        try {
-            userCred = await signInWithEmailAndPassword(auth, emailInterno, pwAuto);
-        } catch (e1) {
-            sessionStorage.removeItem('tt_cajero_logging_in');
-            if (empId === 'EMP-GERENTE') {
-                sessionStorage.setItem('tt_cajero_logging_in', 'true');
-                userCred = await signInWithEmailAndPassword(auth, 'gerente@tortuga.local', 'GerenteTortuga2026');
-            } else {
-                throw e1;
-            }
-        }
+        await signInWithEmailAndPassword(auth, emailInterno, pwAuto);
 
         // Buscar empleado en Firestore
         const q    = query(collection(db, 'empleados'), where('empleadoId', '==', empId));
