@@ -380,13 +380,21 @@ function telefonoDicho(t){
 }
 const direccionDicha = t => t.trim().replace(/^(?:es\s+|a\s+|en\s+)?(?:mi\s+direcci[oó]n\s+es|la\s+direcci[oó]n\s+es|es\s+en|vivo\s+en|a\s+la|en\s+la|en\s+el|al?)\s+/i, '').replace(/[<>]/g, ' ').replace(/[.\s]+$/, '').slice(0, 120);
 // Lo que NOVA lleva anotado del cierre de ESTA orden. Vive solo en la memoria de la página y se limpia al enviar.
-const nuevoM = () => ({serv:'', ubic:null, dir:'', pide:'', ubicando:false, gpsFallo:false, otraDir:false, turno:0, sinNombre:false, sinTel:false, dirVez:0, telVez:0, enviando:false, total:0, pago:'', cobrado:0, soloNombre:false, foto:'', fotoVista:false});
+const nuevoM = () => ({serv:'', ubic:null, dir:'', pide:'', ubicando:false, gpsFallo:false, otraDir:false, turno:0, sinNombre:false, sinTel:false, dirVez:0, telVez:0, enviando:false, total:0, pago:'', cobrado:0, soloNombre:false, foto:'', fotoVista:false, otroTel:false});
 let M = nuevoM();
 // Lo que la página ya sabe de la entrega: el empleado o el visitante lo eligió en la pantalla de inicio («Ordenar en
 // Tortumóvil» o «Domicilio»). Para el cliente con sesión la página solo SUPONE domicilio, así que NOVA sí pregunta.
 // NOVA al frente («ordenar.html?con=nova»): la primera pantalla del cliente. Abre sola y atrás la página va cambiando.
 const FRENTE = /[?&]con=nova(?:&|$)/.test(location.search) && !hayStaff();
 const invitado = () => esCliente() && !!window._clienteActivo.invitado; // sin registro: el teléfono solo se pide a domicilio
+// A quién le toca cada teléfono, según las órdenes hechas en ESTE aparato. No se consulta en la base: así nadie puede
+// escribir un teléfono ajeno y enterarse de cómo se llama su dueño.
+const CONOCIDOS = 'tt_nova_conocidos';
+const conocidos = () => { try { const x = JSON.parse(localStorage.getItem(CONOCIDOS) || '[]'); return Array.isArray(x) ? x.filter(c => c && /^\d{10}$/.test(c.tel) && typeof c.nombre === 'string' && c.nombre) : []; } catch (e) { return []; } };
+function conocer(tel, nombre){
+  tel = String(tel || '').replace(/\D/g, '').slice(-10); if (tel.length !== 10 || !nombre) return;
+  try { localStorage.setItem(CONOCIDOS, JSON.stringify([{tel, nombre:String(nombre).slice(0, 40)}, ...conocidos().filter(c => c.tel !== tel)].slice(0, 20))); } catch (e) {}
+}
 function elegidoEnPagina(){
   if (esCliente()) return '';
   const tp = leer('tt_tipo_pedido') || (window._entregaCarrito && window._entregaCarrito.tipoPedido) || '';
@@ -446,6 +454,12 @@ function cerrar(antes){
     ofrecio = ofreciendo = true; return decirNova('Antes de cerrar, ¿te agrego una Miche Tortuga o una botana?');
   }
   ofreciendo = false;
+  // Sin registro: se identifica con su teléfono. Si ya ordenó en este aparato, NOVA usa el suyo y su nombre.
+  if (invitado() && !telCompleto() && !M.sinTel){
+    const c = !M.otroTel && !nombreDeLaOrden() && conocidos()[0];
+    if (!c){ M.pide = 'tel'; return decirNova(antes + '¿Me das tu teléfono, por favor? Así te reconozco la próxima vez.'); }
+    cuenta().telefono = c.tel; ponerNombre(c.nombre); antes += 'Qué gusto verte otra vez, ' + c.nombre + '. ';
+  }
   if (!nombreDeLaOrden() && !M.sinNombre){ M.pide = 'nombre'; return decirNova(antes + '¿A nombre de quién pongo la orden?'); }
   if (!M.serv && elegidoEnPagina() === 'domicilio') M.serv = 'domicilio';
   if (!M.serv){ M.pide = 'servicio'; return decirNova(antes + preguntaServicio()); }
@@ -457,7 +471,7 @@ function cerrar(antes){
   if (FRENTE && M.serv === 'domicilio' && !M.fotoVista){ M.pide = 'foto'; return decirNova(antes + '¿Quieres mandar una foto de tu entrada para que el repartidor te encuentre? Es opcional.'); }
   if (M.serv === 'aqui' && !M.pago){ M.pide = 'pago'; return decirNova(antes + preguntaPago()); }
   M.pide = 'confirma';
-  const aNombre = nombreDeLaOrden() ? ' A nombre de ' + nombreDeLaOrden() + '.' : '';
+  const aNombre = nombreDeLaOrden() ? ' A nombre de ' + nombreDeLaOrden() + (invitado() && telCompleto() ? ', con el teléfono que termina en ' + String(telefonoDeLaOrden()).slice(-4) : '') + '.' : '';
   const donde = M.serv === 'domicilio' ? 'A domicilio' + (M.dir ? ', en ' + M.dir : ', a tu ubicación') + '.' : M.serv === 'aqui' ? 'Para comer aquí.' : 'Para llevar.';
   decirNova(antes + 'Te repito tu orden: ' + resumen().join('; ') + '. ' + donde + aNombre + ' Son ' + money(totalFinal()) + (totalFinal() !== total() ? ' con impuesto' : '') + (FRENTE && M.serv === 'domicilio' ? ', más el envío, que se suma al asignar repartidor' : '') + '. ' + (porCobrarYa() ? 'Cóbralos con ' + M.pago + '. ¿Ya cobraste? Con tu «sí» la mando a cocina, ya pagada.' : (M.pago && M.pago !== DESPUES ? 'Pagas con ' + M.pago + '. ' : '') + '¿Es correcto? Con tu «sí» la mando a cocina.'));
 }
@@ -689,6 +703,7 @@ function retomar(){
 window.addEventListener('tt:pedido-enviado', e => {
   const d = (e && e.detail) || {}, serv = M.serv || (d.tipo === 'domicilio' ? 'domicilio' : d.tipoServicio === 'Comer aquí' ? 'aqui' : 'llevar'), tot = M.total, metodo = M.pago === DESPUES ? '' : M.pago, cobrada = M.cobrado > 0 && M.cobrado === M.total;
   const conNova = !!M.enviando; // la mandó NOVA (y no el botón «Enviar» del carrito)
+  if (FRENTE && d.id && window._clienteActivo && !hayStaff()) conocer(window._clienteActivo.telefono, window._clienteActivo.nombre);
   M = nuevoM(); ofrecio = ofreciendo = pideNota = false; pendientes = []; ultimos = []; ofrecida = null;
   if (d.id) seguir({id:String(d.id), ticket:String(d.ticket || '').replace(/^#+/, ''), serv, total:tot, conNova, metodo, cobrada});
 });
@@ -1061,12 +1076,18 @@ function procesar_(texto){
     if (d.length < 5 && !M.dirVez){ M.dirVez = 1; return decirNova('No alcancé la dirección. Dímela con número y calle, por favor.'); }
     return conDireccion(d || texto.trim().slice(0, 120));
   }
+  // «Ese no es mi teléfono», «cambia el teléfono».
+  if (invitado() && M.pide !== 'tel' && !pendientes.length && /\b(?:cambia\w*|corrige\w*|no\s+es|otro)\b.*\b(?:telefono|numero)\b/.test(limpio(texto))){
+    cuenta().telefono = ''; window._clienteActivo.telefono = ''; cuenta().nombre = ''; window._clienteActivo.nombre = ''; M.sinTel = false; M.otroTel = true; M.pide = 'tel'; return decirNova('Claro. ¿Cuál es tu teléfono?');
+  }
   if (M.pide === 'tel'){
     const tel = telefonoDicho(texto);
+    if (invitado() && tel.length !== 10 && M.serv !== 'domicilio' && (!tel || M.telVez >= 1) && (/\b(?:no|sin|prefiero|despues)\b/.test(limpio(texto)) || M.telVez >= 1)){ M.pide = ''; M.sinTel = true; return cerrar('Va, sin teléfono. '); }
     if (esCliente()){
       // Aquí el teléfono es obligatorio y de 10 dígitos: sin él la página no deja enviar.
       if (tel.length === 10){
         M.pide = ''; cuenta().telefono = tel;
+        if (invitado()){ const c = conocidos().find(c => c.tel === tel); if (c && !nombreDeLaOrden()){ ponerNombre(c.nombre); return cerrar('Hola de nuevo, ' + c.nombre + '. '); } return cerrar('Gracias. '); }
         // Se recuerda en la sesión del cliente (igual que hace la página al enviar), para no pedirlo en cada orden.
         if (!window._clienteActivo.telefono){ window._clienteActivo.telefono = tel; try { sessionStorage.setItem('tt_cliente_telefono', tel); localStorage.setItem('tt_cliente_telefono', tel); } catch (e) {} }
         return cerrar('Gracias. ');
