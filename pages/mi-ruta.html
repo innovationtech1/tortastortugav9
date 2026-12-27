@@ -840,8 +840,11 @@ window.abrirEntrega = function(pedidoId) {
 
     // Botón de navegación externa (por si quiere voz)
     const navBtn = document.getElementById('ve-navegar');
-    if (lat && lng) navBtn.href = 'https://www.google.com/maps/dir/?api=1&destination=' + lat + ',' + lng;
-    else if (dir) navBtn.href = 'https://www.google.com/maps/search/' + encodeURIComponent(dir);
+    // Con dirección dictada se navega al número y la calle; el punto guardado puede ser solo aproximado.
+    const dictada = dir && (p.ubicacionCliente || {}).tipo === 'direccion' || dir && (!lat || (p.ubicacionCliente || {}).aprox);
+    navBtn.style.display = '';
+    if (dictada) navBtn.href = 'https://www.google.com/maps/dir/?api=1&destination=' + encodeURIComponent(/san antonio|texas|\btx\b/i.test(dir) ? dir : dir + ', San Antonio, TX');
+    else if (lat && lng) navBtn.href = 'https://www.google.com/maps/dir/?api=1&destination=' + lat + ',' + lng;
     else navBtn.style.display = 'none';
 
     refrescarZonaCobro(p);
@@ -862,6 +865,10 @@ function initMapaEntrega(lat, lng, nombre, dir) {
     const cont = document.getElementById('mapa-entrega');
     if (_mapaLeaflet) { _mapaLeaflet.remove(); _mapaLeaflet = null; }
 
+    if ((!lat || !lng) && dir) {
+        cont.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:100%;text-align:center;padding:1rem;"><a target="_blank" rel="noopener noreferrer" style="color:#5B9BFF;font-weight:700;" href="https://www.google.com/maps/search/' + encodeURIComponent(dir + ', San Antonio, TX') + '">Abrir en Google Maps: ' + dir + '</a></div>';
+        return;
+    }
     if (!lat || !lng) {
         cont.innerHTML = '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#888;font-size:.85rem;text-align:center;padding:1rem;">Este pedido no tiene ubicación GPS.<br>Usa la dirección y el botón de navegar.</div>';
         return;
