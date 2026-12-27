@@ -99,7 +99,7 @@ const NEGOCIO = {
   combos:'Sí. Todos los combos de torta incluyen soda en lata y chips, y La Special Double T trae 2 sodas. La torta sola, sin combo, cuesta un dólar menos.',
   extras:'De extras hay: pan de torta $3.50, 6 camarones $5.00, 1 camarón $1.00, una rebanada extra de carne $1.00, chips $2.00 y salsa o jalapeño extra $0.50. Por ahora los extras los agrega y cobra el personal en mostrador.',
   promos:'Por ahora no tengo promociones registradas; eso te lo confirma el personal. Lo que sí: la torta sola, sin combo, cuesta un dólar menos.',
-  pagos:'El pago se hace al recibir tu orden, con el personal.',
+  pagos:'Puedes pagar con efectivo, tarjeta, Cash App o Zelle. Escoges cómo en cuanto mandas tu orden.',
 };
 // Qué lleva cada torta.
 const LLEVA = {
@@ -121,7 +121,7 @@ const INFO = [
   [/\b(?:hacen|tienen|hay|manejan|cuanto\s+(?:cuesta|cobran|sale)|costo\s+del?|precio\s+del?)\s+(?:(?:el|de|por|por\s+el)\s+)?(?:envios?|entregas?|delivery|servicio\s+a\s+domicilio|domicilio)\b|\b(?:entregan|llevan|reparten)\s+a\s+domicilio\b/, () => NEGOCIO.envio + ' Si la quieres a domicilio, dime «a domicilio».'],
   [/\b(?:que|cuales)\s+extras\b|\bextras\s+(?:tienen|hay|manejan)\b|\b(?:tienen|hay)\s+extras\b/, () => NEGOCIO.extras],
   [/\b(?:promocion(?:es)?|promos?|descuentos?|ofertas?|cupon(?:es)?)\b/, () => NEGOCIO.promos],
-  [/\b(?:aceptan|formas?\s+de\s+pago|metodos?\s+de\s+pago|como\s+(?:puedo|se\s+puede)\s+pagar)\b/, () => pagoAqui ? 'Puedes pagar con tarjeta desde aquí en cuanto mandes tu orden, o al recibirla, con el personal.' : NEGOCIO.pagos],
+  [/\b(?:aceptan|formas?\s+de\s+pago|metodos?\s+de\s+pago|como\s+(?:puedo|se\s+puede)\s+pagar)\b/, () => NEGOCIO.pagos],
 ];
 const QUE_LLEVA = /\b(?:que\s+(?:lleva|trae|tiene|contiene|incluye)|de\s+que\s+(?:es|esta\s+hecha)|ingredientes|con\s+que\s+viene|como\s+(?:es|viene)|whats?\s+in)\b/;
 const CUANTO = /\b(?:cuanto\s+(?:cuesta|vale|sale|cuestan|valen|salen|es|son|seria|va)|que\s+precio|precios?|a\s+como|how\s+much)\b/;
@@ -437,7 +437,7 @@ function resumen(){
 // El cierre. Cada llamada hace una sola pregunta; al contestarla se vuelve a llamar y sigue con lo que falte.
 // Cómo se paga (solo en «comer aquí»). En el mostrador, el empleado cobra y con eso sale la orden, ya pagada. En el
 // teléfono del cliente solo se anota con qué va a pagar: marcarla pagada es cosa del personal.
-const METODOS = ['Efectivo', 'Tarjeta', 'Cash App', 'Zelle'], DESPUES = 'Después';
+const METODOS = ['Efectivo', 'Tarjeta', 'Cash App', 'Zelle'], DESPUES = 'Después', AL_RECOGER = 'Al recibir';
 const YA_COBRE = /\b(?:ya\s+(?:lo\s+|la\s+)?(?:cobre|pago|pagaron|pague|esta\s+(?:cobrad[ao]|pagad[ao]))|cobrad[ao]|pagad[ao])\b/;
 const pagoDichoEn = t => /\b(?:cobr\w*|pag\w*)\s+(?:despues|luego|al\s+final|mas\s+tarde)\b|^(?:despues|luego|al\s+final)$/.test(t) ? DESPUES
   : /\bcash\s*app\b/.test(t) ? 'Cash App' : /\bz(?:elle|ell?|eli)\b/.test(t) ? 'Zelle' : /\b(?:tarjeta|card|credito|debito)\b/.test(t) ? 'Tarjeta' : /\b(?:efectivo|cash)\b/.test(t) ? 'Efectivo' : '';
@@ -645,23 +645,23 @@ const CLAVE_SIGO = 'tt_nova_pedido', HORAS_SIGO = 6;
 function recordar(){
   try {
     if (!sigo || sigo.estado === 'CANCELADO') return localStorage.removeItem(CLAVE_SIGO);
-    localStorage.setItem(CLAVE_SIGO, JSON.stringify({id:sigo.id, ticket:sigo.ticket, serv:sigo.serv, tarjeta:sigo.tarjeta, ref:sigo.ref, abrio:sigo.abrio, usoPrueba:sigo.usoPrueba, chica:!!sigo.chica, t:sigo.t}));
+    localStorage.setItem(CLAVE_SIGO, JSON.stringify({id:sigo.id, ticket:sigo.ticket, serv:sigo.serv, tarjeta:sigo.tarjeta, forma:sigo.forma, envio:!!sigo.envio, ref:sigo.ref, abrio:sigo.abrio, usoPrueba:sigo.usoPrueba, chica:!!sigo.chica, t:sigo.t}));
   } catch (e) {}
 }
 // «retoma» trae lo guardado en el aparato: en ese caso NOVA no saluda ni abre el panel (salvo a medio pago).
 function seguir(o, retoma){
   dejarDeSeguir();
-  const yo = sigo = {...o, estado:'NUEVO', pagada:!!o.cobrada, repartidor:'', fallo:false, fin:null, doc:null, tarjeta:'', ref:'', abrio:false, usoPrueba:false, pregunta:false, regreso:0, firma:'', comp:null, chica:false, t:Date.now(), ...(retoma || {}), callada:!!retoma};
+  const yo = sigo = {...o, estado:'NUEVO', pagada:!!o.cobrada, repartidor:'', fallo:false, fin:null, doc:null, tarjeta:'', forma:o.metodo || '', envio:false, copiado:false, ref:'', abrio:false, usoPrueba:false, pregunta:false, regreso:0, firma:'', comp:null, chica:false, t:Date.now(), ...(retoma || {}), callada:!!retoma};
   recordar();
   if (retoma){ if (pagoAqui && (yo.tarjeta === 'abierto' || yo.tarjeta === 'espera')) abierta = true; pintar(); }
   else {
     // Si ya se acordó cómo se paga, no se vuelve a preguntar; con tarjeta se pasa directo a la guía.
-    const guia = pagoAqui && o.metodo === 'Tarjeta' && !o.cobrada, ofrece = pagoAqui && !o.metodo && !o.cobrada;
+    const guia = pagoAqui && o.metodo === 'Tarjeta' && !o.cobrada, ofrece = (pagoAqui || !enMostrador()) && !o.metodo && !o.cobrada;
     if (pagoAqui && o.metodo && !guia) yo.tarjeta = 'no';
     abierta = true; yo.pregunta = ofrece;
-    // Se dice cuánto es. Donde NOVA puede guiar el pago con tarjeta lo ofrece; donde no, avisa que se paga al recibirla.
-    const son = o.total ? ' Son ' + money(o.total) + (o.cobrada ? ' y ya quedó pagada con ' + o.metodo + '.' : o.metodo ? ', se paga con ' + o.metodo + '.' : pagoAqui ? '.' : ' y se paga al recibirla.') : '';
-    decirNova('Listo. Tu orden número ' + numero(yo) + ' ya está en cocina.' + son + ' Aquí mismo te aviso cómo va.' + (ofrece ? ' ¿Quieres pagarla con tarjeta desde aquí?' : ''));
+    // Se dice cuánto es, y al cliente se le pregunta cómo la quiere pagar (todas las formas por igual).
+    const son = o.total ? ' Son ' + money(o.total) + (o.cobrada ? ' y ya quedó pagada con ' + o.metodo + '.' : o.metodo ? ', se paga con ' + o.metodo + '.' : ofrece ? '.' : ' y se paga al recibirla.') : '';
+    decirNova('Listo. Tu orden número ' + numero(yo) + ' ya está en cocina.' + son + ' Aquí mismo te aviso cómo va.' + (ofrece ? ' ' + PREGUNTA_FORMA : ''));
   }
   if (!retoma && pagoAqui && o.metodo === 'Tarjeta' && !o.cobrada) elegirTarjeta();
   conBase().then(({db, F}) => {
@@ -698,7 +698,7 @@ function retomar(){
   const edad = g ? Date.now() - Number(g.t) : NaN;
   if (!g || typeof g.id !== 'string' || !/^[A-Za-z0-9_-]{3,40}$/.test(g.id) || !(edad >= 0 && edad < HORAS_SIGO * 3600e3)){ try { localStorage.removeItem(CLAVE_SIGO); } catch (e) {} return; }
   seguir({id:g.id, ticket:String(g.ticket || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 12), serv:['aqui', 'llevar', 'domicilio'].includes(g.serv) ? g.serv : 'llevar'},
-    {tarjeta:['guia', 'abierto', 'espera', 'no'].includes(g.tarjeta) ? g.tarjeta : '', ref:String(g.ref || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60), abrio:g.abrio === true, usoPrueba:g.usoPrueba === true, chica:g.chica === true, t:Number(g.t)});
+    {tarjeta:['guia', 'abierto', 'espera', 'no'].includes(g.tarjeta) ? g.tarjeta : '', forma:[...METODOS, AL_RECOGER].includes(g.forma) ? g.forma : '', envio:g.envio === true, ref:String(g.ref || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60), abrio:g.abrio === true, usoPrueba:g.usoPrueba === true, chica:g.chica === true, t:Number(g.t)});
 }
 window.addEventListener('tt:pedido-enviado', e => {
   const d = (e && e.detail) || {}, serv = M.serv || (d.tipo === 'domicilio' ? 'domicilio' : d.tipoServicio === 'Comer aquí' ? 'aqui' : 'llevar'), tot = M.total, metodo = M.pago === DESPUES ? '' : M.pago, cobrada = M.cobrado > 0 && M.cobrado === M.total;
@@ -728,6 +728,47 @@ function nuevaOrden(dicho){
 }
 window.addEventListener('tt:nueva-orden', () => nuevaOrden(false));
 
+// ───────── Cómo se paga la orden que ya salió ─────────
+// Al cliente se le muestran todas las formas por igual. Cash App y Zelle se envían desde su propia app: aquí se le dan
+// los datos y el total, y él avisa que ya lo envió. Avisar NO la marca pagada: eso lo confirma el personal, en Caja,
+// cuando ve llegar el dinero. Son los mismos datos de «infoContent» en app.js: si cambian, se cambian en los dos.
+const PREGUNTA_FORMA = '¿Cómo quieres pagarla: efectivo, tarjeta, Cash App o Zelle?';
+const CUENTAS = {
+  'Cash App':{dato:'$danielgomez580', copia:'$danielgomez580', liga:n => 'https://cash.app/$danielgomez580/' + n.toFixed(2)},
+  Zelle:{dato:'210-771-3679', copia:'2107713679', dueno:'Daniel Mata'},
+};
+const FORMA_SUB = {Efectivo:'Al recibir', Tarjeta:'', 'Cash App':'En tu app', Zelle:'En tu banco'};
+const puedePagar = o => porPagar(o) && !o.fallo && (pagoAqui || !enMostrador());
+// A domicilio el envío se suma cuando un repartidor toma la orden: antes de eso el total todavía no es el final.
+const faltaEnvio = o => o.serv === 'domicilio' && !!o.doc && !o.doc.repartidorId;
+const anotarPago = (o, datos) => conBase().then(({db, F}) => F.updateDoc(F.doc(db, 'pedidos', o.id), datos)).catch(() => {});
+function elegirForma(m){
+  const o = sigo; if (!puedePagar(o)) return;
+  o.envio = o.copiado = false; o.forma = m;
+  if (m === 'Tarjeta' && pagoAqui) return elegirTarjeta();
+  o.pregunta = false; o.tarjeta = 'no'; recordar(); abierta = true;
+  anotarPago(o, {metodoPago:m});
+  const t = totalDe(o), son = t ? money(t) : 'el total';
+  decirNova(!CUENTAS[m] ? 'Va, ' + (m === 'Efectivo' ? 'en efectivo' : 'con tarjeta') + '. Pagas ' + son + ' al recibir tu orden.'
+    : faltaEnvio(o) ? 'Va, con ' + m + '. Falta sumar el envío: en cuanto un repartidor tome tu orden, aquí te salen el total y los datos.'
+    : 'Va, con ' + m + '. Aquí están los datos: envía ' + son + ' y luego toca «Ya envié el pago».');
+}
+function cambiarForma(){
+  const o = sigo; if (!puedePagar(o)) return;
+  o.forma = o.tarjeta = ''; o.envio = o.copiado = false; o.pregunta = true; recordar(); abierta = true;
+  decirNova('Claro. ' + PREGUNTA_FORMA);
+}
+function yaEnvie(){
+  const o = sigo; if (!puedePagar(o) || !CUENTAS[o.forma] || faltaEnvio(o)) return;
+  o.pregunta = false; o.envio = true; recordar(); abierta = true;
+  anotarPago(o, {metodoPago:o.forma + ' (avisó que ya envió)', pagoAvisado:new Date().toISOString()});
+  decirNova('Gracias. En cuanto el personal confirme tu pago, aquí mismo aparece tu comprobante.');
+}
+function copiarDato(texto){
+  const o = sigo, listo = () => { if (sigo !== o) return; o.copiado = true; pintar(); setTimeout(() => { if (sigo === o){ o.copiado = false; pintar(); } }, 2500); };
+  const aMano = () => { const a = el('textarea', {style:'position:fixed;opacity:0'}); a.value = texto; document.body.append(a); a.select(); try { if (document.execCommand('copy')) listo(); } catch (e) {} a.remove(); };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(texto).then(listo, aMano); else aMano();
+}
 // ───────── Pago con tarjeta: la guía paso a paso ─────────
 // Paso 1: abrir la liga de Stripe (tiene que ser un toque de la persona: el navegador no deja abrir pestañas por voz).
 // Paso 2: pagar en la página de Stripe. Paso 3: el personal confirma el cobro y sale el comprobante.
@@ -752,7 +793,7 @@ function ligaDe(o){
 function elegirTarjeta(){
   const o = sigo; if (!puedeTarjeta(o)) return;
   o.pregunta = false; if (!o.ref) o.ref = refDe(o);
-  o.tarjeta = 'guia'; recordar(); abierta = true;
+  o.tarjeta = 'guia'; o.forma = 'Tarjeta'; recordar(); abierta = true;
   const t = totalDe(o);
   decirNova('Perfecto, con tarjeta.' + (t ? ' Son ' + money(t) + '.' : '') + ' Paso 1: toca «Abrir pago seguro».' + (PAGO.prueba ? ' Es modo de prueba: no se cobra dinero real.' : ''));
 }
@@ -777,10 +818,10 @@ function yaPague(){
   decirNova('Gracias. Paso 3: en cuanto el personal confirme tu pago, aquí mismo aparece tu comprobante.');
 }
 function pagoAlRecibir(){
-  const o = sigo; if (!puedeTarjeta(o)) return;
-  o.pregunta = false; o.tarjeta = 'no'; recordar();
+  const o = sigo; if (!puedePagar(o)) return;
+  o.pregunta = o.envio = false; o.tarjeta = 'no'; o.forma = AL_RECOGER; recordar();
   // Si ya había abierto la liga, el aviso que quedó para el personal («Pide: Tarjeta») se corrige.
-  if (o.abrio) conBase().then(({db, F}) => F.updateDoc(F.doc(db, 'pedidos', o.id), {metodoPago:'Al recibir'})).catch(() => {});
+  anotarPago(o, {metodoPago:AL_RECOGER});
   decirNova('Va, pagas al recibir tu orden.');
 }
 // Al volver de la pestaña de Stripe, NOVA retoma: pregunta (una sola vez) si ya quedó el pago.
@@ -792,7 +833,8 @@ document.addEventListener('visibilitychange', () => {
 });
 // Lo que la persona dice sobre el pago de la orden que NOVA sigue. Regresa true si era eso (y ya se atendió).
 const CON_TARJETA = /^(?:(?:si|ok|va|mejor|quiero|voy a|la|lo|pues|entonces|ahora|ya)\s+)*(?:(?:pagar?(?:la|lo)?|pago|cobra(?:me|r)?(?:la|lo)?)\s+)?(?:con\s+)?(?:la\s+|mi\s+|una\s+)?tarjeta(?:\s+de\s+(?:credito|debito))?(?:\s+(?:por favor|porfa|gracias))?$/;
-const YA_PAGUE = /\b(?:ya\s+(?:pague|page|l[ao]\s+pague|quedo(?:\s+el\s+pago)?|hice\s+el\s+pago|esta\s+pagad[ao])|pago\s+(?:hecho|listo|realizado)|listo\s+el\s+pago|i\s+paid|already\s+paid)\b/;
+const CON_FORMA = /^(?:(?:si|ok|va|mejor|quiero|voy a|la|lo|pues|entonces|ahora|ya)\s+)*(?:(?:pagar?(?:la|lo)?|pago|cobra(?:me|r)?(?:la|lo)?)\s+)?(?:(?:con|en|por)\s+)?(?:el\s+|mi\s+)?(?:efectivo|cash|cash\s*app|zell?e?|tarjeta)(?:\s+(?:por favor|porfa|gracias))?$/;
+const YA_PAGUE = /\b(?:ya\s+(?:pague|page|l[ao]\s+pague|quedo(?:\s+el\s+pago)?|hice\s+el\s+pago|(?:l[ao]\s+)?(?:envie|mande)(?:\s+el\s+(?:pago|dinero))?|esta\s+pagad[ao])|pago\s+(?:hecho|listo|realizado)|listo\s+el\s+pago|i\s+paid|already\s+paid)\b/;
 const AL_RECIBIR = /^(?:(?:no|mejor|pues|prefiero|yo|la|lo)\s+)*(?:(?:pago|pagar|pagare)\s+)?(?:al\s+recibir(?:l[ao])?|al\s+recoger(?:l[ao])?|en\s+efectivo|efectivo|cash|alla|ahi|en\s+caja|al\s+repartidor|cuando\s+(?:llegue|me\s+l[ao]\s+entreguen)|despues|luego)(?:\s+(?:por favor|porfa|gracias))?$/;
 const MI_COMPROBANTE = /\b(?:comprobante|recibo|ticket|receipt)\b/;
 // ───────── Comprobante por WhatsApp ─────────
@@ -835,7 +877,7 @@ function pagoDicho(texto){
     const sinNo = t.replace(/^(?:no+|nop|nel)\s+/, '');
     if (YA_SALIO.test(sinNo)){
       let antes = '';
-      if (preguntaba && sinNo !== t && puedeTarjeta(o)){ o.tarjeta = 'no'; recordar(); antes = 'Va, pagas al recibir tu orden. '; }
+      if (preguntaba && sinNo !== t && puedePagar(o)){ o.tarjeta = 'no'; o.forma = AL_RECOGER; recordar(); antes = 'Va, pagas al recibir tu orden. '; }
       abierta = true;
       decirNova(antes + 'Tu orden número ' + numero(o) + ' ya está en cocina: no hace falta mandarla otra vez. ' + fraseDe(o));
       return true;
@@ -843,10 +885,17 @@ function pagoDicho(texto){
   }
   // NOVA ofreció la tarjeta pero no logró conectarse para seguir el pedido: sin eso no puede confirmar ningún pago.
   if (pagoAqui && o.fallo && porPagar(o) && (CON_TARJETA.test(t) || YA_PAGUE.test(t) || (preguntaba && ES_SI.test(t)))){ decirNova('No pude conectarme para seguir tu pago desde aquí. Paga al recibir tu orden, con el personal.'); return true; }
-  if (!puedeTarjeta(o)) return false;
+  if (!puedePagar(o)) return false;
+  // Con otra orden a medio armar, «efectivo» o «con zelle» contestan a esa, no a la que ya salió.
+  const deEsta = preguntaba || guiando(o) || (!cuenta().items.length && !M.pide);
   // Lo que sigue trata del pago de esa orden: si su tarjeta estaba encogida se abre, porque ahí están los pasos.
-  if (YA_PAGUE.test(t) && (preguntaba || guiando(o))){ o.chica = false; yaPague(); return true; }
-  if (CON_TARJETA.test(t) || (preguntaba && ES_SI.test(t))){ o.chica = false; elegirTarjeta(); return true; }
+  if (YA_PAGUE.test(t) && CUENTAS[o.forma] && !guiando(o) && deEsta){
+    o.chica = false; if (faltaEnvio(o)) decirNova('Todavía falta sumar el envío: espera el total antes de enviar.'); else yaEnvie(); return true;
+  }
+  if (YA_PAGUE.test(t) && pagoAqui && (preguntaba || guiando(o))){ o.chica = false; yaPague(); return true; }
+  if (pagoAqui && CON_TARJETA.test(t) && (deEsta || !M.pide)){ o.chica = false; elegirTarjeta(); return true; }
+  if (deEsta && (CON_FORMA.test(t) || (preguntaba && t.split(' ').length <= 6 && METODOS.includes(pagoDichoEn(t))))){ o.chica = false; elegirForma(pagoDichoEn(t)); return true; }
+  if (preguntaba && ES_SI.test(t)){ o.pregunta = true; decirNova('¿Con cuál: efectivo, tarjeta, Cash App o Zelle?'); return true; }
   if ((preguntaba || guiando(o)) && (AL_RECIBIR.test(t) || (preguntaba && ES_NO.test(t) && t.split(' ').length <= 3))){ o.chica = false; pagoAlRecibir(); return true; }
   return false;
 }
@@ -1390,15 +1439,28 @@ function mostrar(si, toque){
   if (si) setTimeout(() => { const c = raiz.querySelector('.nvo-chat'); if (c) c.scrollTop = c.scrollHeight; }, 0);
 }
 const ETIQUETA = {aqui:'Comer aquí', llevar:'Para llevar', domicilio:'A domicilio'};
-// El pago dentro del aviso del pedido: la pregunta, la guía de tres pasos, o «pagas al recibir».
+const FORMA_ICONO = {Efectivo:'💵', Tarjeta:'💳', 'Cash App':'$', Zelle:'Z'}, FORMA_CLASE = {Efectivo:'fe', Tarjeta:'ft', 'Cash App':'fc', Zelle:'fz'};
+// Ya escogió: qué sigue. Con Cash App y Zelle, a dónde enviar y cuánto.
+function formaEl(o, yo){
+  const c = CUENTAS[o.forma], t = totalDe(o), cambiar = el('button', {type:'button', class:'nvo-liga', onclick:yo('Cambiar forma de pago', cambiarForma)}, 'Cambiar forma de pago');
+  if (!c) return el('div', {class:'nvo-pago'}, el('span', {class:'nvo-pago-d'}, o.forma === AL_RECOGER ? 'Pagas al recibir tu orden.' : 'Pagas' + (t ? ' ' + money(t) : '') + (o.forma === 'Efectivo' ? ' en efectivo' : ' con tarjeta') + ' al recibir tu orden.'), cambiar);
+  const titulo = el('div', {class:'nvo-pago-t'}, el('b', {}, 'Pago con ' + o.forma), t && !faltaEnvio(o) ? el('span', {class:'nvo-pago-m'}, money(t)) : null);
+  if (o.envio) return el('div', {class:'nvo-pago'}, titulo, el('span', {class:'nvo-pago-d'}, 'Avisaste que ya enviaste tu pago. En cuanto el personal lo confirme, aquí sale tu comprobante.'), cambiar);
+  if (faltaEnvio(o)) return el('div', {class:'nvo-pago'}, titulo, el('span', {class:'nvo-pago-d'}, 'Todavía no envíes nada: falta sumar el envío. En cuanto un repartidor tome tu orden, aquí salen el total y los datos.'), cambiar);
+  return el('div', {class:'nvo-pago'}, titulo,
+    el('div', {class:'nvo-dato'}, el('span', {}, el('b', {}, c.dato), c.dueno && el('small', {}, 'A nombre de ' + c.dueno)), el('button', {type:'button', class:'nvo-op', onclick:() => copiarDato(c.copia)}, o.copiado ? 'Copiado' : 'Copiar')),
+    el('span', {class:'nvo-pago-d nvo-pago-n'}, 'Envía ' + (t ? money(t) : 'el total') + ' y pon en la nota: orden #' + o.ticket + '.'),
+    c.liga && t ? el('a', {class:'nvo-op', href:c.liga(t), target:'_blank', rel:'noopener noreferrer'}, 'Abrir ' + o.forma) : null,
+    el('button', {type:'button', class:'nvo-op nvo-si', onclick:yo('Ya envié el pago', yaEnvie)}, 'Ya envié el pago'), cambiar);
+}
+// El pago dentro del aviso del pedido: las formas de pago, los datos para enviarlo o la guía de la tarjeta.
 function pagoEl(o){
-  if (!puedeTarjeta(o) || !o.doc) return null;
+  if (!puedePagar(o) || !o.doc) return null;
   const yo = (t, f) => () => { chat.push({q:'yo', t}); f(); };
-  if (!o.tarjeta) return el('div', {class:'nvo-pago', role:'group', 'aria-label':'Cómo quieres pagar tu orden'},
-    el('button', {type:'button', class:'nvo-op nvo-si', onclick:yo('Pagar con tarjeta', elegirTarjeta)}, 'Pagar con tarjeta'),
-    el('button', {type:'button', class:'nvo-op', onclick:yo('Pago al recibir', pagoAlRecibir)}, 'Pago al recibir'));
-  if (o.tarjeta === 'no') return el('div', {class:'nvo-pago'}, el('span', {class:'nvo-pago-d'}, 'Pagas al recibir tu orden.'),
-    el('button', {type:'button', class:'nvo-op', onclick:yo('Mejor con tarjeta', elegirTarjeta)}, 'Mejor con tarjeta'));
+  if (!guiando(o)) return o.forma ? formaEl(o, yo) : el('div', {class:'nvo-pago', role:'group', 'aria-label':'Cómo quieres pagar tu orden'},
+    el('div', {class:'nvo-pago-t'}, el('b', {}, '¿Cómo quieres pagar?'), totalDe(o) ? el('span', {class:'nvo-pago-m'}, money(totalDe(o))) : null),
+    el('div', {class:'nvo-formas'}, METODOS.map(m => el('button', {type:'button', class:'nvo-forma', onclick:yo(m, () => elegirForma(m))},
+      el('span', {class:'nvo-forma-i ' + FORMA_CLASE[m], 'aria-hidden':'true'}, FORMA_ICONO[m]), el('span', {}, el('b', {}, m), el('small', {}, FORMA_SUB[m] || (pagoAqui ? 'En línea' : 'Al recibir')))))));
   const k = o.tarjeta === 'guia' ? 0 : o.tarjeta === 'abierto' ? 1 : 2, t = totalDe(o);
   // La liga es un enlace de verdad (no un botón que abre ventanas): así el navegador no lo bloquea.
   const liga = (texto, fuerte) => el('a', {class:'nvo-op nvo-abrir-pago' + (fuerte ? ' nvo-si' : ''), href:ligaDe(o), target:'_blank', rel:'noopener noreferrer', onclick:abrioPago}, texto);
@@ -1415,7 +1477,7 @@ function pagoEl(o){
       paso(2, 'Recibe tu comprobante', el('span', {class:'nvo-paso-d'}, 'Confirmando tu pago con el personal. Esta pantalla avanza sola.'),
         PAGO.prueba && el('span', {class:'nvo-prueba-n'}, 'Para probar: en el panel Admin, toca Cobrar en esta orden y elige «Pagado con Tarjeta».'),
         el('a', {class:'nvo-liga nvo-abrir-pago', href:ligaDe(o), target:'_blank', rel:'noopener noreferrer', onclick:abrioPago}, '¿No pasó tu pago? Abrir Stripe otra vez'))),
-    el('button', {type:'button', class:'nvo-liga', onclick:yo('Mejor pago al recibir', pagoAlRecibir)}, 'Mejor pago al recibir'));
+    el('button', {type:'button', class:'nvo-liga', onclick:yo('Cambiar forma de pago', cambiarForma)}, 'Cambiar forma de pago'));
 }
 // La orden ya cobrada: una miniatura del comprobante con sus botones.
 function compEl(o){
@@ -1474,10 +1536,10 @@ function pintarEnAviso(){
   { const v = document.getElementById('tt-aviso-wa'); if (v) v.remove(); const b = waManda(sigo, 'tt-aviso-wa', 'nvo-aviso-wa'); if (b){ fila.style.flexWrap = 'wrap'; fila.prepend(b); } }
   // Ese aviso se desplaza por dentro. Cuando el pago cambia de paso (y solo entonces, para no pelear con el dedo de
   // la persona) se recorre lo justo para que lo que toca —el paso actual o el comprobante— quede a la vista.
-  const clave = sigo.id + '|' + sigo.tarjeta + '|' + (sigo.pagada && sigo.comp ? 'pagada' : '');
+  const clave = sigo.id + '|' + sigo.tarjeta + sigo.forma + sigo.envio + (sigo.doc ? 1 : 0) + '|' + (sigo.pagada && sigo.comp ? 'pagada' : '');
   if (clave !== vistoEnAviso){
     const antes = vistoEnAviso; vistoEnAviso = clave;
-    const toca = hueco.querySelector('.nvo-pasos li.ahora, .nvo-comp');
+    const toca = hueco.querySelector('.nvo-pasos li.ahora, .nvo-comp, .nvo-pago');
     // La franja fija de botones tapa la parte de abajo: se descuenta su alto para que nada quede detrás.
     if (toca && antes.split('|')[0] === sigo.id) try { toca.style.scrollMarginBottom = (fila.offsetHeight + 8) + 'px'; toca.scrollIntoView({block:'nearest'}); } catch (e) {}
   }
@@ -1533,7 +1595,7 @@ function pintar(){
   const grande = visorEl(); if (!grande) visor = false;
   if (!abierta){ raiz.replaceChildren(...(grande ? [grande] : [])); return enfocarVisor(); }
   raiz.replaceChildren(
-    el('section', {class:'nvo-panel' + (sigo && !sigo.chica && (puedeTarjeta(sigo) || sigo.pagada) ? ' nvo-guiando' : ''), role:'dialog', 'aria-label':'NOVA toma tu orden'},
+    el('section', {class:'nvo-panel' + (sigo && !sigo.chica && (puedePagar(sigo) || sigo.pagada) ? ' nvo-guiando' : ''), role:'dialog', 'aria-label':'NOVA toma tu orden'},
       el('div', {class:'nvo-cab'}, el('b', {}, 'NOVA ', el('small', {}, 'toma tu orden')), el('button', {type:'button', class:'nvo-x', 'aria-label':'Cerrar NOVA', onclick:() => mostrar(false)}, FRENTE ? 'Ver menú' : '✕')),
       sigo && vivoEl(),
       el('div', {class:'nvo-chat', 'aria-live':'polite'}, chat.slice(-30).map(m => el('div', {class:'nvo-b ' + (m.q === 'yo' ? 'yo' : 'nova')}, m.t))),
@@ -1656,6 +1718,20 @@ button.nvo-sello .nvo-sello-o:not(:empty){margin-left:.1rem;padding:.08rem .4rem
 .nvo-pago{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;margin:.1rem 0 .6rem;padding:.6rem 0;border-top:1px solid rgba(255,255,255,.1);border-bottom:1px solid rgba(255,255,255,.1)}
 .nvo-pago:last-child,.nvo-comp:last-child{margin-bottom:0;padding-bottom:0;border-bottom:0}
 .nvo-pago-d{flex:1 1 9rem;color:#ccc}
+.nvo-pago-n{flex-basis:100%}
+.nvo-pago>.nvo-op{min-height:44px;flex:1 1 40%}
+.nvo-formas{flex:1 1 100%;display:grid;grid-template-columns:1fr 1fr;gap:.45rem}
+.nvo-pago .nvo-forma{display:flex;align-items:center;gap:.5rem;min-width:0;min-height:54px;padding:.4rem .5rem;background:#2A2A2A;border:1px solid rgba(255,255,255,.18);border-radius:12px;color:#fff;font-family:inherit;text-align:left;cursor:pointer}
+.nvo-forma:active{border-color:#FF5A00}
+.nvo-forma:focus-visible{outline:2px solid #fff;outline-offset:2px}
+.nvo-forma b,.nvo-dato b{display:block;font-size:.9rem;line-height:1.2;color:#fff}
+.nvo-forma small,.nvo-dato small{display:block;font-size:.74rem;color:#bbb;line-height:1.25}
+.nvo-forma-i{flex:none;width:32px;height:32px;border-radius:9px;display:flex;align-items:center;justify-content:center;font-size:1.05rem;font-weight:900}
+.fe{background:#14532D}.ft{background:#1E3A8A}.fc{background:#00D64F;color:#05230F}.fz{background:#6D1ED4;color:#fff}
+@media (max-width:360px){.nvo-pago .nvo-forma{gap:.35rem;padding:.35rem}.nvo-forma-i{width:26px;height:26px;border-radius:7px;font-size:.9rem}.nvo-forma b{font-size:.82rem}.nvo-forma small{font-size:.7rem}}
+.nvo-dato{flex:1 1 100%;display:flex;align-items:center;justify-content:space-between;gap:.6rem;padding:.5rem .5rem .5rem .75rem;background:#111;border-radius:10px}
+.nvo-dato b{font-size:1.1rem;overflow-wrap:anywhere;user-select:all}
+.nvo-pago .nvo-dato .nvo-op{flex:none;min-height:44px;min-width:84px}
 .nvo-pago-t{flex:1 1 100%;display:flex;flex-wrap:wrap;align-items:baseline;gap:.2rem .5rem}
 .nvo-pago-t b{color:#fff;font-size:.92rem;white-space:nowrap}
 .nvo-pago-m{margin-left:auto;color:#FF7A33;font-weight:800;font-size:.95rem}
