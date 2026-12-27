@@ -353,10 +353,10 @@ function servicioDicho(tn){
   if (PARA_AQUI.test(tn) || /^(?:(?:es\s+)?para\s+)?(?:aqui|aca|comer|here)(?:\s+mismo)?$/.test(tn)) return 'aqui';
   return '';
 }
-const ES_SI = /^(?:(?:si+|sip|simon|claro que si|claro|es correcto|esta correcto|correcto|esta bien|todo bien|todo correcto|asi es|asi esta bien|exacto|perfecto|okay|ok|va|sale|de acuerdo|adelante|confirmo|confirmado|mandala|enviala|yes|yep|yeah|correct|right)(?:\s+|$))+(?:(?:gracias|por favor)\s*)?$/;
+const ES_SI = /^(?:(?:oh|ay|(?:es|esta|todo)\s+correct[ao]|correct[ao](?:\s+(?:la|mi)\s+orden)?|(?:esta\s+)?bien\s+(?:la|mi)\s+orden|la\s+orden|si+|sip|simon|claro que si|claro|(?:es|esta) correct[ao]|correct[ao]|esta bien|todo bien|todo correcto|asi es|asi esta bien|exacto|perfecto|okay|ok|va|sale|de acuerdo|adelante|confirmo|confirmado|mandala|enviala|yes|yep|yeah|correct|right)(?:\s+|$))+(?:(?:gracias|por favor)\s*)?$/;
 // «Es correcto, manda a la cocina», «mándala», «no, es todo, manda mi orden»: maneras naturales de dar el sí al repaso,
 // y también lo que la gente dice cuando la orden ya salió y no se dio cuenta.
-const SI_P = '(?:si+|sip|simon|claro que si|claro|es correcto|esta correcto|correcto|esta bien|todo bien|todo correcto|asi es|asi esta bien|exacto|perfecto|okay|ok|va|sale|de acuerdo|adelante|confirmo|confirmado|yes|yep|yeah|correct|right)';
+const SI_P = '(?:si+|sip|simon|claro que si|claro|(?:es|esta) correct[ao]|correct[ao]|esta bien|todo bien|todo correcto|asi es|asi esta bien|exacto|perfecto|okay|ok|va|sale|de acuerdo|adelante|confirmo|confirmado|yes|yep|yeah|correct|right)';
 const TODO_P = '(?:(?:ya\\s+)?(?:eso\\s+)?(?:es|seria)\\s+todo|nada\\s+mas|solo\\s+eso)';
 const MANDA_P = '(?:(?:ya|pues|entonces|ahora|nova|por favor)\\s+)*(?:(?:me\\s+)?(?:puedes|podrias|puede|podria)\\s+|(?:quiero|quisiera|necesito)\\s+)?(?:manda(?:rl[ao]|r|l[ao]|mel[ao]|me)?|mande(?:l[ao])?|envia(?:rl[ao]|r|l[ao]|mel[ao])?|envie(?:l[ao])?|pasa(?:rl[ao]|l[ao])|que\\s+(?:salga|se\\s+vaya))(?:\\s+(?:ya|ahora|de\\s+una\\s+vez))?(?:\\s+(?:mi|la|el|esa|esta|ese|este)\\s+(?:orden|pedido))?(?:\\s+(?:a|para|con)\\s+(?:la\\s+)?cocina)?';
 const COLA_P = '(?:\\s+(?:por favor|porfa|gracias|nova))*';
@@ -437,6 +437,26 @@ function resumen(){
   const suelto = i => i.variante && (SUELTOS[i.id] || /^(?:bottle|sides?)\b/i.test(sinNumero(i.nombre)));
   return [...g.values()].map(({n, i}) => n + ' ' + (suelto(i) ? sinPrecio(i.variante) : i.variante && (i.variantesDisp || []).length !== 1 ? conOpcion(sinNumero(i.nombre), i.variante) : sinNumero(i.nombre)) + ((i.modificaciones || []).length ? ', ' + i.modificaciones.join(', ') : ''));
 }
+// Antes de cerrar NOVA ofrece UN producto al azar del menú vivo, con su precio: bebida si no lleva, botana si no lleva.
+// Recuerda en el aparato los últimos que ofreció, para no repetir. Si la orden es solo para niños, no ofrece alcohol.
+const CLAVE_SUG = 'tt_nova_sugerencias', ALCOHOL = /monster|caguama|cerveza|modelo|michel|miche|hangover|squirt|beer|mix\b/;
+function sugerir(items){
+  const esTipo = (i, c) => CATEGORIA(i.categoria) === c;
+  const falta = ['Bebidas', 'Botanas'].filter(c => !items.some(i => esTipo(i, c)));
+  const tortas = items.filter(i => esTipo(i, 'Tortas')), ninos = tortas.length > 0 && tortas.every(i => /kids|nin[oa]/.test(norm(i.nombre)));
+  const pool = catalogo().filter(p => falta.includes(p.c) && p.id !== 'sides' && p.id !== 'chips' && p.v.some(v => v.precio > 0) && !(ninos && ALCOHOL.test(norm(p.n + ' ' + p.v.map(v => v.label).join(' ')))));
+  if (!pool.length) return null;
+  let vistos = []; try { const x = JSON.parse(localStorage.getItem(CLAVE_SUG) || '[]'); if (Array.isArray(x)) vistos = x.filter(n => typeof n === 'string'); } catch (e) {}
+  // Se quitan los ofrecidos hace poco; siempre queda por lo menos la mitad de donde escoger.
+  const nuevos = pool.filter(p => !vistos.slice(0, Math.floor(pool.length / 2)).includes(p.n)), de = nuevos.length ? nuevos : pool;
+  const p = de[Math.floor(Math.random() * de.length)];
+  try { localStorage.setItem(CLAVE_SUG, JSON.stringify([p.n, ...vistos.filter(n => n !== p.n)].slice(0, 10))); } catch (e) {}
+  const una = p.v.length === 1, l = una && !p.suelto ? sinPrecio(p.v[0].label).replace(/\s+/g, ' ') : '';
+  const que = p.n + (l && !/^(?:bottle|can|bag|combo|precio base)\b/i.test(l) ? ', ' + l + ',' : '') + (una ? ' por ' : ' desde ') + corta$(Math.min(...p.v.map(v => v.precio)));
+  const frases = ['¿te agrego ', '¿se te antoja ', '¿le sumamos '];
+  return {p, t:'Antes de cerrar, ' + frases[Math.floor(Math.random() * frases.length)] + que + '?'};
+}
+const corta$ = n => money(n).replace(/\.00$/, '');
 // El cierre. Cada llamada hace una sola pregunta; al contestarla se vuelve a llamar y sigue con lo que falte.
 // Cómo se paga (solo en «comer aquí»). En el mostrador, el empleado cobra y con eso sale la orden, ya pagada. En el
 // teléfono del cliente solo se anota con qué va a pagar: marcarla pagada es cosa del personal.
@@ -453,9 +473,7 @@ function cerrar(antes){
   M.pide = '';
   if (pendientes.length) return decirNova('Antes de cerrar me falta un dato. ' + preguntaOpcion() + ' Si ya no la quieres, di «ninguna».');
   if (!items.length) return decirNova('Todavía no llevas nada en el carrito. Dime qué te preparo.');
-  if (!ofrecio && !items.some(i => PREPARADAS.includes(i.id) || String(i.categoria || '').toLowerCase() === 'botanas')){
-    ofrecio = ofreciendo = true; return decirNova('Antes de cerrar, ¿te agrego una Miche Tortuga o una botana?');
-  }
+  if (!ofrecio){ const g = sugerir(items); ofrecio = true; if (g){ ofreciendo = true; decirNova(g.t); ofrecida = g.p; return; } }
   ofreciendo = false;
   // Sin registro: se identifica con su teléfono. Si ya ordenó en este aparato, NOVA usa el suyo y su nombre.
   if (invitado() && !telCompleto() && !M.sinTel){
@@ -474,9 +492,8 @@ function cerrar(antes){
   if (FRENTE && M.serv === 'domicilio' && !M.fotoVista){ M.pide = 'foto'; return decirNova(antes + '¿Quieres mandar una foto de tu entrada para que el repartidor te encuentre? Es opcional.'); }
   if (M.serv === 'aqui' && !M.pago){ M.pide = 'pago'; return decirNova(antes + preguntaPago()); }
   M.pide = 'confirma';
-  const aNombre = nombreDeLaOrden() ? ' A nombre de ' + nombreDeLaOrden() + (invitado() && telCompleto() ? ', con el teléfono que termina en ' + String(telefonoDeLaOrden()).slice(-4) : '') + '.' : '';
-  const donde = M.serv === 'domicilio' ? 'A domicilio' + (M.dir ? ', en ' + M.dir : ', a tu ubicación') + '.' : M.serv === 'aqui' ? 'Para comer aquí.' : 'Para llevar.';
-  decirNova(antes + 'Te repito tu orden: ' + resumen().join('; ') + '. ' + donde + aNombre + ' Son ' + money(totalFinal()) + (totalFinal() !== total() ? ' con impuesto' : '') + (FRENTE && M.serv === 'domicilio' ? ', más el envío, que se suma al asignar repartidor' : '') + '. ' + (porCobrarYa() ? 'Cóbralos con ' + M.pago + '. ¿Ya cobraste? Con tu «sí» la mando a cocina, ya pagada.' : (M.pago && M.pago !== DESPUES ? 'Pagas con ' + M.pago + '. ' : '') + '¿Es correcto? Con tu «sí» la mando a cocina.'));
+  // La orden completa se ve en pantalla (repasoEl); NOVA solo dice cuánto es y pregunta si está bien.
+  decirNova(antes + 'Son ' + money(totalFinal()) + (FRENTE && M.serv === 'domicilio' ? ' más el envío' : '') + (M.pago && M.pago !== DESPUES ? ' con ' + M.pago : '') + '. ' + (porCobrarYa() ? '¿Ya cobraste?' : '¿Está correcta la orden que ves en pantalla?'));
 }
 // A dónde se lleva (solo a domicilio).
 const GPS_PRECISO = 150; // metros
@@ -648,7 +665,7 @@ const CLAVE_SIGO = 'tt_nova_pedido', HORAS_SIGO = 6;
 function recordar(){
   try {
     if (!sigo || sigo.estado === 'CANCELADO') return localStorage.removeItem(CLAVE_SIGO);
-    localStorage.setItem(CLAVE_SIGO, JSON.stringify({id:sigo.id, ticket:sigo.ticket, serv:sigo.serv, tarjeta:sigo.tarjeta, forma:sigo.forma, envio:!!sigo.envio, ref:sigo.ref, abrio:sigo.abrio, usoPrueba:sigo.usoPrueba, chica:!!sigo.chica, t:sigo.t}));
+    localStorage.setItem(CLAVE_SIGO, JSON.stringify({id:sigo.id, ticket:sigo.ticket, serv:sigo.serv, deCliente:!!sigo.deCliente, tarjeta:sigo.tarjeta, forma:sigo.forma, envio:!!sigo.envio, ref:sigo.ref, abrio:sigo.abrio, usoPrueba:sigo.usoPrueba, chica:!!sigo.chica, t:sigo.t}));
   } catch (e) {}
 }
 // «retoma» trae lo guardado en el aparato: en ese caso NOVA no saluda ni abre el panel (salvo a medio pago).
@@ -701,14 +718,14 @@ function retomar(){
   const edad = g ? Date.now() - Number(g.t) : NaN;
   if (!g || typeof g.id !== 'string' || !/^[A-Za-z0-9_-]{3,40}$/.test(g.id) || !(edad >= 0 && edad < HORAS_SIGO * 3600e3)){ try { localStorage.removeItem(CLAVE_SIGO); } catch (e) {} return; }
   seguir({id:g.id, ticket:String(g.ticket || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 12), serv:['aqui', 'llevar', 'domicilio'].includes(g.serv) ? g.serv : 'llevar'},
-    {tarjeta:['guia', 'abierto', 'espera', 'no'].includes(g.tarjeta) ? g.tarjeta : '', forma:[...METODOS, AL_RECOGER].includes(g.forma) ? g.forma : '', envio:g.envio === true, ref:String(g.ref || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60), abrio:g.abrio === true, usoPrueba:g.usoPrueba === true, chica:g.chica === true, t:Number(g.t)});
+    {tarjeta:['guia', 'abierto', 'espera', 'no'].includes(g.tarjeta) ? g.tarjeta : '', forma:[...METODOS, AL_RECOGER].includes(g.forma) ? g.forma : '', envio:g.envio === true, deCliente:g.deCliente === true, ref:String(g.ref || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60), abrio:g.abrio === true, usoPrueba:g.usoPrueba === true, chica:g.chica === true, t:Number(g.t)});
 }
 window.addEventListener('tt:pedido-enviado', e => {
   const d = (e && e.detail) || {}, serv = M.serv || (d.tipo === 'domicilio' ? 'domicilio' : d.tipoServicio === 'Comer aquí' ? 'aqui' : 'llevar'), tot = M.total, metodo = M.pago === DESPUES ? '' : M.pago, cobrada = M.cobrado > 0 && M.cobrado === M.total;
   const conNova = !!M.enviando; // la mandó NOVA (y no el botón «Enviar» del carrito)
   if (FRENTE && d.id && window._clienteActivo && !hayStaff()) conocer(window._clienteActivo.telefono, window._clienteActivo.nombre);
   M = nuevoM(); ofrecio = ofreciendo = pideNota = false; pendientes = []; ultimos = []; ofrecida = null;
-  if (d.id) seguir({id:String(d.id), ticket:String(d.ticket || '').replace(/^#+/, ''), serv, total:tot, conNova, metodo, cobrada});
+  if (d.id) seguir({id:String(d.id), ticket:String(d.ticket || '').replace(/^#+/, ''), serv, total:tot, conNova, metodo, cobrada, deCliente:FRENTE || esCliente()});
 });
 
 // ───────── La siguiente venta ─────────
@@ -845,19 +862,22 @@ const MI_COMPROBANTE = /\b(?:comprobante|recibo|ticket|receipt)\b/;
 // pedido; quien se lo manda es el personal, desde el WhatsApp del negocio, al cobrar. Ver comprobante-wa.js.
 const WA = () => window.TTComprobante;
 const telDe = o => WA() && o.doc ? WA().telefono(o.doc) : '';
-const puedePedirWA = o => !!(!hayStaff() && o.estado !== 'CANCELADO' && !o.pagada && telDe(o));
+const puedePedirWA = o => !!((!hayStaff() || deCliente(o)) && o.estado !== 'CANCELADO' && !o.pagada && telDe(o));
 function quiereWA(si){
   const o = sigo; if (!o) return;
   conBase().then(({db, F}) => F.updateDoc(F.doc(db, 'pedidos', o.id), {quiereWA:si})).then(() => decirNova(si ? 'Listo. Cuando pagues, te mandamos tu comprobante por WhatsApp.' : 'Va, sin WhatsApp. Tu comprobante sale aquí mismo.'), () => decirNova('No pude anotarlo: revisa la conexión y dímelo otra vez.'));
 }
 // El botón para el personal, cuando la orden ya está pagada. El mismo enlace va en la tarjeta y, fijo, en el aviso.
 function waManda(o, id, clase){
-  const p = o.doc && {...o.doc, id:o.id}, url = hayStaff() && o.pagada && WA() && p ? WA().enlace(p) : '';
+  const p = o.doc && {...o.doc, id:o.id}, url = hayStaff() && !deCliente(o) && o.pagada && WA() && p ? WA().enlace(p) : '';
   return url ? el('a', {id, class:clase, href:url, target:'_blank', rel:'noopener noreferrer', onclick:() => { conBase().then(({db, F}) => F.updateDoc(F.doc(db, 'pedidos', o.id), WA().marca(leer('tt_cajero_nombre') || leer('tt_emp_nombre')))).catch(() => {}); }}, p.comprobanteWA ? 'Volver a mandar por WhatsApp' : 'Enviar por WhatsApp') : null;
 }
+// La pidió un cliente en este aparato: aunque luego alguien entre como empleado en el mismo navegador, esa pantalla
+// sigue siendo la del cliente. Mandar el comprobante es cosa del personal, desde Caja, Mis pedidos o Mi ruta.
+const deCliente = o => FRENTE || !!o.deCliente;
 function waEl(o){
   const v = o.doc && o.doc.quiereWA;
-  if (hayStaff()){
+  if (hayStaff() && !deCliente(o)){
     const b = waManda(o, null, 'nvo-op nvo-wa-manda'); return b && el('div', {class:'nvo-wa'}, b);
   }
   // Una pregunta a la vez: mientras se decide el pago con tarjeta, esta espera.
@@ -1090,6 +1110,20 @@ function cambiarNombre(n){
   return decirNova(l + (pendientes.length ? preguntaOpcion() : sigue().trim()));
 }
 const A_NOMBRE = /\b(?:(?:pon(?:la|le|lo)?|va|es|esta|que\s+sea)\s+)?a\s+nombre\s+de\s+(.+)$/i;
+// Cuando no entiende: una frase corta con una salida, distinta cada vez. Al segundo tropiezo con orden en el carrito
+// pregunta si siguen o cierran; al tercero manda al menú.
+let tropiezos = 0, siguenOCierran = false, dudaQuita = false;
+function guion(n){
+  tropiezos = n; const hay = cuenta().items.length > 0;
+  if (n % 3 === 0) return 'Mejor toca lo que quieras en el menú, o escríbemelo aquí.';
+  if (!hay) return n % 3 === 1 ? '¿Me lo repites? Por ejemplo: una original doble.' : '¿Qué se te antoja: torta, bebida o botana?';
+  if (n % 3 === 1) return '¿Me lo repites? Si ya terminaste, di «es todo».';
+  siguenOCierran = true; return '¿Seguimos ordenando o cerramos la orden?';
+}
+const QUE_SIGA = /^(?:(?:si+|ok|okay|claro|va|pues|quiero|quisiera|vamos a)\s+)*(?:segu\w*|sigo|sigue|sigamos|continu\w*|agrega\w*|si+|claro|otra cosa|algo mas)(?:\s+(?:ordenando|con|la|mi|orden|pidiendo|por favor|gracias|mas|algo))*$/;
+const QUE_CIERRE = /^(?:(?:no+|si+|ok|okay|ya|pues|mejor)\s+)*(?:cierr\w*|cerr\w*|termin\w*|no+)(?:\s+(?:la|mi|orden|pedido|por favor|gracias|ya))*$/;
+const NO_QUIERO = /^(?:(?:ok|ay|oh|yo|pero|es que|mm+)\s+)*(?:no|ya no)\s+(?:quiero|queria|deseo)\s+(.+?)(?:\s+ya)?(?:\s+((?:mejor|pero|quiero|dame|agrega|pon)\b.+))?$/;
+const NO_OFERTA = /^(?:(?:mm+|yo|ok|okay|bueno|pues|va|si|ay|oh|eh|ahorita|ahora|por|mejor|ya|gracias|disculpa)\s+)*(?:no+|nop|nel|nada|ningun[ao]?)(?:\s+(?:no|gracias|muchas|ok|okay|asi|nada|mas|ya|ahorita|ahora|por|favor|el|momento|esta|estoy|bien|solo|eso|es|seria|todo|la|lo|quiero|deseo|necesito|ningun[ao]?|bebida|botana|gusta|con|agregues|pongas|me|le))*$/;
 const ACEPTA = /^(?:si+|sip|simon|claro(?:\s+que\s+si)?|ok|okay|va|sale|bueno|por\s+favor|es[ae]|un[ao]?|dos|tres|cuatro|cinco|\d+|dame|quiero|anota(?:me|la)?|pon(?:me|la)?|yes|sure)\b/;
 const RELLENO = /\b(?:si+|sip|simon|claro|que|ok|okay|va|sale|bueno|por|favor|porfa|gracias|es[ae]|un[ao]?|dos|tres|cuatro|cinco|seis|\d+|dame|quiero|anota(?:me|la)?|pon(?:me|la)?|me|la|lo|las|los|de|mas|yes|sure|please|one|two)\b/g;
 function procesar_(texto){
@@ -1107,6 +1141,16 @@ function procesar_(texto){
   if (pagoDicho(texto)) return;
   // Una orden nueva después de una ya entregada o cancelada: el aviso de la anterior se quita.
   if (sigo && terminado(sigo.estado)) dejarDeSeguir();
+  // «Es todo» a media pregunta (teléfono, nombre, servicio…): se repite la pregunta; no es un nombre ni un «sí».
+  if (M.pide && M.pide !== 'dir' && !M.soloNombre && TERMINE.test(limpio(texto))) return cerrar('');
+  // Contestó «está bien», «nada» o «es todo» a «¿qué te quito?»: no se quita nada.
+  { const dudaba = dudaQuita; dudaQuita = false;
+    if (dudaba && !M.pide && !pendientes.length && (ES_SI.test(limpio(texto)) || NO_OFERTA.test(limpio(texto)) || TERMINE.test(limpio(texto)) || /^(?:(?:ok|si+|no|asi)\s+)*(?:asi\s+)?(?:dejal[ao]|dejalo asi|me l[ao] llevo|me l[ao]s llevo)(?:\s+asi)?$/.test(limpio(texto)))) return decirNova('Va, no quito nada.' + sigue()); }
+  const tropiezo = tropiezos + 1, duda2 = siguenOCierran; tropiezos = 0; siguenOCierran = false;
+  if (duda2 && !M.pide && cuenta().items.length){
+    if (QUE_CIERRE.test(limpio(texto))) return cerrar('');
+    if (QUE_SIGA.test(limpio(texto))) return decirNova('Claro. ¿Qué más te agrego?');
+  }
   if (!M.pide && TERMINE.test(limpio(texto))) texto = 'es todo';
   const CAT = catalogo(); let tn = norm(texto);
   // ── El cierre: lo que NOVA preguntó y el cliente contesta ──
@@ -1219,6 +1263,15 @@ function procesar_(texto){
       const resto = tn.replace(new RegExp(A_DOMICILIO.source, 'g'), ' ').replace(new RegExp(A_LLEVAR.source, 'g'), ' ').replace(new RegExp(PARA_AQUI.source, 'g'), ' ').replace(/\b(?:la|lo|las|los|es|seria|quiero|por favor|va|que sea|mejor|y)\b/g, ' ').replace(/[\s,.]+/g, ' ').trim();
       if (!resto || !CAT.some(p => p.kw.test(resto))) return decirNova((dom ? 'Claro, a domicilio. Al cerrar veo a dónde te la llevamos.' : llev ? 'Claro, para llevar.' : 'Claro, para comer aquí.') + sigue());
     } }
+  // «No quiero la botana de camarones (, quiero la japonesa)»: suelta la que estaba en pregunta o la quita del carrito.
+  { const m = limpio(texto).match(NO_QUIERO); 
+    if (m && CAT.some(p => p.kw.test(m[1]))){
+      const resto = (m[2] || '').trim(), x = pendientes[0];
+      if (x && x.p.kw.test(m[1])){ pendientes.shift();
+        if (!resto) return x.oferta ? cerrar('Va. ') : decirNova('Va, quité ' + x.p.n + '.' + (pendientes.length ? ' ' + preguntaOpcion() : sigue()));
+        texto = resto; tn = norm(texto); }
+      else { texto = 'quita ' + m[1] + (resto ? ' y ' + resto : ''); tn = norm(texto); }
+    } }
   // 1) NOVA preguntó la opción de un producto («¿triple, doble o sencilla?»).
   if (pendientes.length){
     const x = pendientes[0], vi = opcion(x.p, tn);
@@ -1228,17 +1281,20 @@ function procesar_(texto){
       if (obj && !x.p.kw.test(obj) && CAT.some(p => p !== x.p && p.kw.test(obj))){ const q = quitarDicho(texto, CAT); if (q && !q.duda) return decirNova(q.dicho + preguntaOpcion()); }
       // «Quítala», «mejor no», «quita la original»: se suelta la que estaba en pregunta. («Quítale la cebolla» es una nota, no esto.)
       const esDeEsta = obj != null && (!obj || /^(?:(?:l[ao]s?|el|es[ae]|eso|est[ae])(?:\s+tortas?)?|tortas?)$/.test(obj) || x.p.kw.test(obj));
-      if (esDeEsta || NINGUNA.test(tl) || NINGUNA.test(tq)){ pendientes.shift(); return decirNova('Va, quité ' + x.p.n + '.' + (pendientes.length ? ' ' + preguntaOpcion() : sigue())); } }
+      // Lo que NOVA había ofrecido y ya no quiere: se suelta y se sigue cerrando, sin volver a ofrecer.
+      if (x.oferta && (esDeEsta || NINGUNA.test(tl) || NO_OFERTA.test(tl) || TERMINE.test(tl))){ pendientes.shift(); return cerrar('Va. '); }
+      if (esDeEsta || NINGUNA.test(tl) || NINGUNA.test(tq) || NO_OFERTA.test(tl)){ pendientes.shift(); return decirNova('Va, quité ' + x.p.n + '.' + (pendientes.length ? ' ' + preguntaOpcion() : sigue())); } }
     if (vi != null && !CAT.some(p => p !== x.p && p.kw.test(tn.replace(x.p.v[vi].re, ' ')))){
       pendientes.shift(); ultimos = agregar(x.p, vi, x.qty); if (x.nota) ponerNota(ultimos, x.nota);
       return decirNova('Agregué ' + x.qty + ' ' + conOpcion(x.p.n, x.p.v[vi].label) + '. ' + despues(x.nota));
     }
   }
   // 2) NOVA ofreció una bebida o botana antes de cerrar.
+  const deCierre = ofreciendo;
   if (ofreciendo){
     ofreciendo = false;
-    if (NO_QUIERE.test(texto)) return cerrar('');
-    if (SI_SOLO.test(texto)) return decirNova('Claro. ¿Cuál te agrego? ' + lista(CAT.filter(p => PREPARADAS.includes(p.id) || p.c === 'Botanas').map(p => p.n).slice(0, 6), 'o') + '.');
+    if (NO_QUIERE.test(texto) || NO_OFERTA.test(limpio(texto))) return cerrar('');
+    { const k = servicioDicho(limpio(texto)); if (k){ ponerServicio(k); return cerrar('Claro. '); } } // «para llevar»: no quiso y contestó lo que sigue
   }
   // 2b) NOVA explicó un producto y preguntó «¿Te anoto una?»: «sí», «dos», «sí, triple sin cebolla»…
   if (of && !pendientes.length){
@@ -1251,7 +1307,7 @@ function procesar_(texto){
       if (t0 && !/[a-z0-9]{3,}/.test(sobra) && (ACEPTA.test(t0) || (of.v.length > 1 && vi != null))){
         let qty = 1; for (const w of t0.split(' ')){ if (w !== 'a' && NUMS[w]){ qty = NUMS[w]; break; } if (/^\d+$/.test(w)){ qty = Math.min(+w, 20) || 1; break; } }
         pideNota = false;
-        return anotar([{p:of, qty, vi}], n0.nota, '');
+        return anotar([{p:of, qty, vi, oferta:deCierre}], n0.nota, '');
       }
     }
   }
@@ -1280,6 +1336,7 @@ function procesar_(texto){
   let quitado = '';
   { const q = pendientes.length ? null : quitarDicho(texto, CAT);
     // Pidió quitar algo pero no se alcanzó qué: NOVA pregunta (diciendo lo que lleva) y NO lo toma como pedido.
+    if (q && q.duda) dudaQuita = cuenta().items.length > 0;
     if (q && q.duda) return decirNova(cuenta().items.length ? '¿Qué te quito? Llevas ' + loQueLleva() + '.' : 'Tu carrito está vacío, no hay nada que quitar. ¿Qué te preparo?');
     if (q && !q.resto) return decirNova(q.dicho + (cuenta().items.length ? 'Van ' + money(total()) + '. ¿Algo más, o es todo?' : 'Tu carrito quedó vacío. ¿Qué te preparo?'));
     if (q){ quitado = q.dicho; texto = q.resto; } }
@@ -1287,7 +1344,7 @@ function procesar_(texto){
   const todo = interpretar(texto, CAT), pedido = todo.filter(x => x.p), faltan = todo.filter(x => x.falta).map(x => '«' + x.falta + '»');
   const noHay = faltan.length ? 'No encontré ' + lista(faltan) + ' en el menú. ' : '';
   if (!pedido.length && faltan.length) return decirNova(noHay + (pendientes.length ? preguntaOpcion() : '¿Me lo dices de otra forma?'));
-  if (!pedido.length) return decirNova(pendientes.length ? 'No alcancé a entender. ' + preguntaOpcion() : 'Disculpa, no alcancé a entender eso. Dime el nombre de la torta o la bebida, por ejemplo: una original triple.');
+  if (!pedido.length) return decirNova(pendientes.length ? 'No te entendí. ' + preguntaOpcion() : SI_SOLO.test(texto) && cuenta().items.length ? 'Claro. ¿Qué más te agrego?' : guion(tropiezo));
   const hola = ES_SALUDO.test(norm(texto)) && !saludado ? '¡' + buenas() + '! ' : ''; saludado = true;
   anotar(pedido, notaPend, hola + quitado, noHay);
 }
@@ -1295,7 +1352,7 @@ function procesar_(texto){
 function anotar(pedido, notaPend, antes, noHay){
   const hechos = [], vacio = !cuenta().items.length; ultimos = [];
   for (const x of pedido){
-    if (x.vi == null){ pendientes.push({p:x.p, qty:x.qty, nota:notaPend}); continue; }
+    if (x.vi == null){ pendientes.push({p:x.p, qty:x.qty, nota:notaPend, oferta:x.oferta}); continue; }
     const nuevos = agregar(x.p, x.vi, x.qty); ultimos.push(...nuevos);
     if (notaPend && esTorta(nuevos[0])) ponerNota(nuevos, notaPend);
     hechos.push(x.qty + ' ' + (x.p.v.length > 1 ? conOpcion(x.p.n, x.p.v[x.vi].label) : x.p.n));
@@ -1524,7 +1581,7 @@ function vivoEl(enAviso){
     el('div', {class:'nvo-vivo-t'}, el('b', {}, 'Orden #' + o.ticket), el('span', {}, cobro),
       !enAviso && el('button', {type:'button', class:'nvo-vivo-encoge', 'aria-expanded':'true', 'aria-label':'Encoger el avance de la orden', title:'Encoger', onclick:() => encoger(true, true)}, '▴')),
     el('div', {class:'nvo-vivo-f'}, fraseDe(o)),
-    pago, compEl(o), (enAviso && hayStaff()) ? null : waEl(o), // en el aviso, el personal ya lo tiene en la franja fija
+    pago, compEl(o), (enAviso && hayStaff() && !deCliente(o)) ? null : waEl(o), // en el aviso, el personal ya lo tiene en la franja fija
     o.estado !== 'CANCELADO' && !guia && el('ol', {class:'nvo-ruta'}, orden.map((p, i) => el('li', {class:fin || i < k ? 'hecho' : i === k ? 'ahora' : ''}, dom && p === 'LISTO' ? 'Lista para salir' : PASOS[p]))),
     !terminado(o.estado) && !pago && !o.pagada && el('div', {class:'nvo-vivo-n'}, o.fallo ? 'No pude conectarme para avisarte en vivo. Tu orden sí quedó registrada.' : 'No tienes que hacer nada: esta pantalla avanza sola.'));
 }
@@ -1562,15 +1619,25 @@ function ponerFondo(texto, habia){
     if (c) c.scrollIntoView({block:'start', behavior:'smooth'}); // queda arriba, donde el panel no la tapa
   } catch (e) {}
 }
+// La orden como va a salir: productos con sus notas, para dónde, a nombre de quién, cómo se paga y el total (arriba,
+// para que se vea aunque la orden sea larga).
+function repasoEl(){
+  const g = new Map();
+  for (const i of cuenta().items){ const mods = (i.modificaciones || []).join(', '), k = [i.id, i.variante, i.nombre, mods].join('|'), x = g.get(k) || {n:0, m:0, i, mods}; x.n++; x.m += Number(i.precio) || 0; g.set(k, x); }
+  const sub = total(), fin = totalFinal(), fila = (a, b, c) => el('div', {class:'nvf-fila' + (c || '')}, el('span', {}, a), el('span', {}, b));
+  const tel = String(telefonoDeLaOrden() || '').replace(/\D/g, '');
+  const datos = [M.serv && [M.serv === 'domicilio' ? 'A domicilio' : ETIQUETA[M.serv], M.serv === 'domicilio' ? M.dir || 'Tu ubicación' : ''], nombreDeLaOrden() && ['A nombre de', nombreDeLaOrden()], tel.length >= 10 && ['Teléfono', 'termina en ' + tel.slice(-4)], M.pago && ['Pago', M.pago === DESPUES ? 'Cobrar después' : M.pago]].filter(Boolean);
+  return el('div', {class:'nvf'}, el('div', {class:'nvf-t'}, el('h2', {}, 'Tu orden'), el('b', {}, money(fin))),
+    [...g.values()].map(({n, m, i, mods}) => { const suelto = i.variante && (SUELTOS[i.id] || /^(?:bottle|sides?)\b/i.test(sinNumero(i.nombre))), nom = suelto ? sinPrecio(i.variante) : i.variante && (i.variantesDisp || []).length !== 1 ? conOpcion(sinNumero(i.nombre), i.variante) : sinNumero(i.nombre);
+      return el('div', {class:'nvf-fila'}, el('span', {}, el('span', {}, n + ' × ' + nom), mods && el('small', {}, mods)), el('span', {}, money(m))); }),
+    fin !== sub && fila('Impuesto y ajustes', money(fin - sub), ' nvf-gris'), datos.map(([a, b]) => fila(a, b, ' nvf-gris')));
+}
 function pintarFondo(){
   const ver = FRENTE && abierta && !sigo_enAviso() && (M.ubicando || (M.pide && !M.soloNombre)) && cuenta().items.length;
   let f = document.getElementById('nvo-fondo');
   if (!ver){ if (f) f.remove(); return; }
   if (!f){ f = el('div', {id:'nvo-fondo', role:'region', 'aria-label':'Tu orden'}); document.body.append(f); }
-  const filas = {}; for (const i of cuenta().items){ const k = i.nombre + (i.variante ? ' · ' + i.variante : ''), x = filas[k] = filas[k] || {n:0, m:0}; x.n++; x.m += Number(i.precio) || 0; }
-  const sub = total(), fin = totalFinal(), fila = (a, b, c) => el('div', {class:'nvf-fila' + (c || '')}, el('span', {}, a), el('span', {}, b));
-  f.replaceChildren(el('div', {class:'nvf'}, el('h2', {}, 'Tu orden'), ...Object.entries(filas).map(([k, x]) => fila(x.n + ' × ' + k, money(x.m))),
-    fin !== sub && fila('Impuesto y ajustes', money(fin - sub), ' nvf-gris'), fila('Total', money(fin), ' nvf-total')));
+  f.replaceChildren(repasoEl());
 }
 const sigo_enAviso = () => !!document.getElementById('btn-cerrar-confirmacion');
 // La foto se achica antes de guardarla (800 px): viaja dentro del pedido y así pesa poco.
@@ -1615,6 +1682,7 @@ function pintar(){
         el('button', {type:'button', class:'nvo-op', onclick:() => { chat.push({q:'yo', t:'Sin foto'}); M.fotoVista = true; cerrar(''); }}, 'Sin foto')),
       M.pide === 'pago' && el('div', {class:'nvo-preg', role:'group', 'aria-label':'Cómo se paga'},
         [...METODOS, ...(enMostrador() ? [DESPUES] : [])].map(k => { const t = k === DESPUES ? 'Cobrar después' : k; return el('button', {type:'button', class:'nvo-op', onclick:() => { chat.push({q:'yo', t}); M.pago = k; cerrar(''); }}, t); })),
+      M.pide === 'confirma' && !FRENTE && el('div', {class:'nvo-repaso', role:'region', 'aria-label':'Tu orden'}, repasoEl()),
       M.pide === 'confirma' && el('div', {class:'nvo-preg', role:'group', 'aria-label':'Confirma tu orden'},
         porCobrarYa() ? [el('button', {type:'button', class:'nvo-op nvo-si', onclick:() => { chat.push({q:'yo', t:'Ya cobré'}); enviar(true); }}, 'Ya cobré, mandar a cocina'),
           el('button', {type:'button', class:'nvo-op', onclick:() => { chat.push({q:'yo', t:'Cobro después'}); M.pago = DESPUES; enviar(); }}, 'Mandar y cobrar después')]
@@ -1657,9 +1725,10 @@ body.nvo-frente #nova-ordenar .nvo-chat{min-height:60px}
 #nova-ordenar .nvo-foto input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}
 #nova-ordenar .nvo-foto:focus-within{outline:2px solid #fff;outline-offset:2px}
 #nvo-fondo{position:fixed;inset:0 0 54dvh;z-index:150;overflow-y:auto;background:#121212;color:#fff;padding:1rem 1.1rem 2rem;scrollbar-width:thin}
-#nvo-fondo .nvf{max-width:520px;margin:0 auto}#nvo-fondo h2{margin:0 0 .5rem;color:#FF7A33;font-size:1.25rem}
-#nvo-fondo .nvf-fila{display:flex;justify-content:space-between;gap:1rem;padding:.45rem 0;border-bottom:1px solid rgba(255,255,255,.08);font-size:.95rem}
-#nvo-fondo .nvf-gris{color:#aaa}#nvo-fondo .nvf-total{border:none;font-size:1.3rem;font-weight:800}
+#nvo-fondo .nvf{max-width:520px;margin:0 auto}.nvf-t{display:flex;align-items:baseline;justify-content:space-between;gap:1rem;margin-bottom:.3rem}.nvf-t h2{margin:0;color:#FF7A33;font-size:1.15rem}.nvf-t b{font-size:1.3rem;color:#fff}
+.nvo-repaso{flex:0 1 auto;min-height:104px;max-height:34dvh;overflow-y:auto;background:#121212;color:#fff;padding:.6rem .9rem;border-top:1px solid rgba(255,255,255,.1);scrollbar-width:thin}
+.nvf-fila{display:flex;justify-content:space-between;gap:1rem;padding:.45rem 0;border-bottom:1px solid rgba(255,255,255,.08);font-size:.95rem}
+.nvf-fila>span:last-child{flex-shrink:0;max-width:65%;text-align:right}.nvf-fila small{display:block;color:#FFB37A;font-size:.85rem}.nvf-gris{color:#aaa}
 @media (min-width:900px){body.nvo-frente{padding:0 452px 0 0!important}body.nvo-frente #nova-ordenar .nvo-panel{left:auto;right:16px;top:16px;bottom:16px;width:420px;height:auto;border-width:1px;border-radius:18px}#nvo-fondo{inset:0 452px 0 0;padding-top:3rem}}
 #nova-ordenar{font-family:inherit}
 #nova-ordenar *{box-sizing:border-box}
