@@ -251,179 +251,145 @@ export async function eliminarProducto(id) {
 
 
 
-/* ── CREAR TARJETA DE PRODUCTO (POS) ──────────────── */
+/* ── TARJETA DE PRODUCTO: la foto manda ──────────────
+   En la cuadrícula va lo necesario para antojar y escoger: foto, nombre, precio y «Agregar». Si el producto tiene un
+   solo precio, «Agregar» lo mete al carrito con un toque. Si tiene varios tamaños, abre la hoja del producto
+   (abrirProducto) con la foto grande, la descripción, las opciones y la cantidad. Tocar la foto siempre abre la hoja. */
+function nodo(tag, clase, texto) {
+    const e = document.createElement(tag);
+    if (clase) e.className = clase;
+    if (texto != null) e.textContent = texto;
+    return e;
+}
+function boton(clase, texto, etiqueta) {
+    const b = nodo('button', clase, texto);
+    b.type = 'button';
+    if (etiqueta) b.setAttribute('aria-label', etiqueta);
+    return b;
+}
+const dinero = n => '$' + (Number(n) || 0).toFixed(2);
+// En la tarjeta el precio va corto: $14 y no $14.00 (con centavos si los tiene).
+const corto = n => { const x = Number(n) || 0; return '$' + (x % 1 ? x.toFixed(2) : x); };
+// «A COMBO TRIPLE · 9 Slices — $17» → sin el precio, que se pone aparte.
+const sinPrecio = l => String(l || '').replace(/\s*[—–-]\s*\$\s*\d+(?:\.\d+)?\s*$/, '').trim();
+function opcionesDe(p) {
+    const vars = (p.variantes || []).map(v => ({ label: v.label || '', precio: parseFloat(v.precio) || 0 }));
+    if (!vars.length) return [{ label: '', precio: parseFloat(p.precio) || 0 }];
+    if (vars.length === 1 && !vars[0].precio) vars[0].precio = parseFloat(p.precio) || 0;
+    return vars;
+}
+// La foto; sin foto (o si no carga) queda un recuadro de color con el nombre, nunca la foto de otro producto.
+function fotoDe(p, perezosa) {
+    const sin = () => nodo('span', 'prod-sinfoto', p.nombre || 'Producto');
+    if (!p.imagen) return sin();
+    const img = nodo('img');
+    img.alt = '';
+    if (perezosa) img.loading = 'lazy';
+    img.decoding = 'async';
+    img.onerror = () => img.replaceWith(sin());
+    img.src = p.imagen;
+    return img;
+}
+// Mete al carrito «cantidad» piezas de la opción «idx».
+function agregarAlCarrito(p, pid, idx, cantidad) {
+    const ops = opcionesDe(p), op = ops[idx] || ops[0];
+    if (!window._cuentasSys) {
+        window._cuentasSys = { cuentas: [{ id: 1, nombre: 'Cuenta 1', items: [], color: '#FF5A00' }], activa: 1, counter: 1 };
+    }
+    const CS = window._cuentasSys;
+    let ca = CS.cuentas.find(x => x.id === CS.activa);
+    if (!ca) { ca = CS.cuentas[0]; CS.activa = ca.id; }
+    for (let i = 0; i < cantidad; i++) {
+        ca.items.push({
+            id: pid, nombre: p.nombre || 'Producto', precio: op.precio, precioBase: op.precio,
+            // Con la lista de opciones, el carrito puede cambiar el tamaño sin volver al menú.
+            variante: op.label, varianteIdx: idx, variantesDisp: (p.variantes || []).length ? ops : [],
+            categoria: p.categoria || 'tortas', tipo: p.tipo || 'torta', modificaciones: [],
+        });
+    }
+    window._lastAddedIndices = Array.from({ length: cantidad }, (_, k) => ca.items.length - cantidad + k);
+    window._lastAddedCuenta = ca.id;
+    if (window.renderCuentasTabs) window.renderCuentasTabs();
+    if (window.renderCartItems) window.renderCartItems();
+}
 function crearCard(p) {
-    if (!window._cardCounter) window._cardCounter = 0;
-    window._cardCounter++;
-    const _slug = (p.nombre||'prod').toLowerCase().replace(/[^a-z0-9]/g,'').slice(0,12);
-    const pid   = (p.productId || p._docId || _slug) + '_' + window._cardCounter;
-    const vars  = p.variantes || [];
+    window._cardCounter = (window._cardCounter || 0) + 1;
+    const slug = (p.nombre || 'prod').toLowerCase().replace(/[^a-z0-9]/g, '').slice(0, 12);
+    const pid = (p.productId || p._docId || slug) + '_' + window._cardCounter;
+    const ops = opcionesDe(p), varias = ops.length > 1, nombre = p.nombre || 'Producto';
 
-    const card = document.createElement('div');
-    card.style.cssText = 'background:#1E1E1E;border-radius:18px;border:1px solid rgba(255,255,255,.07);overflow:hidden;display:flex;flex-direction:column;box-shadow:0 4px 20px rgba(0,0,0,.45);';
+    const card = nodo('article', 'prod-card');
+    const foto = boton('prod-foto', null, 'Ver ' + nombre);
+    foto.append(fotoDe(p, true));
+    if (p.badge && p.badge.texto) foto.append(nodo('span', 'prod-badge', p.badge.texto));
 
-    // Badge
-    const badgeTxt = p.badge ? p.badge.texto : '';
-    const badgeEl = badgeTxt
-        ? '<span style="position:absolute;top:.55rem;left:.55rem;background:rgba(0,0,0,.75);backdrop-filter:blur(6px);color:#FBB724;font-size:.68rem;font-weight:900;letter-spacing:.05em;padding:.22rem .65rem;border-radius:20px;pointer-events:none;">' + badgeTxt + '</span>'
-        : '';
-
-    // Incluye
-    const incluyeRaw = (p.incluye || '').replace(/^[✅ ]+/, '').trim();
-    const incluyeEl = incluyeRaw
-        ? '<div style="font-size:.7rem;color:#25D366;font-weight:600;margin:.2rem 0;">✅ ' + incluyeRaw + '</div>'
-        : '';
-
-    // Variantes
-    let varEl = '';
-    if (vars.length > 1) {
-        const opts = vars.map(function(v,i){
-            var lbl = (v.label || '').trim() || ('Opción ' + String.fromCharCode(65+i));
-            var pr  = parseFloat(v.precio) || 0;
-            // Si el label ya trae precio, no duplicarlo
-            var txt = /\$\s*\d/.test(lbl) ? lbl : (lbl + ' — $' + pr.toFixed(2));
-            return '<option value="'+i+'">'+txt+'</option>';
-        }).join('');
-        varEl = '<select id="var-'+pid+'" class="var-select" style="width:100%;min-height:44px;background:#0d0d0d;border:1.5px solid rgba(255,90,0,.5);color:#fff;border-radius:10px;padding:.42rem .65rem;font-family:inherit;font-size:.78rem;margin:.3rem 0;outline:none;cursor:pointer;-webkit-appearance:none;appearance:none;">'+opts+'</select>';
-    } else if (vars.length === 1) {
-        // Una sola variante: mostrar SIEMPRE el precio.
-        // Si el label es genérico ("Precio base"), mostrar solo el precio.
-        var _v   = vars[0];
-        var _pr  = parseFloat(_v.precio) || parseFloat(p.precio) || 0;
-        var _lbl = (_v.label || '').trim();
-        var _generico = !_lbl || /^precio base$/i.test(_lbl);
-        // Si el label ya trae el precio (ej "COMBO A — $17"), no duplicarlo
-        var _labelTraePrecio = /\$\s*\d/.test(_lbl);
-        var _texto;
-        if (_generico) {
-            _texto = '$' + _pr.toFixed(2);
-        } else if (_labelTraePrecio) {
-            _texto = _lbl;
-        } else {
-            _texto = _lbl + ' — $' + _pr.toFixed(2);
-        }
-        varEl = '<div style="font-size:.88rem;color:#FF5A00;font-weight:800;margin:.2rem 0;">'+_texto+'</div>';
-    } else if (p.precio) {
-        varEl = '<div style="font-size:.88rem;color:#FF5A00;font-weight:800;margin:.2rem 0;">$'+(parseFloat(p.precio)||0).toFixed(2)+'</div>';
-    }
-
-    const imgSrc = p.imagen || 'img/torta-original.png';
-
-    card.innerHTML =
-        '<div style="position:relative;width:100%;height:170px;overflow:hidden;flex-shrink:0;">' +
-            '<img src="'+imgSrc+'" alt="'+(p.nombre||'')+'" loading="lazy" style="width:100%;height:100%;object-fit:cover;display:block;">' +
-            badgeEl +
-        '</div>' +
-        '<div style="padding:.75rem .9rem .9rem;display:flex;flex-direction:column;flex:1;gap:.15rem;">' +
-            '<h3 style="font-size:.9rem;font-weight:800;color:#fff;margin:0;line-height:1.25;">'+(p.nombre||'')+'</h3>' +
-            '<p style="font-size:.8rem;color:#aaa;margin:0;line-height:1.4;">'+(p.descripcion||'')+'</p>' +
-            incluyeEl +
-            varEl +
-            '<div style="display:flex;align-items:center;gap:.4rem;margin-top:auto;padding-top:.5rem;">' +
-                '<button class="btn-agregar-card" style="flex:1;min-width:0;min-height:44px;padding:.6rem .3rem;background:linear-gradient(135deg,#FF5A00,#FF8C00);border:none;color:#fff;border-radius:10px;font-family:inherit;font-size:.82rem;font-weight:800;cursor:pointer;box-shadow:0 3px 8px rgba(255,90,0,.35);">🛒 Agregar</button>' +
-                '<div style="display:flex;align-items:center;flex-shrink:0;">' +
-                    '<button class="qty-btn qty-minus" type="button" style="width:44px;height:44px;border-radius:8px 0 0 8px;background:rgba(255,255,255,.08);border:1px solid rgba(255,90,0,.3);color:#FF5A00;font-size:1.1rem;font-weight:800;cursor:pointer;">−</button>' +
-                    '<span class="qty-num" style="min-width:30px;height:44px;line-height:44px;text-align:center;font-weight:800;font-size:.9rem;color:#fff;background:rgba(255,255,255,.06);">1</span>' +
-                    '<button class="qty-btn qty-plus" type="button" style="width:44px;height:44px;border-radius:0 8px 8px 0;background:rgba(255,255,255,.08);border:1px solid rgba(255,90,0,.3);color:#FF5A00;font-size:1.1rem;font-weight:800;cursor:pointer;">+</button>' +
-                '</div>' +
-            '</div>' +
-        '</div>';
-
-    // ── ELEMENTOS ──
-    const qtyEl    = card.querySelector('.qty-num');
-    const btnAgr   = card.querySelector('.btn-agregar-card');
-    const btnPlus  = card.querySelector('.qty-plus');
-    const btnMinus = card.querySelector('.qty-minus');
-
-    // Helper: obtener variante seleccionada
-    function getVariante() {
-        const sel = card.querySelector('.var-select');
-        if (sel && vars.length > 1) return vars[parseInt(sel.value)] || vars[0];
-        return vars[0] || { label: p.nombre, precio: p.precio || 0 };
-    }
-
-    // ── + incrementa contador ──
-    btnPlus.onclick = function() {
-        qtyEl.textContent = (parseInt(qtyEl.textContent)||0) + 1;
+    const agr = boton('btn-agregar-card', 'Agregar', 'Agregar ' + nombre);
+    const listo = () => {
+        agr.textContent = '✓ Agregada';
+        clearTimeout(agr._t);
+        agr._t = setTimeout(() => { agr.textContent = 'Agregar'; }, 1200);
     };
+    foto.onclick = () => abrirProducto(p, pid, foto, listo);
+    // El carrito no se abre solo: se sigue escogiendo, y la barra «Ver mi orden» lleva la cuenta.
+    agr.onclick = () => { if (varias) return abrirProducto(p, pid, agr, listo); agregarAlCarrito(p, pid, 0, 1); listo(); };
 
-    // ── − decrementa contador ──
-    btnMinus.onclick = function() {
-        qtyEl.textContent = Math.max(1, (parseInt(qtyEl.textContent)||1) - 1);
-    };
-
-    // ── AGREGAR: mete al carrito directamente + abre modal para editar ──
-    btnAgr.onclick = function() {
-        const cantidad = Math.max(1, parseInt(qtyEl.textContent) || 1);
-
-        const variante = getVariante();
-        const precio   = parseFloat(variante.precio) || parseFloat(p.precio) || 0;
-
-        // Garantizar _cuentasSys
-        if (!window._cuentasSys) {
-            window._cuentasSys = {
-                cuentas: [{ id: 1, nombre: 'Cuenta 1', items: [], color: '#FF5A00' }],
-                activa: 1, counter: 1
-            };
-        }
-        var CS = window._cuentasSys;
-        var ca = CS.cuentas.find(function(x){ return x.id === CS.activa; });
-        if (!ca) { ca = CS.cuentas[0]; CS.activa = ca.id; }
-
-        // Agregar los items DIRECTAMENTE al carrito
-        for (var i = 0; i < cantidad; i++) {
-            // Guardar el indice y la lista completa de variantes para poder
-            // cambiarla despues desde el carrito sin volver al menu.
-            var varIdx = vars.indexOf(variante);
-            if (varIdx < 0) varIdx = 0;
-
-            ca.items.push({
-                id:             pid,
-                nombre:         p.nombre || 'Producto',
-                precio:         precio,
-                precioBase:     precio,
-                variante:       variante.label || '',
-                varianteIdx:    varIdx,
-                variantesDisp:  vars.map(function(v){
-                                    return { label: v.label || '', precio: parseFloat(v.precio) || 0 };
-                                }),
-                categoria:      p.categoria || 'tortas',
-                tipo:           p.tipo || 'torta',
-                modificaciones: [],
-            });
-        }
-        
-
-        // Guardar referencia al último item para editar desde el modal
-        window._lastAddedIndices = [];
-        for (var j = ca.items.length - cantidad; j < ca.items.length; j++) {
-            window._lastAddedIndices.push(j);
-        }
-        window._lastAddedCuenta = ca.id;
-
-        // Resetear contador
-        qtyEl.textContent = '1';
-
-        // Renderizar carrito
-        if (window.renderCuentasTabs) window.renderCuentasTabs();
-        if (window.renderCartItems)   window.renderCartItems();
-
-        // El carrito ya no se abre solo: se sigue escogiendo, y la barra «Ver mi orden» lleva la cuenta.
-        btnAgr.textContent = '✓ Agregada';
-        clearTimeout(btnAgr._t);
-        btnAgr._t = setTimeout(function(){ btnAgr.textContent = '🛒 Agregar'; }, 1200);
-    };
-
-    // Callback cuando el modal confirma
-    card._onItemAdded = function(){ qtyEl.textContent = '1'; };
-    card._pid = pid;
-    card._productoData = p;
-    card._getQty = function(){ return parseInt(qtyEl.textContent)||0; };
-    card._getVariante = getVariante;
-
-    if (!window._menuCards) window._menuCards = {};
-    window._menuCards[pid] = card;
+    const datos = nodo('div', 'prod-datos'), menor = Math.min(...ops.map(o => o.precio));
+    datos.append(nodo('h3', '', nombre), nodo('div', 'prod-precio', (varias ? 'Desde ' : '') + corto(menor)), agr);
+    card.append(foto, datos);
     return card;
+}
+// La hoja del producto: sube desde abajo en teléfono; en pantalla grande sale al centro.
+function abrirProducto(p, pid, origen, alAgregar) {
+    document.getElementById('prod-hoja')?.remove();
+    const ops = opcionesDe(p), nombre = p.nombre || 'Producto';
+    let idx = 0, n = 1;
+    const fondo = nodo('div'); fondo.id = 'prod-hoja';
+    const caja = nodo('div', 'prod-caja');
+    caja.setAttribute('role', 'dialog'); caja.setAttribute('aria-modal', 'true'); caja.setAttribute('aria-label', nombre);
+    const cerrar = () => { fondo.remove(); if (origen && origen.isConnected) origen.focus({ preventScroll: true }); };
+
+    const x = boton('prod-x', '✕', 'Cerrar'); x.onclick = cerrar;
+    const cuerpo = nodo('div', 'prod-cuerpo'), foto = nodo('div', 'prod-grande'), texto = nodo('div', 'prod-texto');
+    foto.append(fotoDe(p));
+    texto.append(nodo('h2', '', nombre));
+    if (p.descripcion) texto.append(nodo('p', '', p.descripcion));
+    const incluye = String(p.incluye || '').replace(/^[✅ ]+/, '').trim();
+    if (incluye) texto.append(nodo('p', 'prod-incluye', '✓ ' + incluye));
+
+    const lista = nodo('div', 'prod-ops');
+    lista.setAttribute('role', 'group'); lista.setAttribute('aria-label', 'Opciones');
+    const pinta = () => {
+        [...lista.children].forEach((b, k) => b.setAttribute('aria-pressed', String(k === idx)));
+        num.textContent = n;
+        ok.textContent = 'Agregar ' + dinero(ops[idx].precio * n);
+    };
+    if (ops.length > 1) ops.forEach((o, k) => {
+        const b = boton('prod-op');
+        b.append(nodo('span', '', sinPrecio(o.label) || 'Opción ' + String.fromCharCode(65 + k)), nodo('b', '', corto(o.precio)));
+        b.onclick = () => { idx = k; pinta(); };
+        lista.append(b);
+    });
+    if (lista.children.length) texto.append(lista);
+    cuerpo.append(foto, texto);
+
+    const pie = nodo('div', 'prod-pie'), menos = boton('qty-minus', '−', 'Una menos'), mas = boton('qty-plus', '+', 'Una más'), num = nodo('span', 'qty-num'), ok = boton('prod-listo');
+    num.setAttribute('aria-live', 'polite');
+    menos.onclick = () => { n = Math.max(1, n - 1); pinta(); };
+    mas.onclick = () => { n++; pinta(); };
+    ok.onclick = () => { agregarAlCarrito(p, pid, idx, n); cerrar(); if (alAgregar) alAgregar(); };
+    pie.append(menos, num, mas, ok);
+    pinta();
+
+    caja.append(x, cuerpo, pie); fondo.append(caja);
+    fondo.addEventListener('click', e => { if (e.target === fondo) cerrar(); });
+    fondo.addEventListener('keydown', e => {
+        if (e.key === 'Escape') { e.stopPropagation(); return cerrar(); }
+        if (e.key !== 'Tab') return; // el tabulador se queda dentro de la hoja
+        const f = [...caja.querySelectorAll('button')], a = f.indexOf(document.activeElement);
+        if (e.shiftKey ? a <= 0 : a === f.length - 1) { e.preventDefault(); f[e.shiftKey ? f.length - 1 : 0].focus(); }
+    });
+    document.body.append(fondo);
+    x.focus({ preventScroll: true });
 }
 
 // ── MENÚ EN TIEMPO REAL ──────────────────────────────────────────────────────
@@ -548,7 +514,7 @@ export async function renderMenu() {
                                 ? data.variantes
                                 : (base.variantes || [{ label:'Precio base', precio: pr }]),
                 // PRIORIDAD: imagen de Firestore (la que subió el usuario) → estática → fallback
-                imagen:      data.imagen  || base.imagen  || 'img/torta-original.png',
+                imagen:      data.imagen  || base.imagen  || '', // sin foto: recuadro con el nombre
                 badge:       data.badge   || base.badge   || null,
                 incluye:     data.incluye || base.incluye || null,
                 tipo:        data.tipo    || base.tipo    || 'torta',
@@ -567,85 +533,3 @@ export async function renderMenu() {
         _renderProductos([...PRODUCTOS_INICIALES]);
     });
 }
-
-
-export function actualizarBotonAgregarTodo() {
-    // FAB eliminado — no necesario
-    return;
-    let totalItems = 0;
-    let totalProductos = 0;
-    document.querySelectorAll('.qty-num').forEach(el => {
-        const q = parseInt(el.textContent) || 0;
-        if (q > 0) { totalItems += q; totalProductos++; }
-    });
-    const fab = document.getElementById('fab-agregar-todo');
-    const fabCount = document.getElementById('fab-count');
-    if (!fab) return;
-    if (totalItems > 0) {
-        fab.style.display = 'flex';
-        if (fabCount) fabCount.textContent = totalItems + ' producto' + (totalItems > 1 ? 's' : '');
-    } else {
-        fab.style.display = 'none';
-    }
-}
-
-window.agregarTodoAlCarrito = function() {
-    const cs = window._cuentasSys;
-    if (!cs) return;
-    const cActiva = cs.cuentas.find(x => x.id === cs.activa);
-    if (!cActiva) return;
-
-    let totalAgregados = 0;
-
-    document.querySelectorAll('.qty-num').forEach(qtyEl => {
-        const qty = parseInt(qtyEl.textContent) || 0;
-        if (qty === 0) return;
-
-        // Extraer pid del id del elemento
-        const pid = qtyEl.id.replace('qty-', '');
-        if (!pid) return;
-
-        // Obtener variante y precio desde la tarjeta
-        const cardRef2 = window._menuCards && window._menuCards[pid];
-        const variante = cardRef2 ? cardRef2._getVariante() : null;
-        const precio   = variante ? (parseFloat(variante.precio) || 0) : 0;
-        const label    = variante ? (variante.label || '') : '';
-
-        // Obtener nombre — usar cache de tarjetas (_menuCards) o fallback
-        const cardRef = window._menuCards && window._menuCards[pid];
-        const nombre  = cardRef && cardRef._productoData
-            ? cardRef._productoData.nombre
-            : (qtyEl.closest('[data-nombre]')?.getAttribute('data-nombre') || pid);
-
-        // Agregar qty veces al carrito activo
-        for (let i = 0; i < qty; i++) {
-            cActiva.items.push({
-                id: pid,
-                nombre: nombre,
-                precio: precio,
-                modificaciones: label ? [label] : []
-            });
-            totalAgregados++;
-        }
-    });
-
-    if (totalAgregados === 0) return;
-
-    // Render y abrir carrito
-    if (window.renderCuentasTabs) window.renderCuentasTabs();
-    if (window.renderCartItems)   window.renderCartItems();
-    const cm = document.getElementById('cart-modal');
-    if (cm) cm.classList.add('active');
-
-    // Reset todas las cantidades a 0
-    document.querySelectorAll('.qty-num').forEach(el => el.textContent = '0');
-    document.querySelectorAll('.add-to-cart').forEach(b => b.style.display = 'none');
-    actualizarBotonAgregarTodo();
-
-    // Feedback FAB
-    const fab = document.getElementById('fab-agregar-todo');
-    if (fab) {
-        fab.style.background = '#25D366';
-        setTimeout(() => { fab.style.background = ''; }, 1000);
-    }
-};

@@ -1490,9 +1490,8 @@ function ponerFondo(texto, habia){
   if (!tab) return;
   try {
     if (window._menuTabActivo !== tab) window.switchMenuTab(tab, document.querySelector('.menu-tab[data-tab="' + tab + '"]'));
-    const n = (nuevo || pend || {}).nombre, caja = document.querySelector('#tab-' + tab + ' .menu-carrusel');
-    const c = n && caja && [...caja.children].find(x => norm(x.textContent).includes(norm(n)));
-    if (c) caja.scrollTo({left:c.offsetLeft - (caja.clientWidth - c.offsetWidth) / 2, behavior:'smooth'});
+    const n = (nuevo || pend || {}).nombre, c = n && [...document.querySelectorAll('#tab-' + tab + ' .prod-card')].find(x => norm(x.textContent).includes(norm(n)));
+    if (c) c.scrollIntoView({block:'start', behavior:'smooth'}); // queda arriba, donde el panel no la tapa
   } catch (e) {}
 }
 function pintarFondo(){
