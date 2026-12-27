@@ -1663,6 +1663,7 @@ button.nvo-sello .nvo-sello-o:not(:empty){margin-left:.1rem;padding:.08rem .4rem
 #nova-ordenar .nvo-visor-b{display:flex;flex-shrink:0;gap:.5rem;padding:.6rem .75rem .75rem}
 @keyframes nvo-pulso{0%{box-shadow:0 0 0 0 rgba(229,57,53,.6)}100%{box-shadow:0 0 0 14px rgba(229,57,53,0)}}
 @media (prefers-reduced-motion:reduce){#nova-ordenar .nvo-hablar.viva{animation:none}}
+@media (max-width:360px){#nova-ordenar .nvo-pie{gap:.3rem;padding-left:.6rem;padding-right:.6rem}#nova-ordenar .nvo-pie .nvo-chip{font-size:.75rem;padding:.35rem .5rem;white-space:nowrap}}
 @media (max-height:520px){#nova-ordenar .nvo-chat{min-height:0}#nova-ordenar .nvo-pie{display:none}#nova-ordenar .nvo-vivo .nvo-ruta,#nova-ordenar .nvo-vivo-n{display:none}#nova-ordenar .nvo-cab{padding:.35rem .9rem}#nova-ordenar .nvo-fila{padding:.4rem .75rem}}
 `;
 function iniciar(){
