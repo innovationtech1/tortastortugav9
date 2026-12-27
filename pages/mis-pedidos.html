@@ -121,6 +121,8 @@ html { -webkit-text-size-adjust: 100%; }
 <script src="../js/tt-alert.js"></script>
 <script src="../js/perfil-barra.js?v=1788059171"></script>
 <script src="../js/estados.js?v=1788145000"></script>
+<script src="../js/cobros.js?v=1"></script>
+<script src="../js/comprobante-wa.js?v=1"></script>
 <script type="module">
 import { db } from '../js/firebase-config.js';
 import { collection, onSnapshot, doc, updateDoc, getDocs } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
@@ -238,7 +240,7 @@ function render() {
                 ${btnCobro}
                 ${btnRepartidor}
                 ${btnUbicacion}
-                ${_tel ? `<button class="mp-btn" style="background:rgba(37,211,102,.15);border:1px solid rgba(37,211,102,.4);color:#25D366;" onclick="enviarTicketWA('${p.id}')">📱 Enviar ticket WhatsApp</button>` : ''}
+                ${_tel ? `<button class="mp-btn" style="background:rgba(37,211,102,.15);border:1px solid rgba(37,211,102,.4);color:#25D366;" onclick="enviarTicketWA('${p.id}')">📱 ${pagado ? (p.comprobanteWA ? 'Volver a mandar comprobante' : 'Comprobante por WhatsApp') : 'Enviar ticket WhatsApp'}</button>` : ''}
             </div>
         </div>`;
     }).join('');
@@ -248,6 +250,7 @@ function render() {
 window.enviarTicketWA = function(pedidoId) {
     var p = (window._pedidos || _pedidos || []).find(function(x){ return x.id === pedidoId; });
     if (!p) { alert('No se encontró el pedido.'); return; }
+    if (p.estadoPago === 'Pagado' && TTComprobante.sePuede(p)) { window.open(TTComprobante.enlace(p), '_blank'); anotarWA(pedidoId); return; }
     var tel = String(p.telefono || p.cliente_telefono || p.telefonoCliente || '').replace(/[^0-9]/g,'');
     if (!tel) { alert('Este pedido no tiene teléfono del cliente.'); return; }
     if (tel.length === 10) tel = '1' + tel;  // código de país USA por defecto
@@ -312,6 +315,8 @@ window.cerrarCobro = function() {
     _cobroId = null;
 };
 
+window.anotarWA = id => updateDoc(doc(db, 'pedidos', id), TTComprobante.marca(miNombre || miId)).catch(() => {});
+
 window.confirmarCobro = async function(metodo) {
     if (!_cobroId) return;
     try {
@@ -321,8 +326,9 @@ window.confirmarCobro = async function(metodo) {
             cobradoPor: miNombre || miId,
             cobradoEn: new Date().toISOString()
         });
-        if (window.ttAlert) window.ttAlert('✅ Cobrado con ' + metodo);
+        const id = _cobroId, p = _pedidos.find(x => x.id === id);
         cerrarCobro();
+        if (!(p && TTComprobante.ofrecer({ ...p, estadoPago: 'Pagado', metodoPagoReal: metodo }, () => anotarWA(id))) && window.ttAlert) window.ttAlert('✅ Cobrado con ' + metodo);
     } catch(e) { alert('Error al cobrar.'); }
 };
 
