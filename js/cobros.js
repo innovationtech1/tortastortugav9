@@ -68,5 +68,15 @@
     if (!p || p.estadoPago === 'Pagado') return normal;
     return 'Esta orden sigue POR PAGAR: $' + monto(p).toFixed(2) + (p.metodoPago ? ' con ' + metodo(p) : '') + '.' + (avisado(p) ? ' El cliente dice que ya pagó, pero nadie lo ha confirmado.' : '') + ' ¿Entregarla sin cobrar?';
   }
-  window.TTCobros = { estadoCorto: estadoCorto, chapaPago: chapaPago, preguntaEntrega: preguntaEntrega, avisado: avisado, textoAviso: textoAviso, notaAviso: notaAviso, hora: hora, ICONOS: ICONOS, monto: monto, metodo: metodo, fecha: fecha, cobrada: cobrada, esPrueba: esPrueba, folio: folio, juntar: juntar, resumen: resumen, limpio: limpio, icono: function (m) { return ICONOS[m] || '💰'; } };
+  // Lo cobrado en un turno de caja, sacado de las órdenes (da igual en qué pantalla se cobraron). Lo que quedó a nombre
+  // del cajero, o del mostrador sin nombre, es suyo; lo de otras personas se enseña aparte y no cuenta en su cajón.
+  function turno(t, pedidos, ventas, hasta) {
+    var ini = aFecha(t.inicio), fin = hasta || aFecha(t.fin) || new Date(), yo = String(t.cajeroNombre || '').trim().toLowerCase();
+    var l = juntar(pedidos, ventas).filter(function (p) { var f = aFecha(p.cobradoEn); return cobrada(p) && f && ini && f >= ini && f <= fin; });
+    var mio = function (p) { var q = String(p.cobradoPor || '').trim().toLowerCase(); return !q || q === 'mostrador' || q === yo; };
+    var r = resumen(l.filter(mio)), o = resumen(l.filter(function (p) { return !mio(p); })), ef = 0;
+    r.metodos.forEach(function (m) { if (m.nombre === 'Efectivo') ef = m.total; });
+    return { mios: r, otros: o, efectivo: ef, esperado: Math.round(((Number(t.fondoInicial) || 0) + ef) * 100) / 100 };
+  }
+  window.TTCobros = { turno: turno, estadoCorto: estadoCorto, chapaPago: chapaPago, preguntaEntrega: preguntaEntrega, avisado: avisado, textoAviso: textoAviso, notaAviso: notaAviso, hora: hora, ICONOS: ICONOS, monto: monto, metodo: metodo, fecha: fecha, cobrada: cobrada, esPrueba: esPrueba, folio: folio, juntar: juntar, resumen: resumen, limpio: limpio, icono: function (m) { return ICONOS[m] || '💰'; } };
 })();

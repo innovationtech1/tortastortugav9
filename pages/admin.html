@@ -613,7 +613,7 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
 </script>
 
 <script src="../js/estados.js?v=1788145000"></script>
-<script src="../js/cobros.js?v=3"></script>
+<script src="../js/cobros.js?v=4"></script>
 <script src="../js/comprobante-img.js?v=1"></script>
 <script src="../js/comprobante-wa.js?v=2"></script>
 <script type="module">
@@ -1443,7 +1443,7 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
                     : turnos.map(t => {
                         const ini = t.inicio?.seconds ? new Date(t.inicio.seconds*1000).toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'}) : '--';
                         const fin2 = t.fin?.seconds ? new Date(t.fin.seconds*1000).toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'}) : '🟢 Activo';
-                        const tot = (t.totalEfectivo||0)+(t.totalTarjeta||0);
+                        const c = C.turno(t, pedidosDB, ventas);
                         return '<div style="background:var(--surface-2);border-radius:8px;padding:.65rem;margin-bottom:.4rem;">' +
                             '<div style="display:flex;justify-content:space-between;">' +
                             '<strong style="font-size:.82rem;">' + (t.cajeroNombre||t.cajeroId||'Cajero') + '</strong>' +
@@ -1451,8 +1451,8 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
                             '</div>' +
                             '<div style="font-size:.75rem;color:var(--muted);margin-top:.2rem;">' +
                             'Inicio: ' + ini + ' · Fondo: $' + (t.fondoInicial||0).toFixed(2) +
-                            ' · Efectivo: $' + (t.totalEfectivo||0).toFixed(2) +
-                            ' · Tarjeta: $' + (t.totalTarjeta||0).toFixed(2) + '</div>' +
+                            c.mios.metodos.map(m => ' · ' + C.limpio(m.nombre) + ': $' + m.total.toFixed(2)).join('') +
+                            ' · Debe haber en caja: $' + c.esperado.toFixed(2) + (typeof t.efectivoContado === 'number' ? ' · Contado: $' + t.efectivoContado.toFixed(2) + (t.diferencia ? (t.diferencia > 0 ? ' (sobran $' : ' (faltan $') + Math.abs(t.diferencia).toFixed(2) + ')' : ' (cuadra)') : '') + '</div>' +
                         '</div>';
                     }).join('');
             }
@@ -3527,7 +3527,7 @@ window.enviarUbicacionConTelefono = async function(pedidoId, nombre, ticket) {
 
 <script src="../js/tt-alert.js"></script>
 <script src="../js/salir.js?v=1"></script>
-<script src="../js/perfil-barra.js?v=1798900000"></script>
+<script src="../js/perfil-barra.js?v=1799200000"></script>
 <!-- ═══ GESTIÓN DE COLAS DE ENTREGA (panel gerente) ═══ -->
 <script type="module">
 import { CONFIG_COLAS, consultarDisponibilidad, fechasDisponibles, fijarBloqueoSlot, horaBonita } from '../js/colas-entrega.js';

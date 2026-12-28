@@ -748,6 +748,22 @@ function cerrarSesionCajero() {
     else if (confirm('¿Cerrar sesión de cajero?')) _hacer();
 }
 
+// Estas ventanas quedaron escritas dentro del carrito, y con el carrito cerrado no se veían.
+function sacarVentanasCaja() {
+    ['cajero-panel-overlay', 'fondo-overlay', 'corte-overlay'].forEach(function (id) {
+        var e = document.getElementById(id);
+        if (e && e.parentElement !== document.body) document.body.appendChild(e);
+        if (e && (parseInt(e.style.zIndex, 10) || 0) < 100001) e.style.zIndex = id === 'cajero-panel-overlay' ? 100010 : 100020;
+    });
+}
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', sacarVentanasCaja); else sacarVentanasCaja();
+
+// «Mi caja» desde cualquier pantalla del personal abre directo el panel.
+if (/[?&]caja=1/.test(location.search)) (function espera(n) {
+    if (window._cajeroActivo && window._cobrosTurno && window.TTCobros && document.getElementById('cajero-panel-overlay')) mostrarPanelCajero();
+    else if (n < 60) setTimeout(function () { espera(n + 1); }, 200);
+})(0);
+
 async function cargarPanelCajero() {
     var cs = window._cajeroActivo;
     if (!cs) return;
@@ -767,8 +783,13 @@ async function cargarPanelCajero() {
     if (turnoId && window._getTurnoCaja) {
         turno = await window._getTurnoCaja(turnoId);
     }
+    if (!turno && window._turnoAbierto) {
+        try { turno = await window._turnoAbierto(cs.id); if (turno) sessionStorage.setItem('tt_turno_caja_id', turno.id); } catch (e) {}
+    }
+    var cob = null;
+    if (turno && window._cobrosTurno) { try { cob = await window._cobrosTurno(turno); } catch (e) { console.warn('Cobros del turno:', e); } }
 
-    renderResumenCajero(cs, turno);
+    renderResumenCajero(cs, turno, cob);
     if (tab === 'ordenes') await cargarOrdenesCajero(cs);
 }
 
@@ -777,27 +798,24 @@ function switchCajeroTab(tab) {
     cargarPanelCajero();
 }
 
-function renderResumenCajero(cs, turno) {
+function renderResumenCajero(cs, turno, cob) {
     var r = document.getElementById('caj-resumen-content');
     if (!r) return;
 
     var fondoInicial = turno ? (turno.fondoInicial || 0) : 0;
-    var totalEfectivo = turno ? (turno.totalEfectivo || 0) : 0;
-    var totalTarjeta  = turno ? (turno.totalTarjeta  || 0) : 0;
-    var totalOrdenes  = turno ? (turno.totalOrdenes  || 0) : 0;
-    var totalCobrado  = totalEfectivo + totalTarjeta;
-    var balanceCaja   = fondoInicial + totalEfectivo;
-    var inicio        = turno ? new Date(turno.inicio?.seconds * 1000) : null;
+    var inicio       = turno && turno.inicio && turno.inicio.seconds ? new Date(turno.inicio.seconds * 1000) : null;
+    var color        = { 'Efectivo': '#25D366', 'Tarjeta': '#A78BFA', 'Cash App': '#00D632', 'Zelle': '#B388FF' };
 
     r.innerHTML =
+        (turno && !cob ? '<div style="font-size:.8rem;color:#F59E0B;margin-bottom:.6rem;">No se pudo leer lo cobrado. Revisa tu conexión.</div>' : '') +
         '<div style="display:grid;grid-template-columns:1fr 1fr;gap:.6rem;margin-bottom:.85rem;">' +
             statCard('💵', 'Fondo inicial', '$' + fondoInicial.toFixed(2), '#25D366') +
-            statCard('🧾', 'Órdenes', totalOrdenes, '#3B82F6') +
-            statCard('💵', 'Cobrado efectivo', '$' + totalEfectivo.toFixed(2), '#25D366') +
-            statCard('💳', 'Cobrado tarjeta', '$' + totalTarjeta.toFixed(2), '#A78BFA') +
-            statCard('💰', 'Total cobrado', '$' + totalCobrado.toFixed(2), '#FF5A00') +
-            statCard('🏦', 'Balance en caja', '$' + balanceCaja.toFixed(2), '#F59E0B') +
+            statCard('🧾', 'Órdenes cobradas', cob ? cob.mios.n : 0, '#3B82F6') +
+            (cob ? cob.mios.metodos.map(function (m) { return statCard(TTCobros.icono(m.nombre), TTCobros.limpio(m.nombre), '$' + m.total.toFixed(2), color[m.nombre] || '#ccc'); }).join('') : '') +
+            statCard('💰', 'Total cobrado', '$' + (cob ? cob.mios.total : 0).toFixed(2), '#FF5A00') +
+            statCard('🏦', 'Efectivo en caja', '$' + (cob ? cob.esperado : fondoInicial).toFixed(2), '#F59E0B') +
         '</div>' +
+        (cob && cob.otros.n ? '<div style="font-size:.75rem;color:#aaa;text-align:center;margin-bottom:.6rem;">Otras personas cobraron $' + cob.otros.total.toFixed(2) + ' en este turno. No está sumado aquí.</div>' : '') +
         (inicio ? '<div style="font-size:.75rem;color:#888;text-align:center;margin-bottom:.75rem;">Turno iniciado: ' + inicio.toLocaleTimeString('es-MX', {hour:'2-digit',minute:'2-digit'}) + '</div>' : '') +
         (turno
             ? '<button onclick="hacerCorteCaja()" style="width:100%;padding:.78rem;background:linear-gradient(135deg,#FF5A00,#FF8800);color:#fff;border:none;border-radius:11px;font-family:inherit;font-size:.9rem;font-weight:800;cursor:pointer;margin-bottom:.5rem;">🧾 Hacer Corte de Caja</button>'
@@ -855,6 +873,7 @@ async function confirmarFondo() {
         }
 
         cerrarAsignarFondo();
+        if (btn) { btn.disabled = false; btn.textContent = 'Iniciar Turno'; }
         cargarPanelCajero();
     } catch(e) {
         alert('Error: ' + e.message);
@@ -870,11 +889,9 @@ async function hacerCorteCaja() {
     var turno = window._getTurnoCaja ? await window._getTurnoCaja(turnoId) : null;
     if (!turno) return;
 
-    var fondoInicial  = turno.fondoInicial  || 0;
-    var totalEfectivo = turno.totalEfectivo || 0;
-    var totalTarjeta  = turno.totalTarjeta  || 0;
-    var totalCobrado  = totalEfectivo + totalTarjeta;
-    var balanceCaja   = fondoInicial + totalEfectivo;
+    var fondoInicial = turno.fondoInicial || 0, cob;
+    try { cob = await window._cobrosTurno(turno); }
+    catch (e) { alert('No se pudo leer lo cobrado, así que el turno sigue abierto. Revisa tu conexión e intenta otra vez.'); return; }
     var inicio = turno.inicio ? new Date(turno.inicio.seconds * 1000) : new Date();
     var fin    = new Date();
     var durMin = Math.round((fin - inicio) / 60000);
@@ -888,28 +905,43 @@ async function hacerCorteCaja() {
         'Duración: ' + durMin + ' min',
         '',
         '─── RESUMEN ───────────────────',
-        'Órdenes tomadas: ' + (turno.totalOrdenes || 0),
-        'Fondo inicial:   $' + fondoInicial.toFixed(2),
-        'Cobrado efectivo: $' + totalEfectivo.toFixed(2),
-        'Cobrado tarjeta:  $' + totalTarjeta.toFixed(2),
-        'TOTAL COBRADO:    $' + totalCobrado.toFixed(2),
-        '─── BALANCE ───────────────────',
-        'Balance en caja: $' + balanceCaja.toFixed(2),
+        'Órdenes cobradas: ' + cob.mios.n,
+        'Fondo inicial: $' + fondoInicial.toFixed(2)
+    ].concat(cob.mios.metodos.map(function (m) { return m.nombre + ' (' + m.n + '): $' + m.total.toFixed(2); }), [
+        'TOTAL COBRADO: $' + cob.mios.total.toFixed(2),
+        '─── EFECTIVO ──────────────────',
+        'Debe haber en caja: $' + cob.esperado.toFixed(2)
+    ], cob.otros.n ? ['Cobrado por otras personas: $' + cob.otros.total.toFixed(2)] : [], cob.mios.pruebas ? ['Pagos de prueba sin sumar: ' + cob.mios.pruebas] : [], [
         '═══════════════════════════════'
-    ].join('\n');
+    ]).join('\n');
 
     var ov = document.getElementById('corte-overlay');
     var txt = document.getElementById('corte-texto');
     if (ov && txt) {
         txt.textContent = reporte;
+        window._corteHecho = { id: turnoId, esperado: cob.esperado, reporte: reporte };
+        document.getElementById('corte-contado').value = '';
+        document.getElementById('corte-diferencia').textContent = '';
         ov.style.display = 'flex';
     }
 
     // Marcar turno como cerrado
     if (window._cerrarTurnoCaja) {
-        await window._cerrarTurnoCaja(turnoId, { fin: fin, estado: 'cerrado', reporte: reporte });
+        await window._cerrarTurnoCaja(turnoId, { fin: fin, estado: 'cerrado', reporte: reporte, totalEfectivo: cob.efectivo, totalCobrado: cob.mios.total, totalOrdenes: cob.mios.n, porMetodo: cob.mios.metodos, efectivoEsperado: cob.esperado });
     }
     sessionStorage.removeItem('tt_turno_caja_id');
+}
+
+// Lo que se contó a mano contra lo que debe haber.
+function contarCaja() {
+    var c = window._corteHecho, v = parseFloat(document.getElementById('corte-contado').value), d = document.getElementById('corte-diferencia');
+    if (!c) return;
+    if (isNaN(v) || v < 0) { d.textContent = 'Escribe cuánto efectivo contaste.'; return; }
+    var dif = Math.round((v - c.esperado) * 100) / 100, t = dif === 0 ? 'Cuadra exacto.' : (dif > 0 ? 'Sobran $' : 'Faltan $') + Math.abs(dif).toFixed(2) + '.';
+    d.textContent = t; d.style.color = dif === 0 ? '#25D366' : '#F59E0B';
+    var reporte = c.reporte + '\nContado: $' + v.toFixed(2) + '\n' + t;
+    document.getElementById('corte-texto').textContent = reporte;
+    if (window._guardarConteo) window._guardarConteo(c.id, { efectivoContado: v, diferencia: dif, reporte: reporte }).catch(function () { d.textContent = t + ' No se pudo guardar: revisa tu conexión y toca Comparar otra vez.'; });
 }
 
 function cerrarCorte() {
@@ -2202,7 +2234,7 @@ html { -webkit-text-size-adjust: 100%; }
     </div>
 </div>
 
-<script type="module" src="js/app.js?v=1799100000"></script>
+<script type="module" src="js/app.js?v=1799200000"></script>
 <script>
 function editarItemCuenta(idx) {
     var cs = window._cuentasSys;
@@ -2783,6 +2815,13 @@ function enviarOrdenModal() {
         style="background:#111;border:1px solid rgba(255,255,255,.1);border-radius:10px;
                padding:1rem;font-size:.75rem;color:#ccc;font-family:monospace;
                white-space:pre-wrap;margin-bottom:1rem;"></pre>
+    <label for="corte-contado" style="display:block;font-size:.82rem;color:#ccc;margin-bottom:.35rem;">Efectivo que contaste</label>
+    <div style="display:flex;gap:.5rem;margin-bottom:.4rem;">
+      <input id="corte-contado" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00"
+          style="flex:1;min-width:0;min-height:44px;padding:.4rem .7rem;border-radius:10px;border:1px solid rgba(255,255,255,.3);background:#111;color:#fff;font:inherit;font-size:16px;">
+      <button type="button" onclick="contarCaja()" style="min-height:44px;padding:0 1rem;border:none;border-radius:10px;background:#FF5A00;color:#fff;font:inherit;font-weight:700;cursor:pointer;">Comparar</button>
+    </div>
+    <p id="corte-diferencia" role="status" style="min-height:1.2rem;margin:0 0 .8rem;font-size:.88rem;font-weight:700;color:#F59E0B;"></p>
     <button onclick="imprimirCorte()"
         style="width:100%;padding:.78rem;background:rgba(255,90,0,.15);border:1.5px solid rgba(255,90,0,.4);
                color:#FF5A00;border-radius:11px;font-family:inherit;font-size:.88rem;font-weight:700;
@@ -3720,7 +3759,7 @@ document.addEventListener('click', function(e) {
 
 <script src="js/tt-alert.js"></script>
 <script src="js/salir.js?v=1"></script>
-<script src="js/perfil-barra.js?v=1798900000"></script>
+<script src="js/perfil-barra.js?v=1799200000"></script>
 <button type="button" id="barra-orden" hidden onclick="abrirCarrito()"><span class="bo-n"></span><span>Ver mi orden</span><span class="bo-t"></span></button>
 <script>
 // Barra «Ver mi orden»: cuántos productos lleva y cuánto va, siempre a la mano mientras se escoge.
@@ -4474,7 +4513,7 @@ window.enviarTicketPOS = function() {
 };
 </script>
 <!-- NOVA toma la orden por voz y la mete en este mismo carrito. Sale para todos; en un aparato se apaga con ?nova=0 -->
-<script src="js/cobros.js?v=1" defer></script>
+<script src="js/cobros.js?v=4" defer></script>
 <script src="js/comprobante-img.js?v=1" defer></script>
 <script src="js/comprobante-wa.js?v=2" defer></script>
 <script src="js/nova-ordenar.js?v=24" defer></script>
