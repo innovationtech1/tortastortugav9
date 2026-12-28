@@ -1011,6 +1011,18 @@ function actualizarTimers(now){
 onAuthStateChanged(auth, async u=>{
   // Si estamos en modo admin silencioso, ignorar este cambio
   if(skipAuthChange){ return; }
+  // La cuenta de Firebase puede quedar abierta en el aparato después de «Salir». El panel solo se abre si aquí mismo
+  // hay una sesión de empleado y es de esa cuenta; si no, se cierra la cuenta y se pide número y PIN.
+  if(u){
+    const _g = k => localStorage.getItem(k) || sessionStorage.getItem(k) || '';
+    const _id = _g('tt_emp_id').toLowerCase();
+    if(_id ? (u.email || '').toLowerCase() !== _id + '@tortuga.local' : !_g('tt_cajero_id')){
+      skipAuthChange = true;
+      try { await signOut(auth); } catch(e) {}
+      skipAuthChange = false;
+      u = null;
+    }
+  }
   if(u){
     user=u;
     const s=await getDoc(doc(db,'empleados',u.uid));
@@ -3196,7 +3208,8 @@ window.toggleEstado = async function(docId, estadoActual) {
 </script>
 
 <script src="../js/tt-alert.js"></script>
-<script src="../js/perfil-barra.js?v=1787291222"></script>
+<script src="../js/salir.js?v=1"></script>
+<script src="../js/perfil-barra.js?v=1798800000"></script>
 <script type="module" src="../js/contador-disponibles.js?v=1787291222"></script>
 </body>
 </html>

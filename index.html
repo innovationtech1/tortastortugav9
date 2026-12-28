@@ -318,7 +318,7 @@ window.addEventListener('appinstalled', function() {
 
 
 <script src="js/tt-alert.js"></script>
-<script src="js/perfil-barra.js?v=1798400200"></script>
+<script src="js/perfil-barra.js?v=1798800000"></script>
 <script>
 // Mostrar el cajero/empleado/cliente activo en el boton de login (si hay sesion)
 (function() {
@@ -341,7 +341,7 @@ window.addEventListener('appinstalled', function() {
                      'tt_cajero_id','tt_cajero_nombre','tt_cajero_rol','tt_cajero_ts',
                      'tt_emp_id','tt_emp_pin','tt_emp_ts','tt_emp_docid','tt_emp_nombre','tt_emp_rol'
                     ].forEach(function(k){ sessionStorage.removeItem(k); localStorage.removeItem(k); });
-                    location.reload();
+                    if (window.ttCerrarCuenta) window.ttCerrarCuenta().then(function(){ location.reload(); }); else location.reload();
                 }
                 var msg = '¿Cerrar sesión de ' + sesion.nombre + '?';
                 if (window.ttConfirm) window.ttConfirm(msg).then(function(ok){ if (ok) _hacerLogout(); });
@@ -434,5 +434,6 @@ document.addEventListener('keydown', function(e){ if (e.key === 'Escape') cerrar
     setTimeout(ajustarNav, 500);
 })();
 </script>
+<script src="js/salir.js?v=1"></script>
 </body>
 </html>
