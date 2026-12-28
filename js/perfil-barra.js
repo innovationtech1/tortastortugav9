@@ -157,6 +157,7 @@ window.textoItemAgrupado = function(g, opts) {
                 ['📊', 'Dashboard', _base() + 'dashboard.html', true],
                 ['🏬', 'Ordenar', _raiz() + 'ordenar.html', false],
                 ['🧾', 'Mis Pedidos', _base() + 'mis-pedidos.html', false],
+                ['💵', 'Pagos', _base() + 'pagos.html', false],
                 ['🔔', 'Disponibles', _base() + 'disponibles.html', false],
                 ['🛵', 'Mis Rutas', _base() + 'mi-ruta.html', false],
                 ['🗓️', 'Programar', _base() + 'programar.html', true],
@@ -195,7 +196,7 @@ window.textoItemAgrupado = function(g, opts) {
                   'background:#F44336;color:#fff;font-size:.62rem;font-weight:900;min-width:17px;height:17px;' +
                   'border-radius:9px;align-items:center;justify-content:center;padding:0 4px;' +
                   'box-shadow:0 0 0 2px #141414;animation:pbBadgePulse 1.5s infinite;">0</span>'
-                : '';
+                : it[2].indexOf('pagos.html') >= 0 ? '<span class="tt-badge-pagos" title="Pagos por confirmar" style="display:none;position:absolute;top:2px;right:4px;background:#F44336;color:#fff;font-size:.62rem;font-weight:900;min-width:17px;height:17px;border-radius:9px;align-items:center;justify-content:center;padding:0 4px;box-shadow:0 0 0 2px #141414;">0</span>' : '';
             html += '<a href="' + it[2] + '" class="pb-nav-btn' + claseGerente + '" style="position:relative;">' +
                 badgeHtml +
                 '<span class="pb-nav-ico">' + it[0] + '</span>' +

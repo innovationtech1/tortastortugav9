@@ -241,7 +241,7 @@ html { -webkit-text-size-adjust: 100%; }
 
 <script src="../js/tt-alert.js"></script>
 <script src="../js/estados.js?v=1788145000"></script>
-<script src="../js/cobros.js?v=1"></script>
+<script src="../js/cobros.js?v=2"></script>
 <script src="../js/comprobante-img.js?v=1"></script>
 <script src="../js/comprobante-wa.js?v=2"></script>
 <script type="module">
@@ -608,7 +608,7 @@ function render(pedidos) {
             (p.horarioEntregaEtiqueta ? '<div class="pc-linea">🕐 '+p.horarioEntregaEtiqueta+'</div>' : '') +
             (itemsTxt.length ? '<div class="pc-linea" style="flex-direction:column;gap:.1rem;margin-top:.4rem;text-align:center;align-items:center;">'+
                 itemsTxt.map(function(it){ return '<div>• '+it+'</div>'; }).join('')+'</div>' : '') +
-            '<div style="text-align:center;margin:.4rem 0;"><span class="pc-pago '+pago.clase+'">'+pago.txt+'</span></div>' +
+            '<div style="text-align:center;margin:.4rem 0;"><span class="pc-pago '+pago.clase+'">'+pago.txt+'</span></div>' + TTCobros.notaAviso(p) +
             // Botón pedir ubicación (solo si el cliente aún no la compartió)
             ((!lat || !lng) ?
               '<button class="btn-pedir-ubi" style="width:100%;border:1px solid rgba(255,90,0,.4);' +
@@ -915,6 +915,9 @@ function refrescarZonaCobro(p) {
     } else {
         cobroZona.style.display = 'block';
         pagadoZona.style.display = 'none';
+        let nota = document.getElementById('ve-aviso-pago');
+        if (!nota) { nota = document.createElement('div'); nota.id = 've-aviso-pago'; cobroZona.prepend(nota); }
+        nota.innerHTML = TTCobros.notaAviso(p);
     }
 }
 
@@ -1155,8 +1158,8 @@ window.marcarEntregado = async function() {
 };
 </script>
 <script src="../js/salir.js?v=1"></script>
-<script src="../js/perfil-barra.js?v=1798800000"></script>
-<script type="module" src="../js/contador-disponibles.js?v=1787291222"></script>
+<script src="../js/perfil-barra.js?v=1798900000"></script>
+<script type="module" src="../js/contador-disponibles.js?v=1798900000"></script>
 
 <!-- Modal de selección de repartidor (estilo Tortas Tortuga) -->
 <div id="rep-modal-tt" style="display:none;position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.7);backdrop-filter:blur(3px);align-items:center;justify-content:center;padding:1rem;">

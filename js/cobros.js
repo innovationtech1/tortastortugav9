@@ -45,5 +45,13 @@
     return { total: total / 100, n: n, pruebas: pruebas, metodos: orden(met), personas: orden(quien) };
   }
   function limpio(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
-  window.TTCobros = { ICONOS: ICONOS, monto: monto, metodo: metodo, fecha: fecha, cobrada: cobrada, esPrueba: esPrueba, folio: folio, juntar: juntar, resumen: resumen, limpio: limpio, icono: function (m) { return ICONOS[m] || '💰'; } };
+  // El cliente tocó «Ya envié el pago» y nadie lo ha confirmado. Es solo su palabra: la orden sigue por pagar.
+  function avisado(p) { return !!p && !!p.pagoAvisado && p.estadoPago !== 'Pagado' && !/cancel/i.test(String(p.estado || '')); }
+  function hora(v) { var d = aFecha(v); return d ? d.toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit' }) : ''; }
+  function textoAviso(p) { var h = hora(p.pagoAvisado); return 'El cliente dice que ya pagó con ' + metodo(p) + (h ? ' a las ' + h.replace(/\.$/, '') : '') + '. Falta confirmar.'; }
+  // La nota para las tarjetas de pedido; '' si no hay aviso.
+  function notaAviso(p) {
+    return avisado(p) ? '<div class="tt-aviso-pago" style="margin:.5rem 0;padding:.55rem .7rem;border-radius:10px;background:#3A2E10;color:#FFD166;font-size:.82rem;font-weight:700;line-height:1.35;text-align:left;">' + limpio(textoAviso(p)) + ' <a href="pagos.html" style="color:#fff;text-decoration:underline;">Ver Pagos</a></div>' : '';
+  }
+  window.TTCobros = { avisado: avisado, textoAviso: textoAviso, notaAviso: notaAviso, hora: hora, ICONOS: ICONOS, monto: monto, metodo: metodo, fecha: fecha, cobrada: cobrada, esPrueba: esPrueba, folio: folio, juntar: juntar, resumen: resumen, limpio: limpio, icono: function (m) { return ICONOS[m] || '💰'; } };
 })();

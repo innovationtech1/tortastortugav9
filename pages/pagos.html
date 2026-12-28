@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Pagos — Tortas Tortuga</title>
+<link rel="icon" type="image/x-icon" href="../favicon.ico">
+<script>
+// Solo el equipo.
+(function () {
+  function leer(k) { return localStorage.getItem(k) || sessionStorage.getItem(k); }
+  if (!leer('tt_emp_id') && !leer('tt_cajero_nombre')) window.location.replace('empleados.html');
+})();
+</script>
+<style>
+  * { box-sizing:border-box; }
+  body { margin:0; padding-bottom:5rem; background:#0E0E0E; color:#fff; font-family:'Poppins',system-ui,sans-serif; }
+  main { max-width:640px; margin:0 auto; padding:1rem; }
+  h1 { font-size:1.35rem; margin:.2rem 0 .3rem; }
+  .pg-expl { margin:0 0 1.2rem; color:#bbb; font-size:.9rem; line-height:1.45; }
+  h2 { font-size:1.02rem; margin:1.4rem 0 .6rem; }
+  .pg-c { background:#1C1C1C; border:1px solid rgba(255,255,255,.1); border-radius:14px; padding:.9rem 1rem; margin-bottom:.7rem; }
+  .pg-aviso { border-color:#FFD166; }
+  .pg-t { display:flex; justify-content:space-between; align-items:baseline; gap:1rem; }
+  .pg-t b { font-size:1.05rem; min-width:0; overflow-wrap:anywhere; } .pg-t strong { font-size:1.35rem; color:#25D366; }
+  .pg-c p { margin:.35rem 0 0; color:#ccc; font-size:.9rem; line-height:1.4; overflow-wrap:anywhere; }
+  .pg-c p.pg-dice { color:#FFD166; font-weight:700; }
+  .pg-b { display:flex; gap:.6rem; margin-top:.8rem; flex-wrap:wrap; }
+  .pg-b button { flex:1 1 120px; min-height:48px; border-radius:11px; border:1px solid rgba(255,255,255,.25); background:#2A2A2A; color:#fff; font:inherit; font-weight:700; cursor:pointer; }
+  .pg-b button.si { background:#25D366; border-color:#25D366; color:#06210F; }
+  .pg-b button:disabled { opacity:.5; } .pg-b button:focus-visible { outline:2px solid #fff; outline-offset:2px; }
+  .pg-nada { color:#aaa; font-size:.9rem; margin:.2rem 0 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Pagos</h1>
+  <p class="pg-expl">La app no puede ver tu Cash App ni tu Zelle. Busca ahí el dinero y luego confirma aquí. Hasta entonces la orden sigue por pagar.</p>
+  <div id="pg" aria-live="polite"><p class="pg-nada">Cargando pagos…</p></div>
+</main>
+<script src="../js/tt-alert.js"></script>
+<script src="../js/salir.js?v=1"></script>
+<script src="../js/perfil-barra.js?v=1798900000"></script>
+<script src="../js/cobros.js?v=2"></script>
+<script src="../js/comprobante-img.js?v=1"></script>
+<script src="../js/comprobante-wa.js?v=2"></script>
+<script type="module" src="../js/contador-disponibles.js?v=1798900000"></script>
+<script type="module">
+import { db } from '../js/firebase-config.js';
+import { collection, onSnapshot, doc, updateDoc } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
+const C = window.TTCobros, leer = k => localStorage.getItem(k) || sessionStorage.getItem(k) || '';
+const quien = (leer('tt_emp_nombre') || leer('tt_cajero_nombre') || leer('tt_emp_id')).trim();
+const caja = document.getElementById('pg'), dinero = p => '$' + C.monto(p).toFixed(2);
+let pedidos = [];
+const nodo = (t, c, x) => { const e = document.createElement(t); if (c) e.className = c; if (x != null) e.textContent = x; return e; };
+const digital = p => ['Cash App', 'Zelle', 'Tarjeta', 'Venmo'].includes(C.metodo(p));
+const esDeHoy = v => { const d = v && new Date(v); return !!d && !isNaN(d) && d.toDateString() === new Date().toDateString(); };
+
+function tarjeta(p, tipo) {
+  const c = nodo('article', 'pg-c' + (tipo === 'aviso' ? ' pg-aviso' : '')), t = nodo('div', 'pg-t');
+  t.append(nodo('b', '', 'Orden ' + C.folio(p) + ', ' + (p.cliente || 'Cliente')), nodo('strong', '', dinero(p))); c.append(t);
+  if (tipo === 'listo') { c.append(nodo('p', '', C.metodo(p) + (p.cobradoPor ? ', confirmó ' + p.cobradoPor : '') + (C.hora(p.cobradoEn) ? ', ' + C.hora(p.cobradoEn) : ''))); return c; }
+  if (tipo === 'aviso') {
+    c.append(nodo('p', 'pg-dice', C.textoAviso(p)));
+    c.append(nodo('p', '', C.metodo(p) === 'Tarjeta' ? 'Busca ' + dinero(p) + ' en Stripe.' : 'Busca ' + dinero(p) + ' en tu ' + C.metodo(p) + ', con la nota «orden ' + C.folio(p) + '».'));
+  } else c.append(nodo('p', '', p.pagoNoLlego ? 'Le avisaste que su pago con ' + C.metodo(p) + ' no ha llegado.' : 'Va a pagar con ' + C.metodo(p) + '. Todavía no avisa que lo envió.'));
+  const b = nodo('div', 'pg-b'), si = nodo('button', 'si', 'Sí llegó'); si.type = 'button'; si.onclick = () => confirmar(p, si); b.append(si);
+  if (tipo === 'aviso') { const no = nodo('button', '', 'No ha llegado'); no.type = 'button'; no.onclick = () => noLlego(p, no); b.append(no); }
+  c.append(b); return c;
+}
+function pintar() {
+  const vivos = pedidos.filter(p => p.archivado !== true && !/cancel/i.test(String(p.estado || '')));
+  const aviso = vivos.filter(C.avisado).sort((a, b) => String(a.pagoAvisado).localeCompare(String(b.pagoAvisado)));
+  const espera = vivos.filter(p => p.estadoPago !== 'Pagado' && !C.avisado(p) && digital(p));
+  const listos = vivos.filter(p => C.cobrada(p) && digital(p) && esDeHoy(p.cobradoEn)).sort((a, b) => String(b.cobradoEn).localeCompare(String(a.cobradoEn)));
+  const grupo = (t, l, tipo, nada) => [nodo('h2', '', t + ' (' + l.length + ')'), ...(l.length ? l.map(p => tarjeta(p, tipo)) : [nodo('p', 'pg-nada', nada)])];
+  caja.replaceChildren(...grupo('Por confirmar', aviso, 'aviso', 'Aquí salen los clientes que dicen que ya pagaron.'),
+    ...grupo('Todavía no avisan', espera, 'espera', 'Nadie más está por pagar con Cash App, Zelle o tarjeta.'), ...grupo('Confirmados hoy', listos, 'listo', 'Todavía no confirmas pagos hoy.'));
+}
+const preguntar = t => window.ttConfirm ? window.ttConfirm(t) : Promise.resolve(confirm(t));
+const avisar = t => window.ttAlert ? window.ttAlert(t) : alert(t);
+async function confirmar(p, boton) {
+  const m = C.metodo(p);
+  if (!await preguntar('¿Ya viste ' + dinero(p) + ' en ' + (m === 'Tarjeta' ? 'Stripe' : m) + '? La orden ' + C.folio(p) + ' quedará pagada.')) return;
+  boton.disabled = true;
+  const cambio = { estadoPago: 'Pagado', metodoPagoReal: m, cobradoPor: quien, cobradoEn: new Date().toISOString() };
+  try {
+    await updateDoc(doc(db, 'pedidos', p.id), cambio);
+    if (!TTComprobante.ofrecer({ ...p, ...cambio }, () => updateDoc(doc(db, 'pedidos', p.id), TTComprobante.marca(quien)).catch(() => {}))) avisar('Pago confirmado. Al cliente ya le salió su comprobante.');
+  } catch (e) { boton.disabled = false; avisar('No se pudo guardar. Revisa tu conexión e intenta otra vez.'); }
+}
+async function noLlego(p, boton) {
+  if (!await preguntar('¿Avisarle a ' + (p.cliente || 'este cliente') + ' que su pago no ha llegado?')) return;
+  boton.disabled = true;
+  try { await updateDoc(doc(db, 'pedidos', p.id), { pagoAvisado: null, pagoNoLlego: new Date().toISOString(), metodoPago: C.metodo(p) }); }
+  catch (e) { boton.disabled = false; avisar('No se pudo avisar. Revisa tu conexión e intenta otra vez.'); }
+}
+onSnapshot(collection(db, 'pedidos'), s => { const l = []; s.forEach(d => l.push({ id: d.id, ...d.data() })); pedidos = l; pintar(); },
+  () => caja.replaceChildren(nodo('p', 'pg-nada', 'No se pudieron cargar los pagos. Revisa tu conexión, o sal y vuelve a entrar con tu PIN.')));
+</script>
+</body>
+</html>
