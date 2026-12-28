@@ -395,7 +395,8 @@ window.textoItemAgrupado = function(g, opts) {
             var barra = document.getElementById('perfil-barra');
             if (barra) barra.remove();
             var base = location.pathname.indexOf('/pages/') >= 0 ? '../index.html' : 'index.html';
-            location.href = base;
+            var irse = function () { location.href = base; };
+            if (window.ttCerrarCuenta) window.ttCerrarCuenta().then(irse, irse); else irse();
         }
         // Usar el diálogo con marca si está disponible; si no, el nativo.
         if (window.ttConfirm) {

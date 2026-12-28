@@ -127,7 +127,7 @@ html { -webkit-text-size-adjust: 100%; }
 </div>
 
 <script src="../js/tt-alert.js"></script>
-<script src="../js/perfil-barra.js?v=1787439078"></script>
+<script src="../js/perfil-barra.js?v=1798800000"></script>
 <script>
 // Detectar sesion activa y mostrar bienvenida
 (function() {
@@ -161,11 +161,12 @@ window.cerrarSesion = function() {
     ['tt_cliente_nombre','tt_cliente_telefono','tt_cliente_ts','tt_cliente_uid',
      'tt_cajero_id','tt_cajero_nombre','tt_cajero_rol','tt_cajero_ts',
      'tt_emp_id','tt_emp_pin','tt_emp_ts','tt_emp_docid','tt_emp_nombre','tt_emp_rol'].forEach(function(k){
-        sessionStorage.removeItem(k);
+        sessionStorage.removeItem(k); localStorage.removeItem(k);
     });
-    location.reload();
+    if (window.ttCerrarCuenta) window.ttCerrarCuenta().then(function(){ location.reload(); }); else location.reload();
 };
 </script>
 <script src="../js/idioma.js?v=1798400200"></script>
+<script src="../js/salir.js?v=1"></script>
 </body>
 </html>
