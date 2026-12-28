@@ -53,5 +53,20 @@
   function notaAviso(p) {
     return avisado(p) ? '<div class="tt-aviso-pago" style="margin:.5rem 0;padding:.55rem .7rem;border-radius:10px;background:#3A2E10;color:#FFD166;font-size:.82rem;font-weight:700;line-height:1.35;text-align:left;">' + limpio(textoAviso(p)) + ' <a href="pagos.html" style="color:#fff;text-decoration:underline;">Ver Pagos</a></div>' : '';
   }
-  window.TTCobros = { avisado: avisado, textoAviso: textoAviso, notaAviso: notaAviso, hora: hora, ICONOS: ICONOS, monto: monto, metodo: metodo, fecha: fecha, cobrada: cobrada, esPrueba: esPrueba, folio: folio, juntar: juntar, resumen: resumen, limpio: limpio, icono: function (m) { return ICONOS[m] || '💰'; } };
+  // Lo que Cocina y quien entrega necesitan saber de un vistazo.
+  function estadoCorto(p) {
+    var m = p.metodoPagoReal || p.metodoPago ? ' con ' + metodo(p) : '';
+    if (p.estadoPago === 'Pagado') return { clase: 'pagada', texto: 'Pagada' + m };
+    return avisado(p) ? { clase: 'avisada', texto: 'Dice que ya pagó' + m + ', falta confirmar' } : { clase: 'falta', texto: 'Por pagar' + m };
+  }
+  function chapaPago(p) {
+    var e = estadoCorto(p), c = { pagada: 'background:#0F3D22;color:#6BF0A0', avisada: 'background:#3A2E10;color:#FFD166', falta: 'background:#4A1512;color:#FFB4AB' }[e.clase];
+    return '<div class="kpago ' + e.clase + '" style="display:inline-block;margin-top:.3rem;padding:.25rem .6rem;border-radius:8px;font-size:.8rem;font-weight:800;' + c + '">' + limpio(e.texto) + '</div>';
+  }
+  // La pregunta antes de marcar «Entregada»: si falta cobrar, lo dice con cuánto y con qué.
+  function preguntaEntrega(p, normal) {
+    if (!p || p.estadoPago === 'Pagado') return normal;
+    return 'Esta orden sigue POR PAGAR: $' + monto(p).toFixed(2) + (p.metodoPago ? ' con ' + metodo(p) : '') + '.' + (avisado(p) ? ' El cliente dice que ya pagó, pero nadie lo ha confirmado.' : '') + ' ¿Entregarla sin cobrar?';
+  }
+  window.TTCobros = { estadoCorto: estadoCorto, chapaPago: chapaPago, preguntaEntrega: preguntaEntrega, avisado: avisado, textoAviso: textoAviso, notaAviso: notaAviso, hora: hora, ICONOS: ICONOS, monto: monto, metodo: metodo, fecha: fecha, cobrada: cobrada, esPrueba: esPrueba, folio: folio, juntar: juntar, resumen: resumen, limpio: limpio, icono: function (m) { return ICONOS[m] || '💰'; } };
 })();

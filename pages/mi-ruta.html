@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
+<script src="../js/sesion.js?v=1"></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
@@ -241,7 +242,7 @@ html { -webkit-text-size-adjust: 100%; }
 
 <script src="../js/tt-alert.js"></script>
 <script src="../js/estados.js?v=1788145000"></script>
-<script src="../js/cobros.js?v=2"></script>
+<script src="../js/cobros.js?v=3"></script>
 <script src="../js/comprobante-img.js?v=1"></script>
 <script src="../js/comprobante-wa.js?v=2"></script>
 <script type="module">
@@ -1121,9 +1122,8 @@ window._confirmarAsignarRep = async function(repId, repNom) {
 
 window.marcarEntregadoDirecto = async function(pedidoId) {
     if (!pedidoId) return;
-    const confirmar = window.ttConfirm
-        ? await window.ttConfirm('¿Marcar esta orden como ENTREGADA?')
-        : confirm('¿Marcar como entregada?');
+    const pregunta = TTCobros.preguntaEntrega(_pedidosActuales.find(p => p.id === pedidoId), '¿Marcar esta orden como ENTREGADA?');
+    const confirmar = window.ttConfirm ? await window.ttConfirm(pregunta) : confirm(pregunta);
     if (!confirmar) return;
     try {
         await updateDoc(doc(db, 'pedidos', pedidoId), {
@@ -1139,9 +1139,8 @@ window.marcarEntregadoDirecto = async function(pedidoId) {
 
 window.marcarEntregado = async function() {
     if (!_pedidoAbierto) return;
-    const confirmar = window.ttConfirm
-        ? await window.ttConfirm('¿Marcar esta orden como ENTREGADA?')
-        : confirm('¿Marcar como entregada?');
+    const pregunta = TTCobros.preguntaEntrega(_pedidosActuales.find(p => p.id === _pedidoAbierto.id), '¿Marcar esta orden como ENTREGADA?');
+    const confirmar = window.ttConfirm ? await window.ttConfirm(pregunta) : confirm(pregunta);
     if (!confirmar) return;
     try {
         await updateDoc(doc(db, 'pedidos', _pedidoAbierto.id), {
