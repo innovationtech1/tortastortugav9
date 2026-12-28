@@ -1,6 +1,7 @@
 <!DOCTYPE html>
 <html lang="es">
 <head>
+<script src="../js/sesion.js?v=1"></script>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>Mi Orden — Tortas Tortuga</title>
@@ -229,7 +230,7 @@ function _desgloseCobro(p) {
     if (descuento) filas += fila('Descuento', -descuento, '#FBB724');
     if (envio) filas += fila('🛵 Envío a domicilio', envio, '#5B9BFF');
     if (impuesto) {
-        var tasa = d.impuestoTasa ? ' (' + (d.impuestoTasa*100).toFixed(0) + '%)' : '';
+        var tasa = d.impuestoTasa ? ' (' + Number((d.impuestoTasa*100).toFixed(2)) + '%)' : '';
         filas += fila('Impuesto' + tasa, impuesto);
     }
     if (propina) filas += fila('Propina', propina);

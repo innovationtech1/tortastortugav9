@@ -2471,12 +2471,12 @@ console.log('✅ Gestión de cuentas cargada');
 // ═══════════════════════════════════════════════════════════
 //  MODULO DE DINERO — impuestos, propinas, descuentos
 //  IMPORTANTE: la tasa de impuesto debe validarla un contador.
-//  Tortas Tortuga usa 4% sobre subtotal + envio. Validar con contador. Antes San Antonio TX (2024),
+//  Tortas Tortuga usa 8.25% (San Antonio, TX) sobre subtotal + envio; hasta dic 2026 usó 4%. Validar con contador. Antes San Antonio TX (2024),
 //  pero puede variar por direccion y tipo de producto.
 // ═══════════════════════════════════════════════════════════
 
 window._POS_CONFIG = {
-    impuestoTasa:    0.04,   // 4% — tasa aplicada en Tortas Tortuga (sobre subtotal + envio)
+    impuestoTasa:    0.0825, // 8.25% — tasa combinada de San Antonio, TX (sobre subtotal + envio)
     impuestoActivo:  true,
     impuestoNombre:  'Sales Tax',
     propinasSugeridas: [0.15, 0.18, 0.20],
