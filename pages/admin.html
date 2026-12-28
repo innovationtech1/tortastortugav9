@@ -612,7 +612,7 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
 </script>
 
 <script src="../js/estados.js?v=1788145000"></script>
-<script src="../js/cobros.js?v=1"></script>
+<script src="../js/cobros.js?v=2"></script>
 <script src="../js/comprobante-img.js?v=1"></script>
 <script src="../js/comprobante-wa.js?v=2"></script>
 <script type="module">
@@ -830,7 +830,7 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
                 // ¿Ya está en cocina o más adelante? (para no mostrar "Enviar a cocina" de nuevo)
                 const yaEnCocina = ['EN_COCINA','LISTO','EN_CAMINO','ENTREGADO'].includes(TTEstados.normalizar(p.estado));
                 const esDomicilio = p.tipo === 'delivery' || p.tipoServicio === 'Domicilio';
-                pagoHTML = `<button class="btn-cobrar-grid" onclick="abrirCaja('${p.id}', '${ticketId}', '${p.total}')">🔴 Cobrar ${p.total}</button><br><span class="pay-badge" style="margin-top:4px;display:inline-block">Pide: ${p.metodoPago || '?'}</span>`;
+                pagoHTML = `<button class="btn-cobrar-grid" onclick="abrirCaja('${p.id}', '${ticketId}', '${p.total}')">🔴 Cobrar ${p.total}</button><br><span class="pay-badge" style="margin-top:4px;display:inline-block">Pide: ${p.metodoPago ? TTCobros.limpio(TTCobros.metodo(p)) : '?'}</span>${TTCobros.notaAviso(p)}`;
                 // Para domicilio (o cualquier pedido sin cobrar que no esté en cocina):
                 // permitir enviarlo a cocina SIN cobrar. El cobro se hace al final (repartidor en la puerta).
                 if (!yaEnCocina) {
@@ -3526,7 +3526,7 @@ window.enviarUbicacionConTelefono = async function(pedidoId, nombre, ticket) {
 
 <script src="../js/tt-alert.js"></script>
 <script src="../js/salir.js?v=1"></script>
-<script src="../js/perfil-barra.js?v=1798800000"></script>
+<script src="../js/perfil-barra.js?v=1798900000"></script>
 <!-- ═══ GESTIÓN DE COLAS DE ENTREGA (panel gerente) ═══ -->
 <script type="module">
 import { CONFIG_COLAS, consultarDisponibilidad, fechasDisponibles, fijarBloqueoSlot, horaBonita } from '../js/colas-entrega.js';
@@ -3755,6 +3755,6 @@ document.addEventListener('change', function(e) {
     }
 });
 </script>
-<script type="module" src="../js/contador-disponibles.js?v=1787291222"></script>
+<script type="module" src="../js/contador-disponibles.js?v=1798900000"></script>
 </body>
 </html>

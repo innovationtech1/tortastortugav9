@@ -709,6 +709,11 @@ function seguir(o, retoma){
       const firma = pagada ? JSON.stringify([p.metodoPagoReal, p.total, p.items, p.cobradoEn, p.cliente, !!(p.pagoTarjeta && p.pagoTarjeta.prueba)]) : '';
       const primera = !yo.doc, callada = yo.callada, cambio = estado !== yo.estado, pago = pagada && !yo.pagada;
       yo.fallo = false; yo.callada = false; yo.doc = p;
+      // El personal revisó y el pago no aparece: vuelven los datos para pagar.
+      if (p.pagoNoLlego && !p.pagoAvisado && !pagada && (yo.envio || yo.tarjeta === 'espera')){
+        yo.envio = false; if (yo.tarjeta === 'espera') yo.tarjeta = 'abierto'; recordar(); abierta = true;
+        decirNova('El personal todavía no ve tu pago' + (yo.forma ? ' con ' + yo.forma : '') + '. Revisa que se haya enviado y vuelve a avisar, o cambia la forma de pago.');
+      }
       if (!primera && !cambio && pagada === yo.pagada && repartidor === yo.repartidor && firma === yo.firma) return;
       Object.assign(yo, {estado, pagada, repartidor});
       if (estado === 'CANCELADO'){ recordar(); if (callada){ dejarDeSeguir(); return pintar(); } }
@@ -838,7 +843,7 @@ function elegirForma(m){
   o.envio = o.copiado = o.abrioApp = false; o.forma = m;
   if (m === 'Tarjeta' && pagoAqui) return elegirTarjeta();
   o.pregunta = false; o.tarjeta = 'no'; recordar(); abierta = true;
-  anotarPago(o, {metodoPago:m});
+  anotarPago(o, {metodoPago:m, pagoAvisado:null});
   const t = totalDe(o), son = t ? money(t) : 'el total';
   decirNova(!CUENTAS[m] ? 'Va, ' + (m === 'Efectivo' ? 'en efectivo' : 'con tarjeta') + '. Pagas ' + son + ' al recibir tu orden.'
     : faltaEnvio(o) ? 'Va, con ' + m + '. Falta sumar el envío: en cuanto un repartidor tome tu orden, aquí te salen el total y los datos.'
@@ -852,7 +857,7 @@ function cambiarForma(){
 function yaEnvie(){
   const o = sigo; if (!puedePagar(o) || !CUENTAS[o.forma] || faltaEnvio(o)) return;
   o.pregunta = false; o.envio = true; recordar(); abierta = true;
-  anotarPago(o, {metodoPago:o.forma + ' (avisó que ya envió)', pagoAvisado:new Date().toISOString()});
+  anotarPago(o, {metodoPago:o.forma + ' (avisó que ya envió)', pagoAvisado:new Date().toISOString(), pagoNoLlego:null});
   decirNova('Gracias. En cuanto el personal confirme tu pago, aquí mismo aparece tu comprobante.');
 }
 function copiarDato(texto){
@@ -906,6 +911,7 @@ function yaPague(){
   const o = sigo; if (!puedeTarjeta(o)) return;
   o.pregunta = false; if (!o.ref) o.ref = refDe(o);
   o.tarjeta = 'espera'; recordar(); abierta = true;
+  anotarPago(o, {pagoAvisado:new Date().toISOString(), pagoNoLlego:null});
   decirNova('Gracias. Paso 3: en cuanto el personal confirme tu pago, aquí mismo aparece tu comprobante.');
 }
 function pagoAlRecibir(){

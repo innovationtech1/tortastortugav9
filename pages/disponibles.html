@@ -158,6 +158,7 @@ html { -webkit-text-size-adjust: 100%; }
 </div>
 
 <script src="../js/tt-alert.js"></script>
+<script src="../js/cobros.js?v=2"></script>
 <script type="module">
 import { db } from '../js/firebase-config.js';
 import { collection, onSnapshot, doc, runTransaction, getDocs, updateDoc } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
@@ -834,7 +835,7 @@ function render(disp) {
     // Evitar reconstruir la lista si no cambió realmente (así no se cierra la foto abierta
     // ni parpadea la tarjeta con cada actualización de Firebase).
     var firma = visibles.map(function(p){
-        return p.id + '|' + (p.estado||'') + '|' + (p.total||'') + '|' + (p.repartidorId||'') + '|' + (p.fotoReferencia?'1':'0');
+        return p.id + '|' + (p.estado||'') + '|' + (p.total||'') + '|' + (p.repartidorId||'') + '|' + (p.fotoReferencia?'1':'0') + '|' + (p.pagoAvisado||'') + '|' + (p.estadoPago||'');
     }).join('~');
     if (firma === _firmaRenderAnterior) {
         return;  // nada cambió — no reconstruir (mantiene la foto abierta)
@@ -858,7 +859,7 @@ function render(disp) {
             ((p.ubicacionCliente && p.ubicacionCliente.lat && !p.ubicacionCliente.direccion) ? '<div class="pn-linea" id="pn-dir-' + p.id + '" style="color:#aaa;font-size:.8rem;">🏠 buscando dirección…</div>' : '') +
             _tarifaLinea(p) +
             _listaProductos(p) +
-            _fotoReferencia(p) +
+            _fotoReferencia(p) + TTCobros.notaAviso(p) +
             ((p.horarioAgendado || p.horarioEntregaEtiqueta) ? '<div class="pn-linea" style="color:#FBB724;font-weight:700;">🕐 Agendado: ' + (p.horarioAgendado || p.horarioEntregaEtiqueta) + '</div>' : '') +
             '<div class="pn-linea" style="color:#888;">Orden #' + folio + '</div>' +
             (_fechaIngreso(p) ? '<div class="pn-linea" style="color:#888;font-size:.75rem;">🕐 Ingresó: ' + _fechaIngreso(p) + '</div>' : '') +
@@ -982,8 +983,8 @@ window.asignarRepartidor = async function(repId, repNombre) {
     }
 };
 </script>
-<script type="module" src="../js/contador-disponibles.js?v=1787291222"></script>
+<script type="module" src="../js/contador-disponibles.js?v=1798900000"></script>
 <script src="../js/salir.js?v=1"></script>
-<script src="../js/perfil-barra.js?v=1798800000"></script>
+<script src="../js/perfil-barra.js?v=1798900000"></script>
 </body>
 </html>

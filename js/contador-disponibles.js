@@ -35,11 +35,15 @@ function iniciar() {
     if (!haySesionEmpleado()) return;
     try {
         onSnapshot(collection(db, 'pedidos'), function(snap) {
-            var count = 0;
+            var count = 0, pagos = 0;
             snap.forEach(function(d) {
-                if (esDisponible(d.data())) count++;
+                var p = d.data();
+                if (esDisponible(p)) count++;
+                // El cliente dice que ya pagó y nadie lo ha confirmado.
+                if (p.pagoAvisado && p.estadoPago !== 'Pagado' && p.archivado !== true && !/cancel/i.test(String(p.estado || ''))) pagos++;
             });
             actualizarBadge(count);
+            document.querySelectorAll('.tt-badge-pagos').forEach(function(b) { b.textContent = pagos; b.style.display = pagos ? 'flex' : 'none'; });
         });
     } catch(e) {
         // Silencioso: si falla, simplemente no hay badge
