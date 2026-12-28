@@ -1937,6 +1937,19 @@ window._getTurnoCaja = async function(turnoId) {
     return snap.exists() ? { id: snap.id, ...snap.data() } : null;
 };
 
+// Lo cobrado durante el turno, de todas las pantallas (Caja, Mis pedidos, Mi ruta, Pagos, NOVA y Ordenar).
+window._cobrosTurno = async function(turno) {
+    const leer = async c => { const l = []; (await getDocs(collection(db, c))).forEach(d => l.push({ id: d.id, ...d.data() })); return l; };
+    return window.TTCobros.turno(turno, await leer('pedidos'), await leer('ventas'));
+};
+
+// El turno que este cajero dejó abierto, aunque haya cerrado la pestaña o cambiado de aparato.
+window._turnoAbierto = async function(cajeroId) {
+    const l = []; (await getDocs(collection(db, 'turnos_caja'))).forEach(d => l.push({ id: d.id, ...d.data() }));
+    return l.filter(t => t.cajeroId === cajeroId && t.estado === 'activo' && t.inicio && Date.now() - t.inicio.seconds * 1000 < 16 * 3600000).sort((a, b) => (b.inicio.seconds || 0) - (a.inicio.seconds || 0))[0] || null;
+};
+window._guardarConteo = (turnoId, datos) => updateDoc(doc(db, 'turnos_caja', turnoId), datos);
+
 // Cerrar turno de caja
 window._cerrarTurnoCaja = async function(turnoId, data) {
     await updateDoc(doc(db, 'turnos_caja', turnoId), {
