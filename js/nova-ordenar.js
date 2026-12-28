@@ -868,7 +868,7 @@ window.addEventListener('tt:nueva-orden', () => nuevaOrden(false));
 // cuando ve llegar el dinero. Son los mismos datos de «infoContent» en app.js: si cambian, se cambian en los dos.
 const PREGUNTA_FORMA = '¿Cómo quieres pagarla: efectivo, tarjeta, Cash App o Zelle?';
 const CUENTAS = {
-  'Cash App':{dato:'$danielgomez580', copia:'$danielgomez580', liga:n => 'https://cash.app/$danielgomez580/' + n.toFixed(2)},
+  'Cash App':{dato:'$danielgomez1983', copia:'$danielgomez1983', liga:n => 'https://cash.app/$danielgomez1983/' + n.toFixed(2)},
   Zelle:{dato:'210-771-3679', copia:'2107713679', dueno:'Daniel Mata'},
 };
 const FORMA_SUB = {Efectivo:'Al recibir', Tarjeta:'', 'Cash App':'En tu app', Zelle:'En tu banco'};

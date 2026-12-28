@@ -493,7 +493,7 @@ posModal.addEventListener('click', e => {
 const infoContent = {
     cashapp: {
         icon: '📱', titulo: 'Cash App',
-        instrucciones: `Envía el pago a:<br><strong class="pay-handle">$danielgomez580</strong><br><br>Incluye en el memo tu nombre y número de pedido.`
+        instrucciones: `Envía el pago a:<br><strong class="pay-handle">$danielgomez1983</strong><br><br>Incluye en el memo tu nombre y número de pedido.`
     },
     zelle: {
         icon: '📲', titulo: 'Zelle',
