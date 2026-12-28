@@ -433,19 +433,14 @@ window.compartirUbicacion = function() {
             try {
                 // Guardar ubicación + foto de referencia + cargo de $5 del tortumóvil
                 var _fotoRef = (window._fotoRefData || localStorage.getItem('tt_foto_ref_ubi') || null);
-                // Leer el total actual del pedido para sumarle el cargo de $5
-                var _totalProductos = 0;
+                // El envío ($5) se suma una sola vez. No se suma si la orden ya trae envío, si un
+                // repartidor ya puso su tarifa, o si no se pudo leer el total.
+                var _nuevoTotal = null;
                 try {
                     var _snap = await getDoc(doc(db, 'pedidos', pedidoId));
-                    if (_snap.exists()) {
-                        var _d = _snap.data();
-                        // Si ya tiene productos, respetar su totalNum; si es solicitud, es 0
-                        _totalProductos = Number(_d.totalNum) || 0;
-                        // Evitar duplicar el cargo si ya se aplicó antes
-                        if (_d.cargoServicio && _d.ubicacionCompartida) _totalProductos = _totalProductos - 0;
-                    }
+                    var _d = _snap.exists() ? _snap.data() : null;
+                    if (_d && !_d.cargoServicio && !_d.repartidorId && !_d.ubicacionCompartida && _d.estadoPago !== 'Pagado') _nuevoTotal = (Number(_d.totalNum) || 0) + 5;
                 } catch(e){}
-                var _totalConCargo = _totalProductos + 5;
                 var _updateData = {
                     ubicacionCliente: {
                         lat: lat,
@@ -453,11 +448,9 @@ window.compartirUbicacion = function() {
                         precision: precision,
                         compartidaEn: new Date().toISOString(),
                     },
-                    cargoServicio: 5,          // $5 por envío de tortumóvil
-                    ubicacionCompartida: true,
-                    totalNum: _totalConCargo,
-                    total: '$' + _totalConCargo.toFixed(2)
+                    ubicacionCompartida: true
                 };
+                if (_nuevoTotal !== null) { _updateData.cargoServicio = 5; _updateData.totalNum = _nuevoTotal; _updateData.total = '$' + _nuevoTotal.toFixed(2); }
                 if (_fotoRef) _updateData.fotoReferencia = _fotoRef;
                 await updateDoc(doc(db, 'pedidos', pedidoId), _updateData);
                 try { localStorage.removeItem('tt_foto_ref_ubi'); } catch(e){}
