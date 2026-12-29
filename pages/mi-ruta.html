@@ -242,7 +242,7 @@ html { -webkit-text-size-adjust: 100%; }
 
 <script src="../js/tt-alert.js"></script>
 <script src="../js/estados.js?v=1788145000"></script>
-<script src="../js/cobros.js?v=6"></script>
+<script src="../js/cobros.js?v=7"></script>
 <script src="../js/comprobante-img.js?v=1"></script>
 <script src="../js/comprobante-wa.js?v=2"></script>
 <script type="module">
@@ -754,7 +754,7 @@ function escucharRuta() {
     onSnapshot(collection(db, 'pedidos'), snap => {
       try {
         const todos = snap.docs.map(d => ({ id:d.id, ...d.data() }));
-        window._todosPedidosRuta = todos.filter(p => p.archivado !== true);
+        window._todosPedidosRuta = todos.filter(p => p.archivado !== true && !/cancel/i.test(String(p.estado || '')));
         // Poblar el filtro de repartidores (solo gerente/supervisor)
         _poblarFiltroRepartidores();
         // Aplicar el filtro seleccionado
@@ -1163,7 +1163,7 @@ window.marcarEntregado = async function() {
 </script>
 <script src="../js/salir.js?v=1"></script>
 <script src="../js/perfil-barra.js?v=1799200000"></script>
-<script type="module" src="../js/contador-disponibles.js?v=1798900000"></script>
+<script type="module" src="../js/contador-disponibles.js?v=1799300000"></script>
 
 <!-- Modal de selección de repartidor (estilo Tortas Tortuga) -->
 <div id="rep-modal-tt" style="display:none;position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.7);backdrop-filter:blur(3px);align-items:center;justify-content:center;padding:1rem;">

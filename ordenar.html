@@ -817,6 +817,7 @@ function renderResumenCajero(cs, turno, cob) {
             statCard('💰', 'Total cobrado', '$' + (cob ? cob.mios.total : 0).toFixed(2), '#FF5A00') +
             statCard('🏦', 'Efectivo en caja', '$' + (cob ? cob.esperado : fondoInicial).toFixed(2), '#F59E0B') +
         '</div>' +
+        (cob && cob.devuelto.n ? '<div class="caj-dev" style="font-size:.82rem;color:#FFD166;text-align:center;margin-bottom:.6rem;">Regresaste $' + cob.devuelto.total.toFixed(2) + ' en efectivo por órdenes canceladas. Ya está descontado.</div>' : '') +
         (cob && cob.otros.n ? '<div style="font-size:.75rem;color:#aaa;text-align:center;margin-bottom:.6rem;">Otras personas cobraron $' + cob.otros.total.toFixed(2) + ' en este turno. No está sumado aquí.</div>' : '') +
         (inicio ? '<div style="font-size:.75rem;color:#888;text-align:center;margin-bottom:.75rem;">Turno iniciado: ' + inicio.toLocaleTimeString('es-MX', {hour:'2-digit',minute:'2-digit'}) + '</div>' : '') +
         (turno
@@ -913,7 +914,7 @@ async function hacerCorteCaja() {
         'TOTAL COBRADO: $' + cob.mios.total.toFixed(2),
         '─── EFECTIVO ──────────────────',
         'Debe haber en caja: $' + cob.esperado.toFixed(2)
-    ], cob.otros.n ? ['Cobrado por otras personas: $' + cob.otros.total.toFixed(2)] : [], cob.mios.pruebas ? ['Pagos de prueba sin sumar: ' + cob.mios.pruebas] : [], [
+    ], cob.devuelto.n ? ['Devuelto en efectivo: $' + cob.devuelto.total.toFixed(2) + ' (ya descontado)'] : [], cob.otros.n ? ['Cobrado por otras personas: $' + cob.otros.total.toFixed(2)] : [], cob.mios.pruebas ? ['Pagos de prueba sin sumar: ' + cob.mios.pruebas] : [], [
         '═══════════════════════════════'
     ]).join('\n');
 
@@ -4511,7 +4512,7 @@ window.cartCompartirUbicacion = function() {
     }
 })();
 </script>
-<script type="module" src="js/contador-disponibles.js?v=1798900000"></script>
+<script type="module" src="js/contador-disponibles.js?v=1799300000"></script>
 <script>
 // ── Enviar ticket del POS por WhatsApp (cuando el cliente lo pide) ──
 window.enviarTicketPOS = function() {
@@ -4554,7 +4555,7 @@ window.enviarTicketPOS = function() {
 };
 </script>
 <!-- NOVA toma la orden por voz y la mete en este mismo carrito. Sale para todos; en un aparato se apaga con ?nova=0 -->
-<script src="js/cobros.js?v=6" defer></script>
+<script src="js/cobros.js?v=7" defer></script>
 <script src="js/comprobante-img.js?v=1" defer></script>
 <script src="js/comprobante-wa.js?v=2" defer></script>
 <script src="js/nova-ordenar.js?v=25" defer></script>

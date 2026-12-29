@@ -119,7 +119,7 @@ async function _cargar() {
             if (!mapa[tel]) mapa[tel] = { nombre: p.cliente || p.nombre || 'Cliente', tel: tel, pedidos: [], total: 0 };
             mapa[tel].pedidos.push(p);
             // Solo sumar ventas pagadas al total gastado
-            if (p.estadoPago === 'Pagado') mapa[tel].total += _num(p);
+            if (p.estadoPago === 'Pagado' && !/cancel/i.test(String(p.estado || ''))) mapa[tel].total += _num(p);
             // Actualizar nombre si el pedido tiene uno mejor
             if ((p.cliente || p.nombre) && mapa[tel].nombre === 'Cliente') mapa[tel].nombre = p.cliente || p.nombre;
         });

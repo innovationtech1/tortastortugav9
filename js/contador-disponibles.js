@@ -38,7 +38,7 @@ function iniciar() {
             var count = 0, pagos = 0;
             snap.forEach(function(d) {
                 var p = d.data();
-                if (esDisponible(p)) count++;
+                if (esDisponible(p) && !/cancel/i.test(String(p.estado || ''))) count++;
                 // El cliente dice que ya pagó y nadie lo ha confirmado.
                 if (p.pagoAvisado && p.estadoPago !== 'Pagado' && p.archivado !== true && !/cancel/i.test(String(p.estado || ''))) pagos++;
             });

@@ -159,7 +159,7 @@ html { -webkit-text-size-adjust: 100%; }
 </div>
 
 <script src="../js/tt-alert.js"></script>
-<script src="../js/cobros.js?v=6"></script>
+<script src="../js/cobros.js?v=7"></script>
 <script type="module">
 import { db } from '../js/firebase-config.js';
 import { collection, onSnapshot, doc, runTransaction, getDocs, updateDoc } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
@@ -530,7 +530,7 @@ function _fechaIngreso(p) {
 function esDisponible(p) {
     // Domicilio, sin repartidor, no archivado
     const esDomicilio = (p.tipoEntrega === 'Domicilio') || (p.tipo === 'domicilio') || !!p.zonaEntregaNombre;
-    return esDomicilio && !p.repartidorId && p.archivado !== true;
+    return esDomicilio && !p.repartidorId && p.archivado !== true && !/cancel/i.test(String(p.estado || ''));
 }
 
 // ── MAPA EN VIVO (tortumóvil + clientes) ──────────────────────
@@ -984,7 +984,7 @@ window.asignarRepartidor = async function(repId, repNombre) {
     }
 };
 </script>
-<script type="module" src="../js/contador-disponibles.js?v=1798900000"></script>
+<script type="module" src="../js/contador-disponibles.js?v=1799300000"></script>
 <script src="../js/salir.js?v=1"></script>
 <script src="../js/perfil-barra.js?v=1799200000"></script>
 </body>

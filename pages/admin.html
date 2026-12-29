@@ -613,7 +613,8 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
 </script>
 
 <script src="../js/estados.js?v=1788145000"></script>
-<script src="../js/cobros.js?v=6"></script>
+<script src="../js/cobros.js?v=7"></script>
+<script src="../js/cancelar.js?v=1"></script>
 <script src="../js/comprobante-img.js?v=1"></script>
 <script src="../js/comprobante-wa.js?v=2"></script>
 <script type="module">
@@ -907,6 +908,7 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
 </td>
                 <td class="tt-detalle">
                     <div class="order-items">${displayItems}</div>
+                    ${TTCancelar.sePuede(p) ? '' : `<div class="adm-cancelada" style="margin-top:6px;padding:7px 10px;border-radius:8px;background:#3A1614;color:#FFB4AB;font-size:.8rem;">${TTCobros.limpio(TTCancelar.resumen(p))}</div>`}
                     <div style="display:flex;gap:5px;margin-top:6px;">
                         <button onclick="abrirEditorAdmin('${p.id}')"
                             style="flex:1;background:rgba(167,139,250,.15);
@@ -924,6 +926,10 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
                         </button>
                     </div>
                     <div id="acciones-${p.id}" style="display:none;margin-top:6px;background:#111;border:1px solid rgba(255,255,255,.12);border-radius:10px;overflow:hidden;">
+                        ${TTCancelar.sePuede(p) ? `<button class="adm-cancelar" onclick="cancelarOrden('${p.id}')"
+                            style="display:flex;align-items:center;gap:8px;width:100%;min-height:44px;text-align:left;background:none;border:none;border-bottom:1px solid rgba(255,255,255,.06);color:#FF9B8F;padding:.6rem .8rem;font-family:inherit;font-size:0.8rem;font-weight:700;cursor:pointer;">
+                            Cancelar orden (con PIN de gerente)
+                        </button>` : ''}
                         <button onclick="abrirDescuentoAdmin('${p.id}', '${folioVisible}', '${String(p.total||'').replace(/'/g,'')}')"
                             style="display:flex;align-items:center;gap:8px;width:100%;text-align:left;
                                    background:none;border:none;border-bottom:1px solid rgba(255,255,255,.06);
@@ -970,6 +976,13 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
                 // guardamos SIEMPRE la etiqueta legible correspondiente.
                 const claveNueva = TTEstados.normalizar(e.target.value);
                 const nuevoEstado = TTEstados.ESTADOS[claveNueva].etiqueta;
+                const _ped = pedidosDB.find(x => x.id === id);
+                // Cancelar va por su ventana (motivo, dinero y PIN), y una cancelada ya no se revive desde aquí.
+                if (_ped && (claveNueva === 'CANCELADO' || !TTCancelar.sePuede(_ped))) {
+                    e.target.value = TTEstados.normalizar(_ped.estado);
+                    if (claveNueva === 'CANCELADO') TTCancelar.abrir(_ped); else if (window.ttAlert) window.ttAlert('Esta orden está cancelada. Toma una orden nueva.');
+                    return;
+                }
                 try {
                     const updates = { estado: nuevoEstado };
                     // Si se reactiva la orden a un estado activo (Nuevo/En preparación),
@@ -1110,6 +1123,10 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
                     cobradoPorId: p.cobradoPorId || '',
                     cobradoEn: p.cobradoEn || null,
                     pagoPrueba: TTCobros.esPrueba(p),
+                    canceladoEn: p.canceladoEn || null,
+                    canceladoPor: p.canceladoPor || '',
+                    canceladoMotivo: p.canceladoMotivo || '',
+                    devuelto: p.devuelto || null,
                     folioStr: p.folioStr || '',
                     // ── Repartidor que hizo la entrega (delivery) ──
                     repartidorNombre: p.repartidorNombre || '',
@@ -1167,6 +1184,7 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
     let currentOrderId = null;
     window.abrirCaja = (id, ticket, total) => { currentOrderId = id; document.getElementById('caja-ticket-id').textContent = '#' + ticket; document.getElementById('caja-total-monto').textContent = total; document.getElementById('caja-modal').classList.add('active'); };
     window.cerrarCaja = () => { document.getElementById('caja-modal').classList.remove('active'); currentOrderId = null; };
+    window.cancelarOrden = id => TTCancelar.abrir(pedidosDB.find(x => x.id === id));
     window.mandarWA = id => { const p = pedidosDB.find(x => x.id === id); if (p) TTComprobante.ofrecer(p, () => anotarWA(id), true); };
     window.anotarWA = id => { let q = ''; try { q = sessionStorage.getItem('tt_cajero_nombre') || ''; } catch(e) {} return updateDoc(doc(db, 'pedidos', id), TTComprobante.marca(q || 'admin')).catch(() => {}); };
     window.procesarPago = async (metodoReal) => {
@@ -1454,7 +1472,7 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
                             '<div style="font-size:.75rem;color:var(--muted);margin-top:.2rem;">' +
                             'Inicio: ' + ini + ' · Fondo: $' + (t.fondoInicial||0).toFixed(2) +
                             c.mios.metodos.map(m => ' · ' + C.limpio(m.nombre) + ': $' + m.total.toFixed(2)).join('') +
-                            ' · Debe haber en caja: $' + c.esperado.toFixed(2) + (typeof t.efectivoContado === 'number' ? ' · Contado: $' + t.efectivoContado.toFixed(2) + (t.diferencia ? (t.diferencia > 0 ? ' (sobran $' : ' (faltan $') + Math.abs(t.diferencia).toFixed(2) + ')' : ' (cuadra)') : '') + '</div>' +
+                            ' · ' + (c.devuelto.n ? 'Devuelto en efectivo: $' + c.devuelto.total.toFixed(2) + ' · ' : '') + 'Debe haber en caja: $' + c.esperado.toFixed(2) + (typeof t.efectivoContado === 'number' ? ' · Contado: $' + t.efectivoContado.toFixed(2) + (t.diferencia ? (t.diferencia > 0 ? ' (sobran $' : ' (faltan $') + Math.abs(t.diferencia).toFixed(2) + ')' : ' (cuadra)') : '') + '</div>' +
                         '</div>';
                     }).join('');
             }
@@ -3758,6 +3776,6 @@ document.addEventListener('change', function(e) {
     }
 });
 </script>
-<script type="module" src="../js/contador-disponibles.js?v=1798900000"></script>
+<script type="module" src="../js/contador-disponibles.js?v=1799300000"></script>
 </body>
 </html>

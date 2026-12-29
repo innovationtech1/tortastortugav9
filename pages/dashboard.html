@@ -144,6 +144,7 @@ function _esDomicilioVenta(p) {
         || String(p.tipo || '').toLowerCase() === 'domicilio';
 }
 function esVentaValida(p) {
+    if (/cancel/i.test(String(p.estado || ''))) return false; // una cancelada no es venta
     var pagada = p.estadoPago === 'Pagado';
     if (!pagada) return false;
     if (_esDomicilioVenta(p)) {
