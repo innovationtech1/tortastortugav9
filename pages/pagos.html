@@ -42,7 +42,7 @@
 <script src="../js/tt-alert.js"></script>
 <script src="../js/salir.js?v=1"></script>
 <script src="../js/perfil-barra.js?v=1799200000"></script>
-<script src="../js/cobros.js?v=4"></script>
+<script src="../js/cobros.js?v=5"></script>
 <script src="../js/comprobante-img.js?v=1"></script>
 <script src="../js/comprobante-wa.js?v=2"></script>
 <script type="module" src="../js/contador-disponibles.js?v=1798900000"></script>
@@ -63,7 +63,7 @@ function tarjeta(p, tipo) {
   if (tipo === 'listo') { c.append(nodo('p', '', C.metodo(p) + (p.cobradoPor ? ', confirmó ' + p.cobradoPor : '') + (C.hora(p.cobradoEn) ? ', ' + C.hora(p.cobradoEn) : ''))); return c; }
   if (tipo === 'aviso') {
     c.append(nodo('p', 'pg-dice', C.textoAviso(p)));
-    c.append(nodo('p', '', C.metodo(p) === 'Tarjeta' ? 'Busca ' + dinero(p) + ' en Stripe.' : 'Busca ' + dinero(p) + ' en tu ' + C.metodo(p) + ', con la nota «orden ' + C.folio(p) + '».'));
+    c.append(nodo('p', '', C.buscaPago(p)));
   } else c.append(nodo('p', '', p.pagoNoLlego ? 'Le avisaste que su pago con ' + C.metodo(p) + ' no ha llegado.' : 'Va a pagar con ' + C.metodo(p) + '. Todavía no avisa que lo envió.'));
   const b = nodo('div', 'pg-b'), si = nodo('button', 'si', 'Sí llegó'); si.type = 'button'; si.onclick = () => confirmar(p, si); b.append(si);
   if (tipo === 'aviso') { const no = nodo('button', '', 'No ha llegado'); no.type = 'button'; no.onclick = () => noLlego(p, no); b.append(no); }
@@ -78,24 +78,8 @@ function pintar() {
   caja.replaceChildren(...grupo('Por confirmar', aviso, 'aviso', 'Aquí salen los clientes que dicen que ya pagaron.'),
     ...grupo('Todavía no avisan', espera, 'espera', 'Nadie más está por pagar con Cash App, Zelle o tarjeta.'), ...grupo('Confirmados hoy', listos, 'listo', 'Todavía no confirmas pagos hoy.'));
 }
-const preguntar = t => window.ttConfirm ? window.ttConfirm(t) : Promise.resolve(confirm(t));
-const avisar = t => window.ttAlert ? window.ttAlert(t) : alert(t);
-async function confirmar(p, boton) {
-  const m = C.metodo(p);
-  if (!await preguntar('¿Ya viste ' + dinero(p) + ' en ' + (m === 'Tarjeta' ? 'Stripe' : m) + '? La orden ' + C.folio(p) + ' quedará pagada.')) return;
-  boton.disabled = true;
-  const cambio = { estadoPago: 'Pagado', metodoPagoReal: m, cobradoPor: quien, cobradoEn: new Date().toISOString() };
-  try {
-    await updateDoc(doc(db, 'pedidos', p.id), cambio);
-    if (!TTComprobante.ofrecer({ ...p, ...cambio }, () => updateDoc(doc(db, 'pedidos', p.id), TTComprobante.marca(quien)).catch(() => {}))) avisar('Pago confirmado. Al cliente ya le salió su comprobante.');
-  } catch (e) { boton.disabled = false; avisar('No se pudo guardar. Revisa tu conexión e intenta otra vez.'); }
-}
-async function noLlego(p, boton) {
-  if (!await preguntar('¿Avisarle a ' + (p.cliente || 'este cliente') + ' que su pago no ha llegado?')) return;
-  boton.disabled = true;
-  try { await updateDoc(doc(db, 'pedidos', p.id), { pagoAvisado: null, pagoNoLlego: new Date().toISOString(), metodoPago: C.metodo(p) }); }
-  catch (e) { boton.disabled = false; avisar('No se pudo avisar. Revisa tu conexión e intenta otra vez.'); }
-}
+const guardar = p => cambio => updateDoc(doc(db, 'pedidos', p.id), cambio);
+const confirmar = (p, boton) => C.siLlego(p, quien, boton, guardar(p)), noLlego = (p, boton) => C.noLlego(p, boton, guardar(p));
 onSnapshot(collection(db, 'pedidos'), s => { const l = []; s.forEach(d => l.push({ id: d.id, ...d.data() })); pedidos = l; pintar(); },
   () => caja.replaceChildren(nodo('p', 'pg-nada', 'No se pudieron cargar los pagos. Revisa tu conexión, o sal y vuelve a entrar con tu PIN.')));
 </script>
