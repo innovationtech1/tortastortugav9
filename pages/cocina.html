@@ -279,24 +279,14 @@ html { -webkit-text-size-adjust: 100%; }
 </div>
 
 <script src="../js/estados.js?v=1788145000"></script>
-<script src="../js/cobros.js?v=7"></script>
+<script src="../js/cobros.js?v=9"></script>
 <script type="module">
-import { initializeApp, getApps } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
+import { db } from '../js/firebase-config.js';
 import {
-    getFirestore, collection, onSnapshot, updateDoc, deleteDoc,
+    collection, onSnapshot, updateDoc, deleteDoc,
     doc, addDoc, serverTimestamp, query, orderBy, limit, getDocs
 } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 
-const FB_CONFIG = {
-    apiKey:"AIzaSyAQPpVvqUJ_F8-zZiCNfg77vFbu5UKPz5k",
-    authDomain:"tortas-tortuga.firebaseapp.com",
-    projectId:"tortas-tortuga",
-    storageBucket:"tortas-tortuga.firebasestorage.app",
-    messagingSenderId:"828578668114",
-    appId:"1:828578668114:web:747331efe534341d97098b"
-};
-const app = getApps().length ? getApps()[0] : initializeApp(FB_CONFIG);
-const db  = getFirestore(app);
 
 /* ── Estado global ─────────────────────────────────────────── */
 function _playBell(doble) {

@@ -501,7 +501,7 @@ const infoContent = {
     },
     venmo: {
         icon: '💸', titulo: 'Venmo',
-        instrucciones: `Envía a:<br><strong class="pay-handle">@danielgomez580</strong><br><br>Pon tu nombre y pedido en la nota.`
+        instrucciones: `Envía a:<br><strong class="pay-handle">@danielgomez1983</strong><br><br>Pon tu nombre y pedido en la nota.`
     },
     cash: {
         icon: '💵', titulo: 'Efectivo',
@@ -1953,6 +1953,9 @@ window._misCortes = async function(cajeroId) {
     const l = []; (await getDocs(collection(db, 'turnos_caja'))).forEach(d => l.push({ id: d.id, ...d.data() }));
     return l.filter(t => t.cajeroId === cajeroId && t.estado === 'cerrado' && t.inicio).sort((a, b) => (b.inicio.seconds || 0) - (a.inicio.seconds || 0)).slice(0, 60);
 };
+// Un gasto pagado con el efectivo de la caja. Al quitarlo no se borra: queda anotado que se quitó.
+window._guardarGasto = (turnoId, gasto) => updateDoc(doc(db, 'turnos_caja', turnoId), { ['gastos.g' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5)]: gasto });
+window._quitarGasto = (turnoId, id) => updateDoc(doc(db, 'turnos_caja', turnoId), { ['gastos.' + id + '.quitado']: new Date().toISOString() });
 window._guardarConteo = (turnoId, datos) => updateDoc(doc(db, 'turnos_caja', turnoId), datos);
 
 // Cerrar turno de caja

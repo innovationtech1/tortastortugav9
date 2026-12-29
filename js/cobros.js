@@ -35,21 +35,23 @@
   function miId() {
     try { return (sessionStorage.getItem('tt_emp_id') || localStorage.getItem('tt_emp_id') || sessionStorage.getItem('tt_cajero_id') || localStorage.getItem('tt_cajero_id') || '').trim(); } catch (e) { return ''; }
   }
+  // La propina de una orden, en centavos. Va dentro del total cobrado, pero no es venta: es del equipo.
+  function propina(p) { return Math.max(0, Math.round((Number(p.desglose && p.desglose.propina) || 0) * 100)); }
   // Total y cuenta por método y por persona. En centavos, para que las sumas salgan exactas.
   function resumen(lista) {
-    var met = {}, quien = {}, total = 0, n = 0, pruebas = 0, ids = {};
+    var met = {}, quien = {}, total = 0, n = 0, pruebas = 0, ids = {}, prop = 0;
     // Lo cobrado antes de anotar el número solo trae el nombre: se junta con su número si ese nombre es de uno solo.
     lista.forEach(function (p) { if (p.cobradoPorId) { var k = String(p.cobradoPor || '').trim(); (ids[k] = ids[k] || {})[p.cobradoPorId] = 1; } });
     lista.forEach(function (p) {
       if (esPrueba(p)) { pruebas++; return; }
       var c = Math.round(monto(p) * 100), m = metodo(p), q = String(p.cobradoPor || p.cajeroNombre || 'Sin asignar').trim(), de = Object.keys(ids[q] || {}), id = p.cobradoPorId || (de.length === 1 ? de[0] : '');
       if (id && id !== q) q += ', ' + id;
-      total += c; n++;
+      total += c; n++; prop += Math.min(c, propina(p));
       met[m] = met[m] || { n: 0, c: 0 }; met[m].n++; met[m].c += c;
       quien[q] = quien[q] || { n: 0, c: 0, met: {} }; quien[q].n++; quien[q].c += c; quien[q].met[m] = (quien[q].met[m] || 0) + c;
     });
     var orden = function (o) { return Object.keys(o).map(function (k) { return { nombre: k, n: o[k].n, total: o[k].c / 100, metodos: Object.keys(o[k].met || {}).map(function (x) { return { nombre: x, total: o[k].met[x] / 100 }; }).sort(function (a, b) { return b.total - a.total; }) }; }).sort(function (a, b) { return b.total - a.total; }); };
-    return { total: total / 100, n: n, pruebas: pruebas, metodos: orden(met), personas: orden(quien) };
+    return { total: total / 100, propinas: prop / 100, ventas: (total - prop) / 100, n: n, pruebas: pruebas, metodos: orden(met), personas: orden(quien) };
   }
   function limpio(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
   // El cliente tocó «Ya envié el pago» y nadie lo ha confirmado. Es solo su palabra: la orden sigue por pagar.
@@ -107,6 +109,11 @@
   // que quedó sin nombre se enseña aparte y no cuenta en su cajón: así nada se cruza ni se cuenta en dos cajas.
   // Una orden cancelada durante el turno no cuenta como venta. El cajón sí lleva el efectivo real: lo que entró aunque
   // se cancelara, menos lo que se regresó en efectivo desde esa caja (aunque la orden fuera de otro turno).
+  function gastos(t) {
+    var g = (t && t.gastos) || {}, l = Object.keys(g).filter(function (k) { return g[k] && !g[k].quitado && Number(g[k].monto) > 0; }).map(function (k) { return { id: k, concepto: String(g[k].concepto || 'Gasto'), monto: Math.round(Number(g[k].monto) * 100) / 100, en: g[k].en || '' }; });
+    l.sort(function (a, b) { return String(a.en).localeCompare(String(b.en)); });
+    return { lista: l, total: Math.round(l.reduce(function (s, x) { return s + x.monto * 100; }, 0)) / 100 };
+  }
   function turno(t, pedidos, ventas, hasta) {
     var ini = aFecha(t.inicio), fin = hasta || aFecha(t.fin) || new Date(), yo = String(t.cajeroNombre || '').trim().toLowerCase();
     var dentro = function (v) { var f = aFecha(v); return !!(f && ini && f >= ini && f <= fin); }, todos = juntar(pedidos, ventas);
@@ -117,8 +124,8 @@
     r.metodos.forEach(function (m) { if (m.nombre === 'Efectivo') ef = m.total; });
     l.filter(mio).forEach(function (p) { if (!esPrueba(p) && metodo(p) === 'Efectivo' && (!fuera(p) || (p.devuelto && p.devuelto.metodo !== 'Ninguno'))) c += Math.round(monto(p) * 100); });
     todos.forEach(function (p) { var d = p.devuelto; if (d && d.metodo === 'Efectivo' && d.cajaId && d.cajaId === t.cajeroId && dentro(d.en)) { dev.n++; dev.c += Math.round((Number(d.monto) || 0) * 100); } });
-    c -= dev.c;
-    return { mios: r, otros: o, efectivo: ef, esperado: Math.round(((Number(t.fondoInicial) || 0) * 100) + c) / 100, devuelto: { n: dev.n, total: dev.c / 100 } };
+    var gas = gastos(t); c -= dev.c + Math.round(gas.total * 100);
+    return { mios: r, otros: o, efectivo: ef, esperado: Math.round(((Number(t.fondoInicial) || 0) * 100) + c) / 100, devuelto: { n: dev.n, total: dev.c / 100 }, gastos: gas };
   }
-  window.TTCobros = { miId: miId, turno: turno, estadoCorto: estadoCorto, chapaPago: chapaPago, preguntaEntrega: preguntaEntrega, avisado: avisado, textoAviso: textoAviso, notaAviso: notaAviso, buscaPago: buscaPago, siLlego: siLlego, noLlego: noLlego, hora: hora, ICONOS: ICONOS, monto: monto, metodo: metodo, fecha: fecha, cobrada: cobrada, esPrueba: esPrueba, folio: folio, juntar: juntar, resumen: resumen, limpio: limpio, icono: function (m) { return ICONOS[m] || '💰'; } };
+  window.TTCobros = { miId: miId, gastos: gastos, turno: turno, estadoCorto: estadoCorto, chapaPago: chapaPago, preguntaEntrega: preguntaEntrega, avisado: avisado, textoAviso: textoAviso, notaAviso: notaAviso, buscaPago: buscaPago, siLlego: siLlego, noLlego: noLlego, hora: hora, ICONOS: ICONOS, monto: monto, metodo: metodo, fecha: fecha, cobrada: cobrada, esPrueba: esPrueba, folio: folio, juntar: juntar, resumen: resumen, limpio: limpio, icono: function (m) { return ICONOS[m] || '💰'; } };
 })();

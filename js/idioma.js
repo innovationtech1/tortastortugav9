@@ -20,6 +20,8 @@
         // ── Hero ──
         'hero.titulo':   { es: 'Sabor a paso firme', en: 'Flavor with a firm step' },
         'hero.eslogan':  { es: '¡Para de sufrir, no se castigue! 🌶️', en: "Stop suffering, don't punish yourself! 🌶️" },
+        'hero.lema':     { es: 'Te llevamos la torta hasta las puertas de tu casa.', en: 'We bring the torta right to your door.' },
+        'pie.facebook':  { es: 'Búscanos en Facebook como', en: 'Find us on Facebook as' },
         'hero.desc':     { es: 'Las mejores tortas, hechas con ingredientes frescos y porciones gigantes. We cater!',
                            en: 'The best tortas, made with fresh ingredients and giant portions. We cater!' },
         'hero.horario':  { es: 'Lun - Sab: 10:00 AM - 6:00 PM', en: 'Mon - Sat: 10:00 AM - 6:00 PM' },

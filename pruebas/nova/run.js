@@ -71,6 +71,8 @@ async function abrir(browser, base, {staff, falla, entrada, vozReal} = {}){
     return route.abort();
   });
   await page.addInitScript(MOCK, !!vozReal);
+  // La pregunta de la propina se contesta sola: estos ciclos miden el resto del camino.
+  await page.addInitScript(() => setInterval(() => { try { if (window._novaOrdenar.cierre().pide === 'propina') window._novaOrdenar.decir('sin propina'); } catch (e) {} }, 15));
   if (staff) await page.addInitScript(() => { try { sessionStorage.setItem('tt_emp_id', 'emp1'); sessionStorage.setItem('tt_emp_nombre', 'Prueba'); sessionStorage.setItem('tt_emp_rol', 'cajero'); sessionStorage.setItem('tt_emp_ts', String(Date.now())); } catch (e) {} });
   if (falla) await page.addInitScript(() => { globalThis.__FS_FALLA = false; });
   await page.goto(base + '/ordenar.html', {waitUntil:'load'});
