@@ -368,6 +368,15 @@ const COLA_P = '(?:\\s+(?:por favor|porfa|gracias|nova))*';
 // «Ok, sería todo», «no, es todo por ahora, gracias», «ya terminé mi orden»: terminó de pedir. Toda la frase tiene que
 // ser eso; si trae un producto («una vegana y sería todo»), sigue el camino de siempre.
 const TERMINE = new RegExp('^(?:(?:' + SI_P + '|no+|bueno|listo|pues|entonces|ya|y|creo que|gracias)\\s+)*(?:(?:(?:con\\s+)?eso\\s+)?(?:es|seria|sera|son|serian)\\s+(?:todo|todos|todas)(?:\\s+lo\\s+que\\s+(?:quiero|queria|necesito|pido|ordeno|(?:voy|vamos)\\s+a\\s+(?:ordenar|pedir|querer|llevar)))?|nada\\s+mas(?:\\s+eso)?|(?:solo|nomas|solamente)\\s+eso|con\\s+eso(?:\\s+(?:esta\\s+bien|es\\s+suficiente|basta|ya))?|(?:ya\\s+)?termine(?:\\s+(?:(?:con\\s+)?(?:mi|la)\\s+(?:orden|pedido)|de\\s+(?:ordenar|pedir)))?|that\\s+(?:s|is|will\\s+be|would\\s+be)\\s+(?:all|it))(?:\\s+(?:por favor|porfa|muchas gracias|gracias|nova|por (?:el momento|ahora|hoy)))*$');
+// Lo que el teléfono escribe cuando oye mal «es todo». Solo vale si NOVA no está preguntando otra cosa
+// («¿la quieres con todo?» → «todo» es la respuesta, no el cierre).
+const MAL_OIDO = /^(?:(?:hola|ok|no|pues|bueno|y|he|eh|a|este|esta|ese|ya|todo|vamos a)\s+)*(?:estodo|esto\s+(?:do|todo)|esta\s+todo|es\s+to(?:dos?)?|s\s+todo|todo|ya\s+esta|ya\s+estuvo)(?:\s+(?:es\s+todo|por favor|porfa|gracias|nova))*$/;
+// El micrófono da varias versiones de lo que oyó: si la primera no trae un producto y otra es «es todo», es esa.
+function mejorOida(r){
+  const v = Array.from(r).map(a => a.transcript || ''), cierra = t => TERMINE.test(limpio(t));
+  if (M.pide || pideNota || pendientes.length || !cuenta().items.length || cierra(v[0]) || CAT_DICE(limpio(v[0]))) return v[0];
+  return v.slice(1).find(cierra) || v[0];
+}
 // Un «no» al principio solo cuenta como «nada más» si sigue «es todo» («no, es todo, mándala»). «No mande», «no la
 // mandes», «todavía no» son lo contrario: la orden NO sale.
 const SI_MANDA = new RegExp('^(?:no\\s+(?=' + TODO_P + '\\s))?(?:(?:' + SI_P + '|' + TODO_P + ')\\s+)*' + MANDA_P + COLA_P + '$');
@@ -765,8 +774,8 @@ function seguir(o, retoma){
       if (dice.length){ abierta = true; decirNova(dice.join(' ')); } else pintar();
       // Entregada y pagada: ya no hay nada pendiente. El panel se quita solo y la orden queda en «Órdenes tomadas».
       if (estado === 'ENTREGADO' && pagada && !yo.aProposito){
-        const quita = () => { if (sigo !== yo || visor) return; dejarDeSeguir(); const b = document.getElementById('btn-cerrar-confirmacion'); if (b) b.click(); pintar(); };
-        if (callada) quita(); else setTimeout(quita, window.__cierreRapido || 20000);
+        const espera_ = window.__cierreRapido || 5000, quita = () => { if (sigo !== yo) return; if (visor) return void setTimeout(quita, espera_); dejarDeSeguir(); const b = document.getElementById('btn-cerrar-confirmacion'); if (b) b.click(); pintar(); };
+        if (callada) quita(); else setTimeout(quita, espera_);
       }
     }, () => { if (sigo === yo){ yo.fallo = true; pintar(); } });
   }).catch(() => { if (sigo === yo){ yo.fallo = true; pintar(); } });
@@ -1155,7 +1164,7 @@ function procesar_(texto){
     if (QUE_CIERRE.test(limpio(texto))) return cerrar('');
     if (QUE_SIGA.test(limpio(texto))) return decirNova('Claro. ¿Qué más te agrego?');
   }
-  if (!M.pide && TERMINE.test(limpio(texto))) texto = 'es todo';
+  if (!M.pide && (TERMINE.test(limpio(texto)) || (!pideNota && !pendientes.length && cuenta().items.length && MAL_OIDO.test(limpio(texto))))) texto = 'es todo';
   const CAT = catalogo(); let tn = norm(texto);
   // ── El cierre: lo que NOVA preguntó y el cliente contesta ──
   // «Mejor para llevar»: si NOVA estaba con lo de la entrega a domicilio, el cambio se respeta.
@@ -1500,9 +1509,9 @@ function microfono(){
 function escuchar(){
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR || escuchando) return;
-  rec = new SR(); rec.lang = 'es-US'; rec.interimResults = false; oyo = false;
+  rec = new SR(); rec.lang = 'es-US'; rec.interimResults = false; rec.maxAlternatives = 4; oyo = false;
   rec.onstart = () => { escuchando = true; aviso = 'Te escucho… (toca el micrófono para terminar)'; pintar(); };
-  rec.onresult = e => { oyo = true; aviso = ''; procesar(e.results[0][0].transcript); };
+  rec.onresult = e => { oyo = true; aviso = ''; procesar(mejorOida(e.results[0])); };
   rec.onerror = e => { if (e.error === 'not-allowed' || e.error === 'audio-capture' || e.error === 'service-not-allowed'){ continua = false; aviso = 'No hay acceso al micrófono aquí. Escribe tu orden.'; } };
   rec.onend = () => {
     escuchando = false; if (aviso.startsWith('Te escucho')) aviso = '';
