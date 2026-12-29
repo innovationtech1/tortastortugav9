@@ -613,7 +613,7 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
 </script>
 
 <script src="../js/estados.js?v=1788145000"></script>
-<script src="../js/cobros.js?v=5"></script>
+<script src="../js/cobros.js?v=6"></script>
 <script src="../js/comprobante-img.js?v=1"></script>
 <script src="../js/comprobante-wa.js?v=2"></script>
 <script type="module">
@@ -1107,6 +1107,7 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
                     metodoPagoReal: p.metodoPagoReal || p.metodoPago || '',
                     cajeroNombre: p.cajeroNombre || '',
                     cobradoPor: p.cobradoPor || '',
+                    cobradoPorId: p.cobradoPorId || '',
                     cobradoEn: p.cobradoEn || null,
                     pagoPrueba: TTCobros.esPrueba(p),
                     folioStr: p.folioStr || '',
@@ -1173,7 +1174,7 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
         try { var cobrador='admin';try{var cn=sessionStorage.getItem('tt_cajero_nombre');if(cn)cobrador=cn;}catch(e){} const _p = pedidosDB.find(x => x.id === currentOrderId);
             // Cobrar manda la orden a cocina solo si todavía no pasaba: una Lista o Entregada se queda como va.
             const _aCocina = !_p || TTEstados.es(_p.estado, 'NUEVO') ? { estado: TTEstados.ESTADOS.EN_COCINA.etiqueta } : {};
-            await updateDoc(doc(db, 'pedidos', currentOrderId), { estadoPago: 'Pagado', metodoPagoReal: metodoReal, ..._aCocina, cobradoPor: cobrador, cobradoEn: new Date().toISOString() }); const _id = currentOrderId; cerrarCaja();
+            await updateDoc(doc(db, 'pedidos', currentOrderId), { estadoPago: 'Pagado', metodoPagoReal: metodoReal, ..._aCocina, cobradoPor: cobrador, cobradoPorId: TTCobros.miId(), cobradoEn: new Date().toISOString() }); const _id = currentOrderId; cerrarCaja();
             if (_p) TTComprobante.ofrecer({ ..._p, estadoPago: 'Pagado', metodoPagoReal: metodoReal }, () => anotarWA(_id)); } catch(e) { alert('Error procesando cobro.'); }
     };
 
@@ -1429,8 +1430,9 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
             const cajEl = document.getElementById('corte-por-cajero');
             if (cajEl) {
                 cajEl.innerHTML = r.personas.map(q =>
-                    '<div style="display:flex;justify-content:space-between;padding:.4rem 0;border-bottom:1px solid var(--border);font-size:.83rem;">' +
-                    '<span>' + C.limpio(q.nombre) + ' <span style="color:var(--muted);">(' + q.n + ' órd.)</span></span>' +
+                    '<div style="display:flex;justify-content:space-between;gap:.6rem;padding:.4rem 0;border-bottom:1px solid var(--border);font-size:.83rem;">' +
+                    '<span>' + C.limpio(q.nombre) + ' <span style="color:var(--muted);">(' + q.n + ' órd.)</span>' +
+                    '<small style="display:block;color:var(--muted);">' + q.metodos.map(m => C.limpio(m.nombre) + ' $' + m.total.toFixed(2)).join(', ') + '</small></span>' +
                     '<strong style="color:var(--primary);">$' + q.total.toFixed(2) + '</strong></div>').join('')
                     || '<div style="color:var(--muted);font-size:.8rem;">Sin cobros ese día</div>';
             }
@@ -1446,7 +1448,7 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
                         const c = C.turno(t, pedidosDB, ventas);
                         return '<div style="background:var(--surface-2);border-radius:8px;padding:.65rem;margin-bottom:.4rem;">' +
                             '<div style="display:flex;justify-content:space-between;">' +
-                            '<strong style="font-size:.82rem;">' + (t.cajeroNombre||t.cajeroId||'Cajero') + '</strong>' +
+                            '<strong style="font-size:.82rem;">' + C.limpio([t.cajeroNombre, t.cajeroId].filter(Boolean).join(', ') || 'Cajero') + '</strong>' +
                             '<span style="font-size:.75rem;font-weight:700;color:' + (t.estado==='activo'?'#25D366':'var(--muted)') + ';">' + fin2 + '</span>' +
                             '</div>' +
                             '<div style="font-size:.75rem;color:var(--muted);margin-top:.2rem;">' +
@@ -1497,7 +1499,7 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
                 '  TOTAL:        $' + d.totalCobrado.toFixed(2),
                 '',
                 '  QUIÉN COBRÓ',
-                ...d.personas.map(q => '  ' + q.nombre + ': ' + q.n + ' órd. / $' + q.total.toFixed(2)),
+                ...d.personas.map(q => '  ' + q.nombre + ': ' + q.n + ' órd. / $' + q.total.toFixed(2) + '\n    ' + q.metodos.map(m => m.nombre + ' $' + m.total.toFixed(2)).join(', ')),
                 '',
                 '═══════════════════════════════',
                 '  Generado: ' + new Date().toLocaleString('es-MX'),

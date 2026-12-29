@@ -31,17 +31,24 @@
     var ya = {}; (ventas || []).forEach(function (v) { if (v.pedidoOriginalId) ya[v.pedidoOriginalId] = 1; });
     return (pedidos || []).filter(function (p) { return !ya[p.id]; }).concat(ventas || []);
   }
+  // El número del empleado que tiene la sesión: con eso se separan las ventas, porque dos pueden llamarse igual.
+  function miId() {
+    try { return (sessionStorage.getItem('tt_emp_id') || localStorage.getItem('tt_emp_id') || sessionStorage.getItem('tt_cajero_id') || localStorage.getItem('tt_cajero_id') || '').trim(); } catch (e) { return ''; }
+  }
   // Total y cuenta por método y por persona. En centavos, para que las sumas salgan exactas.
   function resumen(lista) {
-    var met = {}, quien = {}, total = 0, n = 0, pruebas = 0;
+    var met = {}, quien = {}, total = 0, n = 0, pruebas = 0, ids = {};
+    // Lo cobrado antes de anotar el número solo trae el nombre: se junta con su número si ese nombre es de uno solo.
+    lista.forEach(function (p) { if (p.cobradoPorId) { var k = String(p.cobradoPor || '').trim(); (ids[k] = ids[k] || {})[p.cobradoPorId] = 1; } });
     lista.forEach(function (p) {
       if (esPrueba(p)) { pruebas++; return; }
-      var c = Math.round(monto(p) * 100), m = metodo(p), q = p.cobradoPor || p.cajeroNombre || 'Sin asignar';
+      var c = Math.round(monto(p) * 100), m = metodo(p), q = String(p.cobradoPor || p.cajeroNombre || 'Sin asignar').trim(), de = Object.keys(ids[q] || {}), id = p.cobradoPorId || (de.length === 1 ? de[0] : '');
+      if (id && id !== q) q += ', ' + id;
       total += c; n++;
       met[m] = met[m] || { n: 0, c: 0 }; met[m].n++; met[m].c += c;
-      quien[q] = quien[q] || { n: 0, c: 0 }; quien[q].n++; quien[q].c += c;
+      quien[q] = quien[q] || { n: 0, c: 0, met: {} }; quien[q].n++; quien[q].c += c; quien[q].met[m] = (quien[q].met[m] || 0) + c;
     });
-    var orden = function (o) { return Object.keys(o).map(function (k) { return { nombre: k, n: o[k].n, total: o[k].c / 100 }; }).sort(function (a, b) { return b.total - a.total; }); };
+    var orden = function (o) { return Object.keys(o).map(function (k) { return { nombre: k, n: o[k].n, total: o[k].c / 100, metodos: Object.keys(o[k].met || {}).map(function (x) { return { nombre: x, total: o[k].met[x] / 100 }; }).sort(function (a, b) { return b.total - a.total; }) }; }).sort(function (a, b) { return b.total - a.total; }); };
     return { total: total / 100, n: n, pruebas: pruebas, metodos: orden(met), personas: orden(quien) };
   }
   function limpio(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
@@ -70,7 +77,7 @@
     var m = metodo(p);
     if (!await preguntar('¿Ya viste $' + monto(p).toFixed(2) + ' en ' + (m === 'Tarjeta' ? 'Stripe' : m) + '? La orden ' + folio(p) + ' quedará pagada.')) return;
     boton.disabled = true;
-    var cambio = { estadoPago: 'Pagado', metodoPagoReal: m, cobradoPor: quien, cobradoEn: new Date().toISOString() };
+    var cambio = { estadoPago: 'Pagado', metodoPagoReal: m, cobradoPor: quien, cobradoPorId: miId(), cobradoEn: new Date().toISOString() };
     try { await guardar(cambio); } catch (e) { boton.disabled = false; avisar('No se pudo guardar. Revisa tu conexión e intenta otra vez.'); return; }
     if (!TTComprobante.ofrecer(Object.assign({}, p, cambio), function () { return guardar(TTComprobante.marca(quien)).catch(function () {}); })) avisar('Pago confirmado. Al cliente ya le salió su comprobante.');
   }
@@ -95,15 +102,16 @@
     if (!p || p.estadoPago === 'Pagado') return normal;
     return 'Esta orden sigue POR PAGAR: $' + monto(p).toFixed(2) + (p.metodoPago ? ' con ' + metodo(p) : '') + '.' + (avisado(p) ? ' El cliente dice que ya pagó, pero nadie lo ha confirmado.' : '') + ' ¿Entregarla sin cobrar?';
   }
-  // Lo cobrado en un turno de caja, sacado de las órdenes (da igual en qué pantalla se cobraron). Lo que quedó a nombre
-  // del cajero, o del mostrador sin nombre, es suyo; lo de otras personas se enseña aparte y no cuenta en su cajón.
+  // Lo cobrado en un turno de caja, sacado de las órdenes (da igual en qué pantalla se cobraron). Es suyo lo
+  // que cobró con su número (o con su nombre, en lo cobrado antes de anotar el número). Lo de otras personas y lo
+  // que quedó sin nombre se enseña aparte y no cuenta en su cajón: así nada se cruza ni se cuenta en dos cajas.
   function turno(t, pedidos, ventas, hasta) {
     var ini = aFecha(t.inicio), fin = hasta || aFecha(t.fin) || new Date(), yo = String(t.cajeroNombre || '').trim().toLowerCase();
     var l = juntar(pedidos, ventas).filter(function (p) { var f = aFecha(p.cobradoEn); return cobrada(p) && f && ini && f >= ini && f <= fin; });
-    var mio = function (p) { var q = String(p.cobradoPor || '').trim().toLowerCase(); return !q || q === 'mostrador' || q === yo; };
+    var mio = function (p) { return p.cobradoPorId && t.cajeroId ? p.cobradoPorId === t.cajeroId : !!yo && String(p.cobradoPor || '').trim().toLowerCase() === yo; };
     var r = resumen(l.filter(mio)), o = resumen(l.filter(function (p) { return !mio(p); })), ef = 0;
     r.metodos.forEach(function (m) { if (m.nombre === 'Efectivo') ef = m.total; });
     return { mios: r, otros: o, efectivo: ef, esperado: Math.round(((Number(t.fondoInicial) || 0) + ef) * 100) / 100 };
   }
-  window.TTCobros = { turno: turno, estadoCorto: estadoCorto, chapaPago: chapaPago, preguntaEntrega: preguntaEntrega, avisado: avisado, textoAviso: textoAviso, notaAviso: notaAviso, buscaPago: buscaPago, siLlego: siLlego, noLlego: noLlego, hora: hora, ICONOS: ICONOS, monto: monto, metodo: metodo, fecha: fecha, cobrada: cobrada, esPrueba: esPrueba, folio: folio, juntar: juntar, resumen: resumen, limpio: limpio, icono: function (m) { return ICONOS[m] || '💰'; } };
+  window.TTCobros = { miId: miId, turno: turno, estadoCorto: estadoCorto, chapaPago: chapaPago, preguntaEntrega: preguntaEntrega, avisado: avisado, textoAviso: textoAviso, notaAviso: notaAviso, buscaPago: buscaPago, siLlego: siLlego, noLlego: noLlego, hora: hora, ICONOS: ICONOS, monto: monto, metodo: metodo, fecha: fecha, cobrada: cobrada, esPrueba: esPrueba, folio: folio, juntar: juntar, resumen: resumen, limpio: limpio, icono: function (m) { return ICONOS[m] || '💰'; } };
 })();

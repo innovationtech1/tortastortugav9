@@ -771,7 +771,8 @@ async function cargarPanelCajero() {
     // Tab activo
     var tab = window._cajeroTabActivo || 'resumen';
     document.querySelectorAll('.caj-tab').forEach(function(t) {
-        t.classList.toggle('active', t.dataset.tab === tab);
+        var a = t.dataset.tab === tab; t.classList.toggle('active', a);
+        t.style.background = a ? 'rgba(255,90,0,.12)' : 'rgba(255,255,255,.05)'; t.style.borderColor = a ? 'rgba(255,90,0,.35)' : 'rgba(255,255,255,.1)'; t.style.color = a ? '#FF5A00' : '#aaa';
     });
     document.querySelectorAll('.caj-pane').forEach(function(p) {
         p.style.display = p.dataset.pane === tab ? 'block' : 'none';
@@ -791,6 +792,7 @@ async function cargarPanelCajero() {
 
     renderResumenCajero(cs, turno, cob);
     if (tab === 'ordenes') await cargarOrdenesCajero(cs);
+    if (tab === 'cortes') await cargarMisCortes(cs);
 }
 
 function switchCajeroTab(tab) {
@@ -920,6 +922,7 @@ async function hacerCorteCaja() {
     if (ov && txt) {
         txt.textContent = reporte;
         window._corteHecho = { id: turnoId, esperado: cob.esperado, reporte: reporte };
+        document.getElementById('corte-contar').style.display = '';
         document.getElementById('corte-contado').value = '';
         document.getElementById('corte-diferencia').textContent = '';
         ov.style.display = 'flex';
@@ -953,9 +956,37 @@ function cerrarCorte() {
 function imprimirCorte() {
     var txt = document.getElementById('corte-texto')?.textContent || '';
     var win = window.open('', '_blank', 'width=400,height=600');
-    win.document.write('<pre style="font-family:monospace;font-size:14px;padding:20px;">' + txt + '</pre>');
+    win.document.write('<pre style="font-family:monospace;font-size:14px;padding:20px;">' + TTCobros.limpio(txt) + '</pre>');
     win.document.close();
     win.print();
+}
+
+// «Mis cortes»: el registro de los turnos que ya cerró este empleado. Solo los suyos; todos juntos están en Admin.
+var _cortesVistos = [];
+async function cargarMisCortes(cs) {
+    var cont = document.getElementById('caj-cortes-content'), L = TTCobros.limpio, nota = function (t) { return '<p style="text-align:center;color:#aaa;font-size:.88rem;padding:1.2rem .5rem;margin:0;">' + t + '</p>'; };
+    if (!cont) return;
+    if (!_cortesVistos.length) cont.innerHTML = nota('Cargando tus cortes…');
+    try { _cortesVistos = await window._misCortes(cs.id); } catch (e) { cont.innerHTML = nota('No se pudieron leer tus cortes. Revisa tu conexión e intenta otra vez.'); return; }
+    cont.innerHTML = _cortesVistos.length ? _cortesVistos.map(function (t, i) {
+        var ini = new Date(t.inicio.seconds * 1000), h = function (d) { return d.toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit' }); };
+        var contado = typeof t.efectivoContado === 'number', dif = Number(t.diferencia) || 0;
+        var estado = !contado ? 'Falta contar el efectivo' : dif === 0 ? 'Cuadró exacto' : (dif > 0 ? 'Sobraron $' : 'Faltaron $') + Math.abs(dif).toFixed(2);
+        var total = typeof t.totalCobrado === 'number' ? t.totalCobrado : (Number(t.totalEfectivo) || 0) + (Number(t.totalTarjeta) || 0);
+        return '<button type="button" class="caj-corte" onclick="verCorte(' + i + ')" style="display:block;width:100%;text-align:left;min-height:56px;padding:.7rem .85rem;margin-bottom:.5rem;border-radius:12px;border:1px solid rgba(255,255,255,.14);background:rgba(255,255,255,.04);color:#fff;font:inherit;cursor:pointer;">' +
+            '<span style="display:flex;justify-content:space-between;gap:.6rem;font-weight:800;font-size:.92rem;"><span>' + L(ini.toLocaleDateString('es-MX', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' })) + '</span><span style="color:#FF7A33;">$' + total.toFixed(2) + '</span></span>' +
+            '<span style="display:block;color:#aaa;font-size:.8rem;margin-top:.15rem;">' + L(h(ini) + (t.fin && t.fin.seconds ? ' a ' + h(new Date(t.fin.seconds * 1000)) : '') + ', ' + (Number(t.totalOrdenes) === 1 ? '1 orden cobrada' : (Number(t.totalOrdenes) || 0) + ' órdenes cobradas')) + '</span>' +
+            '<span style="display:block;font-size:.82rem;font-weight:700;margin-top:.15rem;color:' + (contado && dif === 0 ? '#25D366' : '#F59E0B') + ';">' + L(estado) + '</span></button>';
+    }).join('') : nota('Todavía no tienes cortes guardados. Al hacer tu corte aparece aquí.');
+}
+// Abre un corte guardado tal como quedó. Si faltó contar el efectivo, todavía se puede; si ya se contó, no se cambia.
+function verCorte(i) {
+    var t = _cortesVistos[i]; if (!t) return;
+    window._corteHecho = typeof t.efectivoEsperado === 'number' ? { id: t.id, esperado: t.efectivoEsperado, reporte: t.reporte || '' } : null;
+    document.getElementById('corte-texto').textContent = t.reporte || 'Este corte es de antes de guardar el detalle.';
+    document.getElementById('corte-contado').value = ''; document.getElementById('corte-diferencia').textContent = '';
+    document.getElementById('corte-contar').style.display = window._corteHecho && typeof t.efectivoContado !== 'number' ? '' : 'none';
+    document.getElementById('corte-overlay').style.display = 'flex';
 }
 
 async function cargarOrdenesCajero(cs) {
@@ -2234,7 +2265,7 @@ html { -webkit-text-size-adjust: 100%; }
     </div>
 </div>
 
-<script type="module" src="js/app.js?v=1799200000"></script>
+<script type="module" src="js/app.js?v=1799300000"></script>
 <script>
 function editarItemCuenta(idx) {
     var cs = window._cuentasSys;
@@ -2757,6 +2788,11 @@ function enviarOrdenModal() {
                  color:#888;border-radius:8px;font-family:inherit;font-size:.78rem;font-weight:700;cursor:pointer;">
         📋 Mis Órdenes
       </button>
+      <button class="caj-tab" data-tab="cortes" onclick="switchCajeroTab('cortes')"
+          style="flex:1;padding:.5rem;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.1);
+                 color:#888;border-radius:8px;font-family:inherit;font-size:.78rem;font-weight:700;cursor:pointer;">
+        🧾 Mis cortes
+      </button>
     </div>
 
     <!-- Content -->
@@ -2766,6 +2802,9 @@ function enviarOrdenModal() {
       </div>
       <div class="caj-pane" data-pane="ordenes" style="display:none;">
         <div id="caj-ordenes-content"></div>
+      </div>
+      <div class="caj-pane" data-pane="cortes" style="display:none;">
+        <div id="caj-cortes-content"></div>
       </div>
     </div>
   </div>
@@ -2815,11 +2854,13 @@ function enviarOrdenModal() {
         style="background:#111;border:1px solid rgba(255,255,255,.1);border-radius:10px;
                padding:1rem;font-size:.75rem;color:#ccc;font-family:monospace;
                white-space:pre-wrap;margin-bottom:1rem;"></pre>
+    <div id="corte-contar">
     <label for="corte-contado" style="display:block;font-size:.82rem;color:#ccc;margin-bottom:.35rem;">Efectivo que contaste</label>
     <div style="display:flex;gap:.5rem;margin-bottom:.4rem;">
       <input id="corte-contado" type="number" inputmode="decimal" min="0" step="0.01" placeholder="0.00"
           style="flex:1;min-width:0;min-height:44px;padding:.4rem .7rem;border-radius:10px;border:1px solid rgba(255,255,255,.3);background:#111;color:#fff;font:inherit;font-size:16px;">
       <button type="button" onclick="contarCaja()" style="min-height:44px;padding:0 1rem;border:none;border-radius:10px;background:#FF5A00;color:#fff;font:inherit;font-weight:700;cursor:pointer;">Comparar</button>
+    </div>
     </div>
     <p id="corte-diferencia" role="status" style="min-height:1.2rem;margin:0 0 .8rem;font-size:.88rem;font-weight:700;color:#F59E0B;"></p>
     <button onclick="imprimirCorte()"
@@ -4513,7 +4554,7 @@ window.enviarTicketPOS = function() {
 };
 </script>
 <!-- NOVA toma la orden por voz y la mete en este mismo carrito. Sale para todos; en un aparato se apaga con ?nova=0 -->
-<script src="js/cobros.js?v=5" defer></script>
+<script src="js/cobros.js?v=6" defer></script>
 <script src="js/comprobante-img.js?v=1" defer></script>
 <script src="js/comprobante-wa.js?v=2" defer></script>
 <script src="js/nova-ordenar.js?v=25" defer></script>
