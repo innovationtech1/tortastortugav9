@@ -1653,7 +1653,7 @@ window.enviarTodasLasCuentas = async function() {
     var pagoNova = null, np = novaEnt && novaEnt.pago;
     if (np && np.metodo) {
         pagoNova = { metodoPago: np.metodo };
-        if (np.cobrado && !esClientePuro) Object.assign(pagoNova, { estadoPago: 'Pagado', metodoPagoReal: np.metodo, cobradoPor: np.cobradoPor || 'mostrador', cobradoEn: new Date().toISOString() });
+        if (np.cobrado && !esClientePuro) Object.assign(pagoNova, { estadoPago: 'Pagado', metodoPagoReal: np.metodo, cobradoPor: np.cobradoPor || 'mostrador', cobradoPorId: window.TTCobros ? window.TTCobros.miId() : '', cobradoEn: new Date().toISOString() });
     }
     const data = {
         pagoNova:    pagoNova,
@@ -1947,6 +1947,11 @@ window._cobrosTurno = async function(turno) {
 window._turnoAbierto = async function(cajeroId) {
     const l = []; (await getDocs(collection(db, 'turnos_caja'))).forEach(d => l.push({ id: d.id, ...d.data() }));
     return l.filter(t => t.cajeroId === cajeroId && t.estado === 'activo' && t.inicio && Date.now() - t.inicio.seconds * 1000 < 16 * 3600000).sort((a, b) => (b.inicio.seconds || 0) - (a.inicio.seconds || 0))[0] || null;
+};
+// Los cortes ya cerrados de este empleado, del más nuevo al más viejo.
+window._misCortes = async function(cajeroId) {
+    const l = []; (await getDocs(collection(db, 'turnos_caja'))).forEach(d => l.push({ id: d.id, ...d.data() }));
+    return l.filter(t => t.cajeroId === cajeroId && t.estado === 'cerrado' && t.inicio).sort((a, b) => (b.inicio.seconds || 0) - (a.inicio.seconds || 0)).slice(0, 60);
 };
 window._guardarConteo = (turnoId, datos) => updateDoc(doc(db, 'turnos_caja', turnoId), datos);
 

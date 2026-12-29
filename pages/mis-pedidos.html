@@ -123,7 +123,7 @@ html { -webkit-text-size-adjust: 100%; }
 <script src="../js/salir.js?v=1"></script>
 <script src="../js/perfil-barra.js?v=1799200000"></script>
 <script src="../js/estados.js?v=1788145000"></script>
-<script src="../js/cobros.js?v=5"></script>
+<script src="../js/cobros.js?v=6"></script>
 <script src="../js/comprobante-img.js?v=1"></script>
 <script src="../js/comprobante-wa.js?v=2"></script>
 <script type="module">
@@ -333,6 +333,7 @@ window.confirmarCobro = async function(metodo) {
             estadoPago: 'Pagado',
             metodoPagoReal: metodo,
             cobradoPor: miNombre || miId,
+            cobradoPorId: miId,
             cobradoEn: new Date().toISOString()
         });
         const id = _cobroId, p = _pedidos.find(x => x.id === id);
