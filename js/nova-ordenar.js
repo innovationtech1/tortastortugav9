@@ -576,25 +576,55 @@ function datosEl(){
 }
 // A dónde se lleva (solo a domicilio).
 const GPS_PRECISO = 150; // metros
+const puedeGps = () => !hayStaff() && !!navigator.geolocation;
 function pedirDestino(antes){
   if (M.ubicando) return;
-  if (hayStaff() || !navigator.geolocation || M.gpsFallo){ M.pide = 'dir'; return decirNova((antes || '') + '¿A qué dirección la llevamos?'); }
-  M.ubicando = true; const turno = ++M.turno, m = M;
+  M.pide = 'dir';
+  decirNova((antes || '') + (puedeGps() ? '¿A dónde te la llevamos? Toca «Mandar mi ubicación» para que el repartidor llegue directo, o dime la dirección.' : '¿A qué dirección la llevamos?'));
+}
+// El punto del GPS. El primero después de prender el GPS suele salir lejos: si no es exacto se vuelve a tomar.
+const unPunto = nuevo => new Promise((ok, mal) => navigator.geolocation.getCurrentPosition(ok, mal, {enableHighAccuracy:true, timeout:12000, maximumAge:nuevo ? 0 : 15000}));
+async function tomarGps(sigue_){
+  let mejor = null;
+  for (let n = 0; n < 3 && sigue_(); n++){
+    let p; try { p = await unPunto(n > 0); } catch (e) { if (mejor) break; throw e; }
+    if (!mejor || p.coords.accuracy < mejor.coords.accuracy) mejor = p;
+    if (mejor.coords.accuracy <= GPS_PRECISO) break;
+  }
+  return mejor && {lat:mejor.coords.latitude, lng:mejor.coords.longitude, precision:Math.round(mejor.coords.accuracy || 0)};
+}
+const PORQUE_GPS = e => e && e.code === 1 ? 'Tu teléfono no me deja ver tu ubicación. Actívala en los permisos del navegador y vuelve a tocar el botón' : 'No pude tomar tu ubicación. Revisa que el GPS esté prendido y vuelve a tocar el botón';
+// «Mandar mi ubicación», tocado o dicho.
+async function usarGps(){
+  if (M.ubicando || !puedeGps()) return;
+  M.pide = ''; M.ubicando = true; const turno = ++M.turno, m = M;
   const sigo_ = () => M === m && M.ubicando && M.turno === turno && M.serv === 'domicilio';
-  const sinGps = frase => { M.ubicando = false; M.gpsFallo = true; M.pide = 'dir'; decirNova(frase + 'Dime la dirección con número y calle, por favor.'); };
-  decirNova((antes || '') + 'Para llevártela voy a tomar tu ubicación. Si tu teléfono pide permiso, toca «Permitir».');
+  const sinGps = frase => { M.ubicando = false; M.gpsFallo = true; M.pide = 'dir'; decirNova(frase + ', o dime la dirección con número y calle.'); };
+  decirNova('Tomando tu ubicación. Si tu teléfono pide permiso, toca «Permitir».');
   // Si el permiso se queda sin contestar, el navegador no avisa nunca: a los 20 segundos se pide la dirección.
-  setTimeout(() => { if (sigo_()) sinGps('No pude tomar tu ubicación. '); }, 20000);
-  navigator.geolocation.getCurrentPosition(async pos => {
-    if (!sigo_()) return;
-    const lat = pos.coords.latitude, lng = pos.coords.longitude, precision = Math.round(pos.coords.accuracy || 0);
-    if (precision > GPS_PRECISO) return sinGps('Tu ubicación no salió exacta. ');
-    const calle = await calleDe(lat, lng);
-    if (!sigo_()) return;
-    M.ubicando = false; M.ubic = {lat, lng, precision, compartidaEn:new Date().toISOString(), ...(calle ? {direccion:calle} : {})}; M.dir = calle;
-    cerrar(calle ? 'Listo, te ubiqué en ' + calle + '. ' : 'Listo, ya tengo tu ubicación. ');
-  }, err => { if (sigo_()) sinGps(err && err.code === 1 ? 'No tengo permiso para ver tu ubicación. ' : 'No pude tomar tu ubicación. '); },
-  {enableHighAccuracy:true, timeout:12000, maximumAge:60000});
+  setTimeout(() => { if (sigo_()) sinGps(PORQUE_GPS()); }, 20000);
+  let u; try { u = await tomarGps(sigo_); } catch (e) { if (sigo_()) sinGps(PORQUE_GPS(e)); return; }
+  if (!sigo_()) return;
+  if (!u || u.precision > GPS_PRECISO) return sinGps('Tu ubicación no salió exacta. Acércate a una ventana o sal un momento y vuelve a tocar el botón');
+  const calle = await calleDe(u.lat, u.lng);
+  if (!sigo_()) return;
+  M.ubicando = false; M.ubic = {...u, compartidaEn:new Date().toISOString(), ...(calle ? {direccion:calle} : {})}; M.dir = calle;
+  cerrar(calle ? 'Listo, te ubiqué en ' + calle + '. ' : 'Listo, ya tengo tu ubicación. ');
+}
+// Con la orden ya mandada: el cliente manda su punto (o lo actualiza) y le llega al repartidor en su tarjeta.
+const conGps = o => { const u = (o.doc || {}).ubicacionCliente || {}; return !!(u.lat && u.lng && u.tipo !== 'direccion' && !u.aprox); };
+const puedeUbicTarde = o => o.serv === 'domicilio' && deCliente(o) && puedeGps() && !!o.doc && !terminado(o.estado);
+async function ubicTarde(o){
+  if (o.ubicando) return;
+  o.ubicando = true; pintar();
+  const fin = t => { o.ubicando = false; if (sigo === o) decirNova(t); };
+  let u; try { u = await tomarGps(() => sigo === o); } catch (e) { return fin(PORQUE_GPS(e) + '.'); }
+  if (!u || u.precision > GPS_PRECISO) return fin('Tu ubicación no salió exacta. Acércate a una ventana o sal un momento, y vuelve a intentarlo.');
+  // Lo que ya había dictado (número, departamento) se conserva junto al punto.
+  const antes = (o.doc.ubicacionCliente || {}).direccion, calle = antes && !conGps(o) ? antes : await calleDe(u.lat, u.lng) || antes || '';
+  try { const {db, F} = await conBase(); await F.updateDoc(F.doc(db, 'pedidos', o.id), {ubicacionCliente:{...u, compartidaEn:new Date().toISOString(), ...(calle ? {direccion:calle} : {})}}); }
+  catch (e) { return fin('No pude mandar tu ubicación. Revisa tu conexión e intenta otra vez.'); }
+  fin('Listo, el repartidor ya tiene tu ubicación exacta.');
 }
 // Una dirección dictada o escrita: se busca en el mapa (el mismo servicio que usa la app) para darle su punto al repartidor.
 async function conDireccion(d){
@@ -1279,6 +1309,7 @@ function procesar_(texto){
     M.pide = '';
   }
   if (M.pide === 'dir'){
+    if (puedeGps() && !/\d/.test(texto) && (ES_SI.test(limpio(texto)) || /\b(?:gps|(?:mi|la|tu)\s+(?:ubicacion|localizacion)|aqui\s+(?:mismo|estoy|donde\s+estoy)|donde\s+estoy)\b/.test(limpio(texto)))) return usarGps();
     const d = direccionDicha(texto);
     if (d.length < 5 && !M.dirVez){ M.dirVez = 1; return decirNova('No alcancé la dirección. Dímela con número y calle, por favor.'); }
     return conDireccion(d || texto.trim().slice(0, 120));
@@ -1710,6 +1741,7 @@ function vivoEl(enAviso){
     el('div', {class:'nvo-vivo-t'}, el('b', {}, 'Orden #' + o.ticket), el('span', {}, cobro),
       !enAviso && el('button', {type:'button', class:'nvo-vivo-encoge', 'aria-expanded':'true', 'aria-label':'Encoger el avance de la orden', title:'Encoger', onclick:() => encoger(true, true)}, '▴')),
     el('div', {class:'nvo-vivo-f'}, fraseDe(o)),
+    puedeUbicTarde(o) && el('button', {type:'button', class:'nvo-op nvo-gps nvo-gps-tarde' + (conGps(o) ? '' : ' nvo-si'), disabled:o.ubicando ? '' : false, onclick:() => ubicTarde(o)}, o.ubicando ? 'Tomando tu ubicación…' : conGps(o) ? 'Actualizar mi ubicación' : 'Mandar mi ubicación'),
     faltaFoto(o) && el('label', {class:'nvo-op nvo-foto nvo-foto-tarde'}, 'Agregar foto de tu entrada', el('input', {type:'file', accept:'image/*', 'aria-label':'Agregar foto de tu entrada', onchange:e => fotoTarde(o, e.target.files[0])})),
     pago, compEl(o), (enAviso && hayStaff() && !deCliente(o)) ? null : waEl(o), // en el aviso, el personal ya lo tiene en la franja fija
     o.estado !== 'CANCELADO' && !guia && el('ol', {class:'nvo-ruta'}, orden.map((p, i) => el('li', {class:fin || i < k ? 'hecho' : i === k ? 'ahora' : ''}, dom && p === 'LISTO' ? 'Lista para salir' : PASOS[p]))),
@@ -1824,6 +1856,7 @@ function pintar(){
       M.pide === 'datos' && datosEl(),
       M.pide === 'servicio' && el('div', {class:'nvo-preg', role:'group', 'aria-label':'Cómo va a ser tu orden'},
         (elegidoEnPagina() === 'pickup' ? ['aqui', 'llevar'] : ['aqui', 'llevar', 'domicilio']).map(k => el('button', {type:'button', class:'nvo-op', onclick:() => { chat.push({q:'yo', t:ETIQUETA[k]}); ponerServicio(k); cerrar(''); }}, ETIQUETA[k]))),
+      M.pide === 'dir' && puedeGps() && el('div', {class:'nvo-preg'}, el('button', {type:'button', class:'nvo-op nvo-si nvo-gps', onclick:() => { chat.push({q:'yo', t:'Mandar mi ubicación'}); usarGps(); }}, 'Mandar mi ubicación')),
       M.ubicando && el('div', {class:'nvo-preg', role:'status'}, el('span', {class:'nvo-nota'}, 'Tomando tu ubicación… Solo se usa para llevarte esta orden.'),
         el('button', {type:'button', class:'nvo-op', onclick:() => { M.ubicando = false; M.gpsFallo = true; M.pide = 'dir'; decirNova('¿A qué dirección la llevamos?'); }}, 'Mejor digo la dirección')),
       FRENTE && !cuenta().items.length && !pendientes.length && !sigo && el('div', {class:'nvo-preg', role:'group', 'aria-label':'Ideas para empezar'},
@@ -1932,6 +1965,7 @@ button.nvo-sello.nvo-flota{position:fixed;right:14px;bottom:88px;z-index:160;pad
 #nova-ordenar .nvo-chip{text-decoration:none;background:none;border:1px solid rgba(255,255,255,.18);border-radius:999px;color:#ddd;font-size:.8rem;padding:.35rem .75rem;cursor:pointer}
 body.nvo-abierta #guia-cliente{display:none!important}
 #nova-ordenar .nvo-prop .nvo-op{min-height:44px;flex:1 1 40%}
+.nvo-op.nvo-gps{min-height:48px!important;flex:1 1 100%!important}
 #nova-ordenar .nvo-preg{display:flex;flex-wrap:wrap;gap:.4rem;padding:.5rem .75rem 0;align-items:center}
 #nova-ordenar .nvo-op{flex:1 1 auto;background:#2A2A2A;border:1px solid rgba(255,255,255,.18);border-radius:10px;color:#fff;font-weight:700;font-size:.86rem;padding:.6rem .6rem;cursor:pointer}
 #nova-ordenar .nvo-op.nvo-si{background:#FF5A00;border-color:#FF5A00}

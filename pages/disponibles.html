@@ -160,6 +160,7 @@ html { -webkit-text-size-adjust: 100%; }
 
 <script src="../js/tt-alert.js"></script>
 <script src="../js/cobros.js?v=9"></script>
+<script src="../js/ubicacion-cliente.js?v=1"></script>
 <script type="module">
 import { db } from '../js/firebase-config.js';
 import { collection, onSnapshot, doc, runTransaction, getDocs, updateDoc } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
@@ -836,7 +837,7 @@ function render(disp) {
     // Evitar reconstruir la lista si no cambió realmente (así no se cierra la foto abierta
     // ni parpadea la tarjeta con cada actualización de Firebase).
     var firma = visibles.map(function(p){
-        return p.id + '|' + (p.estado||'') + '|' + (p.total||'') + '|' + (p.repartidorId||'') + '|' + (p.fotoReferencia?'1':'0') + '|' + (p.pagoAvisado||'') + '|' + (p.estadoPago||'');
+        return p.id + '|' + (p.estado||'') + '|' + (p.total||'') + '|' + (p.repartidorId||'') + '|' + (p.fotoReferencia?'1':'0') + '|' + (p.pagoAvisado||'') + '|' + (p.estadoPago||'') + '|' + ((p.ubicacionCliente||{}).lat||'') + ((p.ubicacionCliente||{}).compartidaEn||'');
     }).join('~');
     if (firma === _firmaRenderAnterior) {
         return;  // nada cambió — no reconstruir (mantiene la foto abierta)
@@ -858,6 +859,7 @@ function render(disp) {
             // Dirección escrita al tomar la orden (por ejemplo, con NOVA): se muestra tal cual.
             ((p.ubicacionCliente && p.ubicacionCliente.direccion) ? '<div class="pn-linea">🏠 ' + String(p.ubicacionCliente.direccion).replace(/[<>&"']/g, ' ') + '</div>' : '') +
             ((p.ubicacionCliente && p.ubicacionCliente.lat && !p.ubicacionCliente.direccion) ? '<div class="pn-linea" id="pn-dir-' + p.id + '" style="color:#aaa;font-size:.8rem;">🏠 buscando dirección…</div>' : '') +
+            TTUbi.chip(p) +
             _tarifaLinea(p) +
             _listaProductos(p) +
             _fotoReferencia(p) + TTCobros.notaAviso(p) +
