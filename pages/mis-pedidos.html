@@ -123,7 +123,8 @@ html { -webkit-text-size-adjust: 100%; }
 <script src="../js/salir.js?v=1"></script>
 <script src="../js/perfil-barra.js?v=1799200000"></script>
 <script src="../js/estados.js?v=1788145000"></script>
-<script src="../js/cobros.js?v=6"></script>
+<script src="../js/cobros.js?v=7"></script>
+<script src="../js/cancelar.js?v=1"></script>
 <script src="../js/comprobante-img.js?v=1"></script>
 <script src="../js/comprobante-wa.js?v=2"></script>
 <script type="module">
@@ -180,10 +181,10 @@ function render() {
 
     // Estadísticas
     document.getElementById('mp-total-count').textContent = mios.length;
-    const porCobrar = mios.filter(p => p.estadoPago !== 'Pagado');
+    const porCobrar = mios.filter(p => p.estadoPago !== 'Pagado' && TTCancelar.sePuede(p));
     document.getElementById('mp-pend-count').textContent = porCobrar.length;
     let cobrado = 0;
-    mios.forEach(p => { if (p.estadoPago === 'Pagado') cobrado += (p.totalNum || 0); });
+    mios.forEach(p => { if (TTCobros.cobrada(p)) cobrado += (p.totalNum || 0); });
     document.getElementById('mp-cobrado').textContent = '$' + cobrado.toFixed(0);
 
     if (!mios.length) {
@@ -239,12 +240,14 @@ function render() {
             <div class="mp-items">${items.join('<br>')}</div>
             <div class="mp-total">${p.total || ''}</div>
             ${TTCobros.notaAviso(p, true)}
-            <div class="mp-acciones">
+            ${TTCancelar.sePuede(p) ? '' : `<div class="mp-cancelada" style="margin-top:.5rem;padding:.55rem .7rem;border-radius:10px;background:#3A1614;color:#FFB4AB;font-size:.84rem;line-height:1.4;">${TTCobros.limpio(TTCancelar.resumen(p))}</div>`}
+            <div class="mp-acciones" ${TTCancelar.sePuede(p) ? '' : 'style="display:none"'}>
                 ${btnPrep}
                 ${btnCobro}
                 ${btnRepartidor}
                 ${btnUbicacion}
                 ${_tel ? `<button class="mp-btn" style="background:rgba(37,211,102,.15);border:1px solid rgba(37,211,102,.4);color:#25D366;" onclick="enviarTicketWA('${p.id}')">📱 ${pagado ? (p.comprobanteWA ? 'Volver a mandar comprobante' : 'Comprobante por WhatsApp') : 'Enviar ticket WhatsApp'}</button>` : ''}
+                <button class="mp-btn mp-cancelar" style="background:transparent;border:1px solid rgba(255,120,110,.55);color:#FF9B8F;" onclick="cancelarOrden('${p.id}')">Cancelar orden</button>
             </div>
         </div>`;
     }).join('');
@@ -304,6 +307,8 @@ window.cambiarEstado = async function(id, estado) {
         if (window.ttAlert) window.ttAlert('Estado actualizado.');
     } catch(e) { alert('Error al cambiar estado.'); }
 };
+
+window.cancelarOrden = id => TTCancelar.abrir(_pedidos.find(x => x.id === id));
 
 window.abrirCobro = function(id) {
     _cobroId = id;
@@ -480,7 +485,7 @@ window.quitarRepartidor = async function() {
     }
 };
 </script>
-<script type="module" src="../js/contador-disponibles.js?v=1798900000"></script>
+<script type="module" src="../js/contador-disponibles.js?v=1799300000"></script>
 
 <!-- Modal mapa ubicación cliente (tiempo real) -->
 <div id="mapa-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:99999;flex-direction:column;padding:1rem;">

@@ -105,13 +105,20 @@
   // Lo cobrado en un turno de caja, sacado de las órdenes (da igual en qué pantalla se cobraron). Es suyo lo
   // que cobró con su número (o con su nombre, en lo cobrado antes de anotar el número). Lo de otras personas y lo
   // que quedó sin nombre se enseña aparte y no cuenta en su cajón: así nada se cruza ni se cuenta en dos cajas.
+  // Una orden cancelada durante el turno no cuenta como venta. El cajón sí lleva el efectivo real: lo que entró aunque
+  // se cancelara, menos lo que se regresó en efectivo desde esa caja (aunque la orden fuera de otro turno).
   function turno(t, pedidos, ventas, hasta) {
     var ini = aFecha(t.inicio), fin = hasta || aFecha(t.fin) || new Date(), yo = String(t.cajeroNombre || '').trim().toLowerCase();
-    var l = juntar(pedidos, ventas).filter(function (p) { var f = aFecha(p.cobradoEn); return cobrada(p) && f && ini && f >= ini && f <= fin; });
+    var dentro = function (v) { var f = aFecha(v); return !!(f && ini && f >= ini && f <= fin); }, todos = juntar(pedidos, ventas);
+    var fuera = function (p) { if (!/cancel/i.test(String(p.estado || ''))) return false; var f = aFecha(p.canceladoEn); return !(f && f > fin); };
+    var l = todos.filter(function (p) { return p.estadoPago === 'Pagado' && dentro(p.cobradoEn); });
     var mio = function (p) { return p.cobradoPorId && t.cajeroId ? p.cobradoPorId === t.cajeroId : !!yo && String(p.cobradoPor || '').trim().toLowerCase() === yo; };
-    var r = resumen(l.filter(mio)), o = resumen(l.filter(function (p) { return !mio(p); })), ef = 0;
+    var vale = l.filter(function (p) { return !fuera(p); }), r = resumen(vale.filter(mio)), o = resumen(vale.filter(function (p) { return !mio(p); })), ef = 0, c = 0, dev = { n: 0, c: 0 };
     r.metodos.forEach(function (m) { if (m.nombre === 'Efectivo') ef = m.total; });
-    return { mios: r, otros: o, efectivo: ef, esperado: Math.round(((Number(t.fondoInicial) || 0) + ef) * 100) / 100 };
+    l.filter(mio).forEach(function (p) { if (!esPrueba(p) && metodo(p) === 'Efectivo' && (!fuera(p) || (p.devuelto && p.devuelto.metodo !== 'Ninguno'))) c += Math.round(monto(p) * 100); });
+    todos.forEach(function (p) { var d = p.devuelto; if (d && d.metodo === 'Efectivo' && d.cajaId && d.cajaId === t.cajeroId && dentro(d.en)) { dev.n++; dev.c += Math.round((Number(d.monto) || 0) * 100); } });
+    c -= dev.c;
+    return { mios: r, otros: o, efectivo: ef, esperado: Math.round(((Number(t.fondoInicial) || 0) * 100) + c) / 100, devuelto: { n: dev.n, total: dev.c / 100 } };
   }
   window.TTCobros = { miId: miId, turno: turno, estadoCorto: estadoCorto, chapaPago: chapaPago, preguntaEntrega: preguntaEntrega, avisado: avisado, textoAviso: textoAviso, notaAviso: notaAviso, buscaPago: buscaPago, siLlego: siLlego, noLlego: noLlego, hora: hora, ICONOS: ICONOS, monto: monto, metodo: metodo, fecha: fecha, cobrada: cobrada, esPrueba: esPrueba, folio: folio, juntar: juntar, resumen: resumen, limpio: limpio, icono: function (m) { return ICONOS[m] || '💰'; } };
 })();
