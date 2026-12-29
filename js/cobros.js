@@ -49,9 +49,36 @@
   function avisado(p) { return !!p && !!p.pagoAvisado && p.estadoPago !== 'Pagado' && !/cancel/i.test(String(p.estado || '')); }
   function hora(v) { var d = aFecha(v); return d ? d.toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit' }) : ''; }
   function textoAviso(p) { var h = hora(p.pagoAvisado); return 'El cliente dice que ya pagó con ' + metodo(p) + (h ? ' a las ' + h.replace(/\.$/, '') : '') + '. Falta confirmar.'; }
-  // La nota para las tarjetas de pedido; '' si no hay aviso.
-  function notaAviso(p) {
-    return avisado(p) ? '<div class="tt-aviso-pago" style="margin:.5rem 0;padding:.55rem .7rem;border-radius:10px;background:#3A2E10;color:#FFD166;font-size:.82rem;font-weight:700;line-height:1.35;text-align:left;">' + limpio(textoAviso(p)) + ' <a href="pagos.html" style="color:#fff;text-decoration:underline;">Ver Pagos</a></div>' : '';
+  function buscaPago(p) {
+    var d = '$' + monto(p).toFixed(2);
+    return metodo(p) === 'Tarjeta' ? 'Busca ' + d + ' en Stripe.' : 'Busca ' + d + ' en tu ' + metodo(p) + ', con la nota «orden ' + folio(p) + '».';
+  }
+  // La nota para las tarjetas de pedido; '' si no hay aviso. Con «botones», ahí mismo se confirma el pago.
+  function notaAviso(p, botones) {
+    if (!avisado(p)) return '';
+    var id = /^[\w-]+$/.test(p.id || '') ? p.id : '', b = 'flex:1 1 8rem;min-height:46px;border-radius:10px;font:inherit;font-size:.92rem;font-weight:800;cursor:pointer;';
+    return '<div class="tt-aviso-pago" style="margin:.5rem 0;padding:.55rem .7rem;border-radius:10px;background:#3A2E10;color:#FFD166;font-size:.82rem;font-weight:700;line-height:1.35;text-align:left;">' + limpio(textoAviso(p)) +
+      (botones && id ? '<div style="color:#fff;font-weight:400;margin:.25rem 0 .5rem;">' + limpio(buscaPago(p)) + '</div><div style="display:flex;flex-wrap:wrap;gap:.5rem;">' +
+        '<button type="button" class="tt-pago-si" onclick="event.stopPropagation();pagoSiLlego(\'' + id + '\',this)" style="' + b + 'border:none;background:#25D366;color:#06210f;">Sí llegó</button>' +
+        '<button type="button" class="tt-pago-no" onclick="event.stopPropagation();pagoNoHaLlegado(\'' + id + '\',this)" style="' + b + 'border:1px solid rgba(255,255,255,.35);background:transparent;color:#fff;">No ha llegado</button></div>'
+        : ' <a href="pagos.html" style="color:#fff;text-decoration:underline;">Ver Pagos</a>') + '</div>';
+  }
+  // Confirmar o rechazar lo que el cliente avisó: igual en Pagos y en Mis pedidos. «guardar» escribe en la orden.
+  function preguntar(t) { return window.ttConfirm ? window.ttConfirm(t) : Promise.resolve(confirm(t)); }
+  function avisar(t) { return window.ttAlert ? window.ttAlert(t) : alert(t); }
+  async function siLlego(p, quien, boton, guardar) {
+    var m = metodo(p);
+    if (!await preguntar('¿Ya viste $' + monto(p).toFixed(2) + ' en ' + (m === 'Tarjeta' ? 'Stripe' : m) + '? La orden ' + folio(p) + ' quedará pagada.')) return;
+    boton.disabled = true;
+    var cambio = { estadoPago: 'Pagado', metodoPagoReal: m, cobradoPor: quien, cobradoEn: new Date().toISOString() };
+    try { await guardar(cambio); } catch (e) { boton.disabled = false; avisar('No se pudo guardar. Revisa tu conexión e intenta otra vez.'); return; }
+    if (!TTComprobante.ofrecer(Object.assign({}, p, cambio), function () { return guardar(TTComprobante.marca(quien)).catch(function () {}); })) avisar('Pago confirmado. Al cliente ya le salió su comprobante.');
+  }
+  async function noLlego(p, boton, guardar) {
+    if (!await preguntar('¿Avisarle a ' + (p.cliente || 'este cliente') + ' que su pago no ha llegado?')) return;
+    boton.disabled = true;
+    try { await guardar({ pagoAvisado: null, pagoNoLlego: new Date().toISOString(), metodoPago: metodo(p) }); }
+    catch (e) { boton.disabled = false; avisar('No se pudo avisar. Revisa tu conexión e intenta otra vez.'); }
   }
   // Lo que Cocina y quien entrega necesitan saber de un vistazo.
   function estadoCorto(p) {
@@ -78,5 +105,5 @@
     r.metodos.forEach(function (m) { if (m.nombre === 'Efectivo') ef = m.total; });
     return { mios: r, otros: o, efectivo: ef, esperado: Math.round(((Number(t.fondoInicial) || 0) + ef) * 100) / 100 };
   }
-  window.TTCobros = { turno: turno, estadoCorto: estadoCorto, chapaPago: chapaPago, preguntaEntrega: preguntaEntrega, avisado: avisado, textoAviso: textoAviso, notaAviso: notaAviso, hora: hora, ICONOS: ICONOS, monto: monto, metodo: metodo, fecha: fecha, cobrada: cobrada, esPrueba: esPrueba, folio: folio, juntar: juntar, resumen: resumen, limpio: limpio, icono: function (m) { return ICONOS[m] || '💰'; } };
+  window.TTCobros = { turno: turno, estadoCorto: estadoCorto, chapaPago: chapaPago, preguntaEntrega: preguntaEntrega, avisado: avisado, textoAviso: textoAviso, notaAviso: notaAviso, buscaPago: buscaPago, siLlego: siLlego, noLlego: noLlego, hora: hora, ICONOS: ICONOS, monto: monto, metodo: metodo, fecha: fecha, cobrada: cobrada, esPrueba: esPrueba, folio: folio, juntar: juntar, resumen: resumen, limpio: limpio, icono: function (m) { return ICONOS[m] || '💰'; } };
 })();

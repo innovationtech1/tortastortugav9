@@ -123,7 +123,7 @@ html { -webkit-text-size-adjust: 100%; }
 <script src="../js/salir.js?v=1"></script>
 <script src="../js/perfil-barra.js?v=1799200000"></script>
 <script src="../js/estados.js?v=1788145000"></script>
-<script src="../js/cobros.js?v=4"></script>
+<script src="../js/cobros.js?v=5"></script>
 <script src="../js/comprobante-img.js?v=1"></script>
 <script src="../js/comprobante-wa.js?v=2"></script>
 <script type="module">
@@ -238,7 +238,7 @@ function render() {
             </div>
             <div class="mp-items">${items.join('<br>')}</div>
             <div class="mp-total">${p.total || ''}</div>
-            ${TTCobros.notaAviso(p)}
+            ${TTCobros.notaAviso(p, true)}
             <div class="mp-acciones">
                 ${btnPrep}
                 ${btnCobro}
@@ -318,6 +318,11 @@ window.cerrarCobro = function() {
     document.getElementById('cobro-overlay').style.display = 'none';
     _cobroId = null;
 };
+
+// «Sí llegó» / «No ha llegado» en la tarjeta, igual que en Pagos.
+const _guardarPago = id => cambio => updateDoc(doc(db, 'pedidos', id), cambio);
+window.pagoSiLlego = (id, b) => { const p = _pedidos.find(x => x.id === id); if (p) TTCobros.siLlego(p, miNombre || miId, b, _guardarPago(id)); };
+window.pagoNoHaLlegado = (id, b) => { const p = _pedidos.find(x => x.id === id); if (p) TTCobros.noLlego(p, b, _guardarPago(id)); };
 
 window.anotarWA = id => updateDoc(doc(db, 'pedidos', id), TTComprobante.marca(miNombre || miId)).catch(() => {});
 
