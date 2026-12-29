@@ -42,7 +42,7 @@
     // ── Para todos ──
     ['*', /\b(?:microfono|escuch\w+|oyes?|oye\s+la|voz|no\s+me\s+entiend\w+|hablar)\b/, 'Toca el micrófono naranja y espera a que diga «Te escucho». Si no te oigo, revisa que el navegador tenga permiso del micrófono y que no estés en una llamada, porque la llamada lo ocupa. También me puedes escribir.'],
     ['*', /\b(?:internet|conexion|senal|lent[ao]|trab\w+|atoro|no\s+carga|version\s+vieja|actualiz\w+\s+la\s+app)\b/, 'Revisa tu internet, cierra la app por completo y ábrela otra vez: así también carga la versión más nueva. Si una orden no se pudo guardar, sigue en el carrito.'],
-    ['*', /\b(?:ubicacion|gps)\b/, 'Dale permiso de ubicación al navegador cuando lo pida. Si no se puede, dime la dirección con número y calle.']
+    ['*', /\b(?:ubicacion|gps)\b/, 'En una orden a domicilio, el cliente toca «Mandar mi ubicación» y le da permiso a su navegador. También puede hacerlo después de mandar la orden. El repartidor la ve en su tarjeta con «Cómo llegar». Si no se puede, se dicta la dirección con número y calle.']
   ];
   var LISTA = { e: 'cobrar, confirmar pagos, cancelar una orden, los gastos, el corte de caja, las entregas o tu sesión', g: 'cobros, cancelaciones, cortes de todos, gastos, entregas, productos y precios, empleados o reportes', c: 'cómo ordenar, pagar, dejar propina, seguir tu orden, tu comprobante o cancelar' };
   function limpia(t) { return String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[¿?¡!,.;:"«»]+/g, ' ').replace(/\s+/g, ' ').trim(); }
