@@ -397,7 +397,7 @@ function telefonoDicho(t){
 }
 const direccionDicha = t => t.trim().replace(/^(?:es\s+|a\s+|en\s+)?(?:mi\s+direcci[oó]n\s+es|la\s+direcci[oó]n\s+es|es\s+en|vivo\s+en|a\s+la|en\s+la|en\s+el|al?)\s+/i, '').replace(/[<>]/g, ' ').replace(/[.\s]+$/, '').slice(0, 120);
 // Lo que NOVA lleva anotado del cierre de ESTA orden. Vive solo en la memoria de la página y se limpia al enviar.
-const nuevoM = () => ({serv:'', ubic:null, dir:'', pide:'', ubicando:false, gpsFallo:false, otraDir:false, turno:0, sinNombre:false, sinTel:false, dirVez:0, telVez:0, enviando:false, total:0, pago:'', cobrado:0, soloNombre:false, foto:'', fotoVista:false, otroTel:false});
+const nuevoM = () => ({serv:'', ubic:null, dir:'', pide:'', ubicando:false, gpsFallo:false, otraDir:false, turno:0, sinNombre:false, sinTel:false, dirVez:0, telVez:0, enviando:false, total:0, prop:false, propVez:0, pago:'', cobrado:0, soloNombre:false, foto:'', fotoVista:false, otroTel:false});
 let M = nuevoM();
 // Lo que la página ya sabe de la entrega: el empleado o el visitante lo eligió en la pantalla de inicio («Ordenar en
 // Tortumóvil» o «Domicilio»). Para el cliente con sesión la página solo SUPONE domicilio, así que NOVA sí pregunta.
@@ -444,6 +444,30 @@ function totalFinal(){
     return window.calcularTotales(c.items, {descuento:aj.descuento, descuentoTipo:aj.descuentoTipo, propina:aj.propina, propinaTipo:aj.propinaTipo}).total; } } catch (e) {}
   return total();
 }
+// ── Propina: una sola pregunta, antes de escoger cómo se paga. En el mostrador no se pregunta. ──
+const ajustesDe = id => ((window._ajustesDinero = window._ajustesDinero || {})[id] = {descuento:0, descuentoTipo:'porcentaje', descuentoMotivo:'', propina:0, propinaTipo:'porcentaje', ...window._ajustesDinero[id]});
+const ajustes = () => (window._ajustesDinero && window._ajustesDinero[cuenta().id]) || {};
+function cuantaPropina(pct){
+  try { const aj = ajustes(); return window.calcularTotales(cuenta().items, {descuento:aj.descuento, descuentoTipo:aj.descuentoTipo, propina:pct == null ? aj.propina : pct, propinaTipo:pct == null ? aj.propinaTipo : 'porcentaje'}).propina; } catch (e) { return 0; }
+}
+function ponerPropina(v, tipo){
+  Object.assign(ajustesDe(cuenta().id), {propina:v || 0, propinaTipo:tipo || 'porcentaje'}); M.prop = true;
+  try { if (window.actualizarDesglose) window.actualizarDesglose(); } catch (e) {}
+}
+const PROPINAS = [10, 15, 20], NUM_P = {diez:10, quince:15, dieciocho:18, veinte:20, veinticinco:25, uno:1, un:1, dos:2, tres:3, cuatro:4, cinco:5, seis:6, siete:7, ocho:8, nueve:9, ten:10, fifteen:15, twenty:20};
+// «Quince», «10 por ciento», «ponle 5 dólares», «sin propina». null: no se habló de cuánto.
+function propinaDicha(texto){
+  const t = String(texto).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[¿?¡!,;]+/g, ' ').replace(/\.(?!\d)/g, ' ').replace(/\s+/g, ' ').trim();
+  if (/^(?:no+|nop|nel|nada|cero|ninguna|asi)(?:\s+(?:gracias|por ahora|esta bien|quiero|deseo))*$/.test(t) || /\b(?:sin|no|quita\w*|borra\w*|cancela\w*)\b.*\bpropina\b/.test(t)) return {v:0};
+  const m = t.match(/\d+(?:\.\d{1,2})?/), p = t.split(' ').find(w => NUM_P[w]), n = m ? Number(m[0]) : p ? NUM_P[p] : 0;
+  if (!n) return null;
+  if (/%|por\s?ciento|percent/.test(t)) return n <= 100 ? {v:n, tipo:'porcentaje'} : null;
+  if (/\$|dolar|dollar|peso|buck/.test(t)) return n <= 200 ? {v:n, tipo:'fijo'} : null;
+  // Un número solo: 10, 15, 18, 20 y 25 son por ciento; uno más chico son dólares.
+  return !/^(?:(?:si|ok|pues|el|la|un|ponle|pon|dale|deja|dejo|de|propina|con|agrega\w*|mejor|cambia\w*|a|por favor|gracias)\s+)*(?:[\d.]+|[a-z]+)(?:\s+(?:de|propina|por favor|gracias|esta bien))*$/.test(t) ? null : [10, 15, 18, 20, 25].includes(n) ? {v:n, tipo:'porcentaje'} : n < 10 ? {v:n, tipo:'fijo'} : null;
+}
+const preguntaPropina = () => 'Son ' + money(totalFinal()) + '. ¿Quieres dejar propina para el equipo?';
+const faltaPropina = () => !M.prop && !enMostrador() && !(Number(ajustes().propina) > 0);
 // La orden en renglones juntos: «2 Original triple, sin cebolla».
 function resumen(){
   const g = new Map();
@@ -499,6 +523,7 @@ function cerrar(antes){
     if (!M.ubic && !M.dir) return pedirDestino(antes);
   }
   if (esCliente() ? !telCompleto() : (M.serv === 'domicilio' && !telefonoDeLaOrden() && !M.sinTel)){ M.pide = 'tel'; return decirNova(antes + '¿Y un teléfono de contacto, por favor?'); }
+  if (faltaPropina()){ M.pide = 'propina'; return decirNova(antes + preguntaPropina()); }
   if ((M.serv === 'aqui' || M.quierePagar && M.serv === 'llevar') && !M.pago){ M.pide = 'pago'; return decirNova(antes + preguntaPago()); }
   M.pide = 'confirma';
   // La orden completa se ve en pantalla (repasoEl); NOVA solo dice cuánto es y pregunta si está bien.
@@ -512,7 +537,9 @@ function cerrarInvitado(antes){
   if (dom){
     if (!M.ubic && !M.dir && !M.otraDir){ const u = ubicacionGuardada(); if (u){ M.ubic = u; M.dir = u.direccion || ''; } }
     if (!M.ubic && !M.dir) return pedirDestino(antes);
-  } else if (!M.pago){ M.pide = 'pago'; return decirNova(antes + preguntaPago()); }
+  }
+  if (faltaPropina()){ M.pide = 'propina'; return decirNova(antes + preguntaPropina()); }
+  if (!dom && !M.pago){ M.pide = 'pago'; return decirNova(antes + preguntaPago()); }
   const c = !M.otroTel && !telCompleto() && !M.sinTel && !nombreDeLaOrden() && conocidos()[0];
   if (c){ cuenta().telefono = c.tel; ponerNombre(c.nombre); antes += 'Qué gusto verte otra vez, ' + c.nombre + '. '; }
   const faltaTel = !telCompleto() && (dom || !M.sinTel), faltaNom = !nombreDeLaOrden() && !M.sinNombre;
@@ -794,6 +821,7 @@ window.addEventListener('tt:pedido-enviado', e => {
   const d = (e && e.detail) || {}, serv = M.serv || (d.tipo === 'domicilio' ? 'domicilio' : d.tipoServicio === 'Comer aquí' ? 'aqui' : 'llevar'), tot = M.total, metodo = M.pago === DESPUES ? '' : M.pago, cobrada = M.cobrado > 0 && M.cobrado === M.total;
   const conNova = !!M.enviando; // la mandó NOVA (y no el botón «Enviar» del carrito)
   if (FRENTE && d.id && window._clienteActivo && !hayStaff()) conocer(window._clienteActivo.telefono, window._clienteActivo.nombre);
+  window._ajustesDinero = {}; // la propina y el descuento eran de la orden que ya salió
   M = nuevoM(); ofrecio = ofreciendo = pideNota = false; pendientes = []; ultimos = []; ofrecida = null;
   if (d.id) guardarTomada(String(d.id));
   if (d.id) seguir({id:String(d.id), ticket:String(d.ticket || '').replace(/^#+/, ''), serv, total:tot, conNova, metodo, cobrada, deCliente:FRENTE || esCliente()});
@@ -847,7 +875,7 @@ function botonNueva(){
   enLimpio();
 }
 function enLimpio(){
-  cuenta().items.length = 0; pintarCarrito();
+  cuenta().items.length = 0; if (window._ajustesDinero) delete window._ajustesDinero[cuenta().id]; pintarCarrito();
   M = nuevoM(); ofrecio = ofreciendo = pideNota = false; pendientes = []; ultimos = []; ofrecida = null; tropiezos = 0; siguenOCierran = dudaQuita = false; chat = [];
   nuevaOrden(true);
 }
@@ -1154,6 +1182,21 @@ function procesar_(texto){
   if (pagoDicho(texto)) return;
   // Una orden nueva después de una ya entregada o cancelada: el aviso de la anterior se quita.
   if (sigo && terminado(sigo.estado)) dejarDeSeguir();
+  // Dudas y problemas de la app («¿cómo hago el corte?», «no me sale mi comprobante»): NOVA contesta y la orden sigue
+  // donde iba. Mientras pide un nombre o una dirección no, porque ahí todo es la respuesta.
+  if (window.TTAyuda && !M.ubicando && !['nombre', 'dir', 'tel'].includes(M.pide)){
+    const quien = !enMostrador() ? 'c' : hayGerente() ? 'g' : 'e', deProducto = catalogo().some(p => p.kw.test(limpio(texto)));
+    const a = deProducto ? '' : window.TTAyuda.responder(texto, quien) || window.TTAyuda.noSabe(texto, quien);
+    if (a){ tropiezos = 0; return decirNova(a); }
+  }
+  // «Quita la propina», «ponle 15 de propina», «cambia la propina»: en cualquier momento antes de mandarla.
+  if (M.pide !== 'propina' && !M.ubicando && cuenta().items.length && !pendientes.length && /\bpropina\b/.test(limpio(texto))){
+    const d = propinaDicha(texto);
+    if (!d){ M.pide = 'propina'; return decirNova('Claro. ¿Cuánto quieres dejar: 10, 15 o 20 por ciento?'); }
+    ponerPropina(d.v, d.tipo); const l = d.v ? 'Gracias. Quedan ' + money(cuantaPropina()) + ' de propina. ' : 'Listo, sin propina. ';
+    return M.pide && !M.soloNombre ? cerrar(l) : decirNova(l + sigue().trim());
+  }
+  if (M.pide === 'propina' && TERMINE.test(limpio(texto))){ ponerPropina(0); return cerrar(''); }
   // «Es todo» a media pregunta (teléfono, nombre, servicio…): se repite la pregunta; no es un nombre ni un «sí».
   if (M.pide && M.pide !== 'dir' && !M.soloNombre && TERMINE.test(limpio(texto))) return cerrar('');
   // Contestó «está bien», «nada» o «es todo» a «¿qué te quito?»: no se quita nada.
@@ -1186,6 +1229,20 @@ function procesar_(texto){
     M.pide = ''; M.soloNombre = false;
     if (n) ponerNombre(n); else M.sinNombre = true;
     return cerrar(n ? 'Gracias, ' + n + '. ' : 'Va sin nombre. ');
+  }
+  if (M.pide === 'propina'){
+    const t = limpio(texto), k = servicioDicho(t), p = pagoDichoEn(t);
+    if (k && k !== M.serv){ ponerServicio(k); return cerrar('Claro. '); }
+    // Contestó otra cosa que NOVA iba a preguntar después (cómo paga, sus datos): se entiende que no deja propina.
+    if (p && p !== DESPUES){ ponerPropina(0); M.pago = M.serv === 'domicilio' ? '' : p; return cerrar(''); }
+    if (telefonoDicho(texto).length === 10 && M.serv){ ponerPropina(0); M.pide = 'datos'; }
+    else {
+      const d = propinaDicha(texto);
+      if (d){ ponerPropina(d.v, d.tipo); return cerrar(d.v ? 'Gracias. ' : ''); }
+      if (CAT.some(q => q.kw.test(tn)) || notaDicha(texto).nota) M.pide = '';
+      else if (ES_SI.test(t) || !M.propVez){ M.propVez = 1; return decirNova('¿Cuánto quieres dejar: 10, 15 o 20 por ciento? Si no, di «sin propina».'); }
+      else { ponerPropina(0); return cerrar('Va sin propina. '); }
+    }
   }
   if (M.pide === 'datos'){
     const t = limpio(texto), p = pagoDichoEn(t);
@@ -1697,13 +1754,13 @@ function ponerFondo(texto, habia){
 function repasoEl(){
   const g = new Map();
   for (const i of cuenta().items){ const mods = (i.modificaciones || []).join(', '), k = [i.id, i.variante, i.nombre, mods].join('|'), x = g.get(k) || {n:0, m:0, i, mods}; x.n++; x.m += Number(i.precio) || 0; g.set(k, x); }
-  const sub = total(), fin = totalFinal(), fila = (a, b, c) => el('div', {class:'nvf-fila' + (c || '')}, el('span', {}, a), el('span', {}, b));
+  const sub = total(), fin = totalFinal(), prop = cuantaPropina(), fila = (a, b, c) => el('div', {class:'nvf-fila' + (c || '')}, el('span', {}, a), el('span', {}, b));
   const tel = String(telefonoDeLaOrden() || '').replace(/\D/g, '');
   const datos = [M.serv && [M.serv === 'domicilio' ? 'A domicilio' : ETIQUETA[M.serv], M.serv === 'domicilio' ? M.dir || 'Tu ubicación' : ''], nombreDeLaOrden() && ['A nombre de', nombreDeLaOrden()], tel.length >= 10 && ['Teléfono', 'termina en ' + tel.slice(-4)], M.pago && ['Pago', M.pago === DESPUES ? 'Cobrar después' : M.pago]].filter(Boolean);
   return el('div', {class:'nvf'}, el('div', {class:'nvf-t'}, el('h2', {}, 'Tu orden'), el('b', {}, money(fin))),
     [...g.values()].map(({n, m, i, mods}) => { const suelto = i.variante && (SUELTOS[i.id] || /^(?:bottle|sides?)\b/i.test(sinNumero(i.nombre))), nom = suelto ? sinPrecio(i.variante) : i.variante && (i.variantesDisp || []).length !== 1 ? conOpcion(sinNumero(i.nombre), i.variante) : sinNumero(i.nombre);
       return el('div', {class:'nvf-fila'}, el('span', {}, el('span', {}, n + ' × ' + nom), mods && el('small', {}, mods)), el('span', {}, money(m))); }),
-    fin !== sub && fila('Impuesto y ajustes', money(fin - sub), ' nvf-gris'), datos.map(([a, b]) => fila(a, b, ' nvf-gris')));
+    Math.abs(fin - sub - prop) > .004 && fila('Impuesto y ajustes', money(fin - sub - prop), ' nvf-gris'), prop > 0 && fila('Propina', money(prop), ' nvf-gris'), datos.map(([a, b]) => fila(a, b, ' nvf-gris')));
 }
 function pintarFondo(){
   const ver = FRENTE && abierta && !sigo_enAviso() && (M.ubicando || (M.pide && !M.soloNombre)) && cuenta().items.length;
@@ -1774,6 +1831,9 @@ function pintar(){
       M.pide === 'foto' && el('div', {class:'nvo-preg', role:'group', 'aria-label':'Foto de tu entrada'},
         [['Tomar foto', true], ['Elegir foto', false]].map(([t, cam]) => el('label', {class:'nvo-op nvo-foto'}, t, el('input', {type:'file', accept:'image/*', capture:cam ? 'environment' : false, 'aria-label':t, onchange:e => ponerFoto(e.target.files[0])}))),
         el('button', {type:'button', class:'nvo-op', onclick:() => { chat.push({q:'yo', t:'Sin foto'}); M.fotoVista = true; cerrar(''); }}, 'Sin foto')),
+      M.pide === 'propina' && el('div', {class:'nvo-preg nvo-prop', role:'group', 'aria-label':'Propina'},
+        el('button', {type:'button', class:'nvo-op', onclick:() => { chat.push({q:'yo', t:'Sin propina'}); ponerPropina(0); cerrar(''); }}, 'Sin propina'),
+        PROPINAS.map(n => el('button', {type:'button', class:'nvo-op', onclick:() => { chat.push({q:'yo', t:n + '% de propina'}); ponerPropina(n); cerrar('Gracias. '); }}, n + '%, ' + money(cuantaPropina(n))))),
       M.pide === 'pago' && el('div', {class:'nvo-preg', role:'group', 'aria-label':'Cómo se paga'},
         [...METODOS, ...(enMostrador() ? [DESPUES] : [])].map(k => { const t = k === DESPUES ? 'Cobrar después' : k; return el('button', {type:'button', class:'nvo-op', onclick:() => { chat.push({q:'yo', t}); M.pago = k; cerrar(''); }}, t); })),
       M.pide === 'confirma' && !FRENTE && el('div', {class:'nvo-repaso', role:'region', 'aria-label':'Tu orden'}, repasoEl()),
@@ -1871,6 +1931,7 @@ button.nvo-sello.nvo-flota{position:fixed;right:14px;bottom:88px;z-index:160;pad
 #nova-ordenar .nvo-pie{display:flex;gap:.45rem;padding:0 .75rem .7rem;flex-wrap:wrap}
 #nova-ordenar .nvo-chip{text-decoration:none;background:none;border:1px solid rgba(255,255,255,.18);border-radius:999px;color:#ddd;font-size:.8rem;padding:.35rem .75rem;cursor:pointer}
 body.nvo-abierta #guia-cliente{display:none!important}
+#nova-ordenar .nvo-prop .nvo-op{min-height:44px;flex:1 1 40%}
 #nova-ordenar .nvo-preg{display:flex;flex-wrap:wrap;gap:.4rem;padding:.5rem .75rem 0;align-items:center}
 #nova-ordenar .nvo-op{flex:1 1 auto;background:#2A2A2A;border:1px solid rgba(255,255,255,.18);border-radius:10px;color:#fff;font-weight:700;font-size:.86rem;padding:.6rem .6rem;cursor:pointer}
 #nova-ordenar .nvo-op.nvo-si{background:#FF5A00;border-color:#FF5A00}

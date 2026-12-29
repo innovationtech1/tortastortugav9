@@ -134,6 +134,7 @@
 </div>
 
 <script src="../js/estados.js?v=1788145000"></script>
+<script src="../js/cobros.js?v=9"></script>
 <script type="module">
 import { db } from '../js/firebase-config.js';
 import { collection, onSnapshot } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
@@ -143,16 +144,8 @@ function _esDomicilioVenta(p) {
     return String(p.tipoEntrega || '').toLowerCase().indexOf('domicilio') >= 0
         || String(p.tipo || '').toLowerCase() === 'domicilio';
 }
-function esVentaValida(p) {
-    if (/cancel/i.test(String(p.estado || ''))) return false; // una cancelada no es venta
-    var pagada = p.estadoPago === 'Pagado';
-    if (!pagada) return false;
-    if (_esDomicilioVenta(p)) {
-        return !!p.repartidorId;
-    } else {
-        return TTEstados.estaEntregado(p.estado);
-    }
-}
+// Venta = orden cobrada y no cancelada, en el día en que se cobró: la misma cuenta que el corte de caja y Reportes.
+function esVentaValida(p) { return TTCobros.cobrada(p) && !TTCobros.esPrueba(p); }
 function tsDe(p) {
     if (p.creado && p.creado.seconds) return new Date(p.creado.seconds*1000);
     if (p.tomadaEn) return new Date(p.tomadaEn);
@@ -161,6 +154,8 @@ function tsDe(p) {
     if (p.tiempos && p.tiempos.recibida) return new Date(p.tiempos.recibida);
     return null;
 }
+// Lo vendido, sin la propina (esa es del equipo).
+function _venta(p) { return Math.max(0, _num(p) - (Number(p.desglose && p.desglose.propina) || 0)); }
 function _num(p) {
     return Number(p.totalNum) || parseFloat(String(p.total||'').replace(/[^0-9.]/g,'')) || 0;
 }
@@ -183,7 +178,7 @@ document.getElementById('dash-fecha').textContent = _fechaBonita();
 
 // ── Calcular métricas del día ──
 function _calcular(pedidos) {
-    var hoy = pedidos.filter(function(p){ return esHoy(tsDe(p)) && !p.archivado && p.prueba !== true; }); // sin las órdenes de prueba de NOVA
+    var hoy = pedidos.filter(function(p){ return esHoy(tsDe(p)) && p.prueba !== true && !/cancel/i.test(String(p.estado || '')); }); // sin las órdenes de prueba de NOVA
 
     var ventasTotal = 0;
     var numVentas = 0;
@@ -197,11 +192,6 @@ function _calcular(pedidos) {
         var claveEst = TTEstados.normalizar(p.estado);
         var entregado = TTEstados.estaEntregado(p.estado);
 
-        // Ventas válidas (pagadas y completadas)
-        if (esVentaValida(p)) {
-            ventasTotal += _num(p);
-            numVentas++;
-        }
 
         // Entregados
         if (entregado) entregados++;
@@ -221,17 +211,20 @@ function _calcular(pedidos) {
         if (p.esOrdenProgramada || claveEst === 'PROGRAMADO') programadas++;
     });
 
+    pedidos.forEach(function(p){
+        if (esVentaValida(p) && esHoy(TTCobros.fecha(p))) { ventasTotal += _venta(p); numVentas++; }
+    });
     var ticketProm = numVentas > 0 ? (ventasTotal / numVentas) : 0;
 
     // Pintar
-    document.getElementById('m-ventas').textContent = '$' + ventasTotal.toFixed(0);
+    document.getElementById('m-ventas').textContent = '$' + ventasTotal.toFixed(2);
     document.getElementById('m-pedidos').textContent = hoy.length;
     document.getElementById('m-entregados').textContent = entregados;
-    document.getElementById('m-efectivo').textContent = '$' + efectivoCobrar.toFixed(0);
+    document.getElementById('m-efectivo').textContent = '$' + efectivoCobrar.toFixed(2);
     document.getElementById('m-cocina').textContent = enCocina;
     document.getElementById('m-ruta').textContent = enRuta;
     document.getElementById('m-programadas').textContent = programadas;
-    document.getElementById('m-ticket').textContent = '$' + ticketProm.toFixed(0);
+    document.getElementById('m-ticket').textContent = '$' + ticketProm.toFixed(2);
 
     document.getElementById('dash-loading').style.display = 'none';
     document.getElementById('dash-contenido').style.display = 'block';
@@ -272,11 +265,11 @@ function _calcularGraficas(pedidos) {
     }
     pedidos.forEach(function(p){
         if (!esVentaValida(p)) return;
-        var f = tsDe(p);
+        var f = TTCobros.fecha(p);
         if (!f) return;
         dias.forEach(function(dia){
             if (f.getFullYear()===dia.fecha.getFullYear() && f.getMonth()===dia.fecha.getMonth() && f.getDate()===dia.fecha.getDate()) {
-                dia.valor += _num(p);
+                dia.valor += _venta(p);
             }
         });
     });
@@ -288,11 +281,11 @@ function _calcularGraficas(pedidos) {
         horas.push({ h: h, etiqueta: (h>12?h-12:h) + (h>=12?'pm':'am'), valor: 0 });
     }
     pedidos.forEach(function(p){
-        if (!esVentaValida(p) || !esHoy(tsDe(p))) return;
-        var f = tsDe(p);
+        if (!esVentaValida(p) || !esHoy(TTCobros.fecha(p))) return;
+        var f = TTCobros.fecha(p);
         if (!f) return;
         var hr = f.getHours();
-        horas.forEach(function(hora){ if (hora.h === hr) hora.valor += _num(p); });
+        horas.forEach(function(hora){ if (hora.h === hr) hora.valor += _venta(p); });
     });
     // Solo mostrar horas con ventas o el rango activo
     var horasConVenta = horas.filter(function(h){ return h.valor > 0; });
@@ -301,9 +294,9 @@ function _calcularGraficas(pedidos) {
     // 3. Ventas por zona (hoy)
     var zonasMap = {};
     pedidos.forEach(function(p){
-        if (!esVentaValida(p) || !esHoy(tsDe(p))) return;
+        if (!esVentaValida(p) || !esHoy(TTCobros.fecha(p))) return;
         var z = p.zonaEntregaNombre || p.zonaEntrega || 'Sin zona';
-        zonasMap[z] = (zonasMap[z] || 0) + _num(p);
+        zonasMap[z] = (zonasMap[z] || 0) + _venta(p);
     });
     var zonas = Object.keys(zonasMap).map(function(z){
         return { etiqueta: z.length > 8 ? z.slice(0,8) : z, valor: zonasMap[z] };
@@ -312,16 +305,16 @@ function _calcularGraficas(pedidos) {
 }
 
 // ── Escuchar pedidos en tiempo real ──
+// Las órdenes de hoy y las que ya se guardaron en Ventas, sin contar dos veces ninguna.
+var _peds = null, _vts = [];
+function _pintarTodo() { if (!_peds) return; var l = TTCobros.juntar(_peds, _vts); _calcular(l); _calcularGraficas(l); }
+function _lista(snap) { var l = []; snap.forEach(function(d){ var x = d.data(); x.id = d.id; l.push(x); }); return l; }
+onSnapshot(collection(db, 'ventas'), function(snap){ _vts = _lista(snap); _pintarTodo(); }, function(e){ console.warn('Ventas cerradas:', e); });
 onSnapshot(collection(db, 'pedidos'), function(snap){
-    var pedidos = [];
-    snap.forEach(function(doc){
-        var d = doc.data(); d.id = doc.id; pedidos.push(d);
-    });
-    _calcular(pedidos);
-    _calcularGraficas(pedidos);
+    _peds = _lista(snap); _pintarTodo();
 }, function(err){
     console.error('Error dashboard:', err);
-    document.getElementById('dash-loading').textContent = 'No se pudieron cargar los datos. Revisa tu conexión.';
+    document.getElementById('dash-loading').textContent = 'No se pudieron leer las ventas. Sal y vuelve a entrar con tu PIN, o revisa tu conexión.';
 });
 </script>
 <script src="../js/salir.js?v=1"></script>

@@ -815,8 +815,11 @@ function renderResumenCajero(cs, turno, cob) {
             statCard('🧾', 'Órdenes cobradas', cob ? cob.mios.n : 0, '#3B82F6') +
             (cob ? cob.mios.metodos.map(function (m) { return statCard(TTCobros.icono(m.nombre), TTCobros.limpio(m.nombre), '$' + m.total.toFixed(2), color[m.nombre] || '#ccc'); }).join('') : '') +
             statCard('💰', 'Total cobrado', '$' + (cob ? cob.mios.total : 0).toFixed(2), '#FF5A00') +
+            (cob && cob.mios.propinas ? statCard('🙌', 'De eso, propinas', '$' + cob.mios.propinas.toFixed(2), '#25D366') : '') +
+            (cob && cob.gastos.total ? statCard('🧾', 'Gastos', '-$' + cob.gastos.total.toFixed(2), '#FF9B8F') : '') +
             statCard('🏦', 'Efectivo en caja', '$' + (cob ? cob.esperado : fondoInicial).toFixed(2), '#F59E0B') +
         '</div>' +
+        (turno ? gastosHTML(turno) : '') +
         (cob && cob.devuelto.n ? '<div class="caj-dev" style="font-size:.82rem;color:#FFD166;text-align:center;margin-bottom:.6rem;">Regresaste $' + cob.devuelto.total.toFixed(2) + ' en efectivo por órdenes canceladas. Ya está descontado.</div>' : '') +
         (cob && cob.otros.n ? '<div style="font-size:.75rem;color:#aaa;text-align:center;margin-bottom:.6rem;">Otras personas cobraron $' + cob.otros.total.toFixed(2) + ' en este turno. No está sumado aquí.</div>' : '') +
         (inicio ? '<div style="font-size:.75rem;color:#888;text-align:center;margin-bottom:.75rem;">Turno iniciado: ' + inicio.toLocaleTimeString('es-MX', {hour:'2-digit',minute:'2-digit'}) + '</div>' : '') +
@@ -825,6 +828,52 @@ function renderResumenCajero(cs, turno, cob) {
             : '<button onclick="abrirAsignarFondo()" style="width:100%;padding:.78rem;background:linear-gradient(135deg,#25D366,#18a849);color:#fff;border:none;border-radius:11px;font-family:inherit;font-size:.9rem;font-weight:800;cursor:pointer;margin-bottom:.5rem;">💵 Asignar Fondo e Iniciar Turno</button>'
         ) +
         '<button onclick="cerrarSesionCajero()" style="width:100%;padding:.65rem;background:transparent;border:1px solid rgba(255,68,68,.3);color:#FF4444;border-radius:11px;font-family:inherit;font-size:.85rem;cursor:pointer;">Cerrar sesión</button>';
+}
+
+// ── Gastos pagados con el efectivo de la caja: hielo, gasolina u otra cosa escrita a mano. Se restan del corte.
+var _gastoAbierto = '';
+function gastosHTML(turno) {
+    var L = TTCobros.limpio, g = TTCobros.gastos(turno), otro = _gastoAbierto === 'Otros';
+    var campo = 'box-sizing:border-box;width:100%;min-height:46px;padding:.4rem .7rem;border-radius:10px;border:1px solid rgba(255,255,255,.35);background:#111;color:#fff;font:inherit;font-size:16px;';
+    return '<section class="caj-gastos" style="border:1px solid rgba(255,255,255,.12);border-radius:12px;padding:.8rem;margin-bottom:.75rem;">' +
+        '<h3 style="margin:0 0 .5rem;font-size:.92rem;color:#fff;">Gastos de la caja</h3>' +
+        g.lista.map(function (x) {
+            return '<div class="caj-gasto" style="display:flex;align-items:center;gap:.6rem;font-size:.88rem;color:#ddd;min-height:44px;"><span style="flex:1;min-width:0;overflow-wrap:anywhere;">' + L(x.concepto) + '</span><strong style="color:#FF9B8F;">-$' + x.monto.toFixed(2) + '</strong>' +
+                (/^\w+$/.test(x.id) ? '<button type="button" aria-label="Quitar ' + L(x.concepto) + '" onclick="quitarGasto(\'' + x.id + '\',this)" style="min-height:44px;padding:0 .7rem;border-radius:10px;border:1px solid rgba(255,255,255,.25);background:transparent;color:#ccc;font:inherit;cursor:pointer;">Quitar</button>' : '') + '</div>';
+        }).join('') +
+        '<div style="display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem;margin-top:.4rem;">' + ['Hielo', 'Gasolina', 'Otros'].map(function (c) {
+            var on = _gastoAbierto === c;
+            return '<button type="button" class="caj-g-btn" aria-pressed="' + on + '" onclick="abrirGasto(\'' + c + '\')" style="min-height:46px;border-radius:10px;border:1px solid ' + (on ? '#FF5A00' : 'rgba(255,255,255,.25)') + ';background:' + (on ? 'rgba(255,90,0,.2)' : 'rgba(255,255,255,.05)') + ';color:#fff;font:inherit;font-size:.88rem;font-weight:700;cursor:pointer;">' + c + '</button>';
+        }).join('') + '</div>' +
+        (_gastoAbierto ? '<form novalidate onsubmit="guardarGasto(event)" style="display:grid;gap:.6rem;margin-top:.7rem;">' +
+            (otro ? '<label style="font-size:.82rem;color:#ccc;">¿En qué se gastó?<input id="gasto-que" type="text" maxlength="60" autocomplete="off" style="' + campo + '"></label>' : '') +
+            '<label style="font-size:.82rem;color:#ccc;">¿Cuánto' + (otro ? '' : ' se pagó de ' + _gastoAbierto.toLowerCase()) + '?<input id="gasto-monto" type="number" inputmode="decimal" min="0.01" step="0.01" placeholder="0.00" style="' + campo + '"></label>' +
+            '<p id="gasto-error" role="alert" style="margin:0;color:#FF9B8F;font-size:.85rem;font-weight:700;"></p>' +
+            '<button type="submit" style="min-height:46px;border:none;border-radius:10px;background:#FF5A00;color:#fff;font:inherit;font-weight:800;cursor:pointer;">Guardar gasto</button></form>' : '') +
+        '</section>';
+}
+function abrirGasto(c) {
+    _gastoAbierto = _gastoAbierto === c ? '' : c;
+    cargarPanelCajero().then(function () { var e = document.getElementById(c === 'Otros' ? 'gasto-que' : 'gasto-monto'); if (e) e.focus(); });
+}
+async function guardarGasto(ev) {
+    ev.preventDefault();
+    var id = sessionStorage.getItem('tt_turno_caja_id'), e = document.getElementById('gasto-error'), q = document.getElementById('gasto-que'), b = ev.target.querySelector('button[type=submit]');
+    var que = q ? q.value.trim().slice(0, 60) : _gastoAbierto, m = Math.round(parseFloat(document.getElementById('gasto-monto').value) * 100) / 100;
+    if (!que) { e.textContent = 'Escribe en qué se gastó.'; q.focus(); return; }
+    if (!(m > 0) || m > 9999) { e.textContent = 'Escribe cuánto se pagó.'; document.getElementById('gasto-monto').focus(); return; }
+    if (!id || b.disabled) return;
+    b.disabled = true;
+    try { await window._guardarGasto(id, { concepto: que, monto: m, en: new Date().toISOString(), por: (window._cajeroActivo || {}).nombre || '' }); }
+    catch (x) { b.disabled = false; e.textContent = 'No se pudo guardar. Revisa tu conexión e intenta otra vez.'; return; }
+    _gastoAbierto = ''; await cargarPanelCajero();
+}
+async function quitarGasto(gid, b) {
+    var id = sessionStorage.getItem('tt_turno_caja_id'); if (!id) return;
+    var ok = window.ttConfirm ? await window.ttConfirm('¿Quitar este gasto?') : confirm('¿Quitar este gasto?'); if (!ok) return;
+    b.disabled = true;
+    try { await window._quitarGasto(id, gid); } catch (x) { b.disabled = false; alert('No se pudo quitar. Revisa tu conexión.'); return; }
+    cargarPanelCajero();
 }
 
 function statCard(ico, label, val, color) {
@@ -911,8 +960,10 @@ async function hacerCorteCaja() {
         'Órdenes cobradas: ' + cob.mios.n,
         'Fondo inicial: $' + fondoInicial.toFixed(2)
     ].concat(cob.mios.metodos.map(function (m) { return m.nombre + ' (' + m.n + '): $' + m.total.toFixed(2); }), [
-        'TOTAL COBRADO: $' + cob.mios.total.toFixed(2),
-        '─── EFECTIVO ──────────────────',
+        'TOTAL COBRADO: $' + cob.mios.total.toFixed(2)
+    ], cob.mios.propinas ? ['  Ventas: $' + cob.mios.ventas.toFixed(2), '  Propinas: $' + cob.mios.propinas.toFixed(2)] : [], [
+        '─── EFECTIVO ──────────────────'
+    ], cob.gastos.lista.map(function (g) { return 'Gasto, ' + g.concepto + ': -$' + g.monto.toFixed(2); }), cob.gastos.lista.length > 1 ? ['TOTAL GASTOS: -$' + cob.gastos.total.toFixed(2)] : [], [
         'Debe haber en caja: $' + cob.esperado.toFixed(2)
     ], cob.devuelto.n ? ['Devuelto en efectivo: $' + cob.devuelto.total.toFixed(2) + ' (ya descontado)'] : [], cob.otros.n ? ['Cobrado por otras personas: $' + cob.otros.total.toFixed(2)] : [], cob.mios.pruebas ? ['Pagos de prueba sin sumar: ' + cob.mios.pruebas] : [], [
         '═══════════════════════════════'
@@ -931,7 +982,7 @@ async function hacerCorteCaja() {
 
     // Marcar turno como cerrado
     if (window._cerrarTurnoCaja) {
-        await window._cerrarTurnoCaja(turnoId, { fin: fin, estado: 'cerrado', reporte: reporte, totalEfectivo: cob.efectivo, totalCobrado: cob.mios.total, totalOrdenes: cob.mios.n, porMetodo: cob.mios.metodos, efectivoEsperado: cob.esperado });
+        await window._cerrarTurnoCaja(turnoId, { fin: fin, estado: 'cerrado', reporte: reporte, totalEfectivo: cob.efectivo, totalCobrado: cob.mios.total, totalOrdenes: cob.mios.n, porMetodo: cob.mios.metodos, efectivoEsperado: cob.esperado, totalGastos: cob.gastos.total, propinas: cob.mios.propinas });
     }
     sessionStorage.removeItem('tt_turno_caja_id');
 }
@@ -1131,6 +1182,7 @@ function resetCuentas() {
         cs.cuentas.push({ id: 1, nombre: 'Cuenta 1', items: [], color: '#FF5A00' });
         cs.activa   = 1;
         cs.counter  = 1;
+        window._ajustesDinero = {}; // la propina y el descuento son de la orden que ya salió, no de la siguiente
     }
     if (window.renderCuentasTabs) window.renderCuentasTabs();
     if (window.renderCartItems)   window.renderCartItems();
@@ -2242,7 +2294,7 @@ html { -webkit-text-size-adjust: 100%; }
                 <span class="pos-method-icon" style="background:#008CFF;">V</span>
                 <div class="pos-method-info">
                     <div class="pos-method-name">Venmo</div>
-                    <div class="pos-method-sub">@danielgomez580</div>
+                    <div class="pos-method-sub">@danielgomez1983</div>
                 </div>
                 <span class="pos-method-arrow">></span>
             </button>
@@ -2266,7 +2318,7 @@ html { -webkit-text-size-adjust: 100%; }
     </div>
 </div>
 
-<script type="module" src="js/app.js?v=1799300000"></script>
+<script type="module" src="js/app.js?v=1799400000"></script>
 <script>
 function editarItemCuenta(idx) {
     var cs = window._cuentasSys;
@@ -4555,9 +4607,10 @@ window.enviarTicketPOS = function() {
 };
 </script>
 <!-- NOVA toma la orden por voz y la mete en este mismo carrito. Sale para todos; en un aparato se apaga con ?nova=0 -->
-<script src="js/cobros.js?v=7" defer></script>
+<script src="js/cobros.js?v=9" defer></script>
 <script src="js/comprobante-img.js?v=1" defer></script>
 <script src="js/comprobante-wa.js?v=2" defer></script>
-<script src="js/nova-ordenar.js?v=25" defer></script>
+<script src="js/nova-ayuda.js?v=1" defer></script>
+<script src="js/nova-ordenar.js?v=26" defer></script>
 </body>
 </html>

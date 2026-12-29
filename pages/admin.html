@@ -613,7 +613,7 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
 </script>
 
 <script src="../js/estados.js?v=1788145000"></script>
-<script src="../js/cobros.js?v=7"></script>
+<script src="../js/cobros.js?v=9"></script>
 <script src="../js/cancelar.js?v=1"></script>
 <script src="../js/comprobante-img.js?v=1"></script>
 <script src="../js/comprobante-wa.js?v=2"></script>
@@ -1127,6 +1127,7 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
                     canceladoPor: p.canceladoPor || '',
                     canceladoMotivo: p.canceladoMotivo || '',
                     devuelto: p.devuelto || null,
+                    desglose: p.desglose || null,
                     folioStr: p.folioStr || '',
                     // ── Repartidor que hizo la entrega (delivery) ──
                     repartidorNombre: p.repartidorNombre || '',
@@ -1442,6 +1443,7 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
                 '<div class="corte-met" style="display:flex;justify-content:space-between;margin-bottom:.4rem;"><span>' + C.icono(m.nombre) + ' ' + C.limpio(m.nombre) +
                 ' <span style="color:var(--muted);">(' + m.n + ')</span></span> <strong style="color:#25D366;">$' + m.total.toFixed(2) + '</strong></div>').join('')
                 || '<div style="color:var(--muted);font-size:.82rem;">Sin cobros ese día</div>';
+            if (r.propinas) document.getElementById('corte-metodos').insertAdjacentHTML('beforeend', '<div class="corte-prop" style="border-top:1px solid var(--border);padding-top:.4rem;margin-top:.2rem;"><div style="display:flex;justify-content:space-between;"><span>Ventas</span><strong>$' + r.ventas.toFixed(2) + '</strong></div><div style="display:flex;justify-content:space-between;margin-top:.3rem;"><span>Propinas (del equipo)</span><strong>$' + r.propinas.toFixed(2) + '</strong></div></div>');
             setEl('corte-total-cobrado', '$' + totalCobrado.toFixed(2));
 
             // Por cajero
@@ -1472,7 +1474,7 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
                             '<div style="font-size:.75rem;color:var(--muted);margin-top:.2rem;">' +
                             'Inicio: ' + ini + ' · Fondo: $' + (t.fondoInicial||0).toFixed(2) +
                             c.mios.metodos.map(m => ' · ' + C.limpio(m.nombre) + ': $' + m.total.toFixed(2)).join('') +
-                            ' · ' + (c.devuelto.n ? 'Devuelto en efectivo: $' + c.devuelto.total.toFixed(2) + ' · ' : '') + 'Debe haber en caja: $' + c.esperado.toFixed(2) + (typeof t.efectivoContado === 'number' ? ' · Contado: $' + t.efectivoContado.toFixed(2) + (t.diferencia ? (t.diferencia > 0 ? ' (sobran $' : ' (faltan $') + Math.abs(t.diferencia).toFixed(2) + ')' : ' (cuadra)') : '') + '</div>' +
+                            ' · ' + (c.devuelto.n ? 'Devuelto en efectivo: $' + c.devuelto.total.toFixed(2) + ' · ' : '') + (c.mios.propinas ? 'Propinas: $' + c.mios.propinas.toFixed(2) + ' · ' : '') + c.gastos.lista.map(g => 'Gasto, ' + C.limpio(g.concepto) + ': $' + g.monto.toFixed(2) + ' · ').join('') + 'Debe haber en caja: $' + c.esperado.toFixed(2) + (typeof t.efectivoContado === 'number' ? ' · Contado: $' + t.efectivoContado.toFixed(2) + (t.diferencia ? (t.diferencia > 0 ? ' (sobran $' : ' (faltan $') + Math.abs(t.diferencia).toFixed(2) + ')' : ' (cuadra)') : '') + '</div>' +
                         '</div>';
                     }).join('');
             }
@@ -1485,7 +1487,7 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
                     '<span style="color:var(--primary);font-weight:700;">$' + C.monto(p).toFixed(2) + '</span></div>').join('') || 'Sin órdenes cobradas';
             }
 
-            window._corteData = { fechaStr, totalOrdenes, totalCobrado, ticketProm, metodos: r.metodos, personas: r.personas, turnos };
+            window._corteData = { fechaStr, totalOrdenes, totalCobrado, ticketProm, metodos: r.metodos, personas: r.personas, propinas: r.propinas, ventas: r.ventas, turnos };
         };
 
 
@@ -1515,6 +1517,7 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
                 ...d.metodos.map(m => '  ' + m.nombre + ' (' + m.n + '): $' + m.total.toFixed(2)),
                 '  ─────────────────────────',
                 '  TOTAL:        $' + d.totalCobrado.toFixed(2),
+                ...(d.propinas ? ['  Ventas:       $' + d.ventas.toFixed(2), '  Propinas:     $' + d.propinas.toFixed(2)] : []),
                 '',
                 '  QUIÉN COBRÓ',
                 ...d.personas.map(q => '  ' + q.nombre + ': ' + q.n + ' órd. / $' + q.total.toFixed(2) + '\n    ' + q.metodos.map(m => m.nombre + ' $' + m.total.toFixed(2)).join(', ')),
