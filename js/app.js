@@ -402,7 +402,7 @@ async function guardarEnSheets(data) {
     } catch(e) {}
 }
 
-function mostrarConfirmacionTicket(ticketStr, nombreCliente, pedidoId, tipo, waUrl, ubicacionPrevia, itemsResumen, totalResumen) {
+function mostrarConfirmacionTicket(ticketStr, nombreCliente, pedidoId, tipo, waUrl, ubicacionPrevia, itemsResumen, totalResumen, envioResumen) {
     const ov = document.createElement('div');
     ov.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:99999;' +
         'display:flex;align-items:center;justify-content:center;padding:1rem;';
@@ -423,7 +423,7 @@ function mostrarConfirmacionTicket(ticketStr, nombreCliente, pedidoId, tipo, waU
             </div>
             ${itemsResumen ? `<div style="background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.1);border-radius:14px;padding:.9rem;margin-bottom:1rem;text-align:left;">
                 <div style="font-size:.72rem;color:#888;text-transform:uppercase;letter-spacing:.05em;margin-bottom:.5rem;">🛍️ Tu pedido</div>
-                ${(window.agruparItems ? window.agruparItems((itemsResumen||'').split(' | ').filter(Boolean).map(function(t){ return { nombre: t.replace(/ - \$[\d.]+$/, '').replace(/^\d+x?\s*/, ''), precio: 0, cantidad: (t.match(/^(\d+)x/) ? parseInt(t.match(/^(\d+)x/)[1]) : 1) }; })).map(function(g){ return '<div style=\'font-size:.85rem;color:#ddd;padding:.15rem 0;\'>• <b style=\'color:#FF7A33;\'>' + g.cantidad + '×</b> ' + g.nombre + '</div>'; }).join('') : (itemsResumen||'').split(' | ').filter(Boolean).map(function(t){ return '<div style=\'font-size:.85rem;color:#ddd;padding:.15rem 0;\'>• ' + t + '</div>'; }).join(''))}
+                ${(window.agruparItems ? window.agruparItems((itemsResumen||'').split(' | ').filter(Boolean).map(function(t){ return { nombre: t.replace(/ - \$[\d.]+$/, '').replace(/^\d+x?\s*/, ''), precio: 0, cantidad: (t.match(/^(\d+)x/) ? parseInt(t.match(/^(\d+)x/)[1]) : 1) }; })).map(function(g){ return '<div style=\'font-size:.85rem;color:#ddd;padding:.15rem 0;\'>• <b style=\'color:#FF7A33;\'>' + g.cantidad + '×</b> ' + g.nombre + '</div>'; }).join('') : (itemsResumen||'').split(' | ').filter(Boolean).map(function(t){ return '<div style=\'font-size:.85rem;color:#ddd;padding:.15rem 0;\'>• ' + t + '</div>'; }).join(''))}${envioResumen ? `<div style="font-size:.85rem;color:#ddd;padding:.15rem 0;">• Envío a domicilio: $${envioResumen.toFixed(2)}</div>` : ''}
                 ${totalResumen ? `<div style="border-top:1px solid rgba(255,255,255,.1);margin-top:.5rem;padding-top:.5rem;display:flex;justify-content:space-between;font-weight:800;"><span style="color:#fff;">Total</span><span style="color:#25D366;">$${Number(totalResumen).toFixed(2)}</span></div>` : ''}
             </div>`
             : `<div style="font-size:.78rem;color:#888;margin-bottom:1.2rem;">Guarda tu número de orden para seguir el estado de tu pedido.</div>`}
@@ -1629,6 +1629,11 @@ window.enviarTodasLasCuentas = async function() {
         }
     });
 
+    // A domicilio, el envío va en el total desde ahora. (Si se está tomando una solicitud de tortumóvil, ya trae el suyo.)
+    var haySolicitud = !!(window._solicitudActiva || sessionStorage.getItem('tt_solicitud_activa'));
+    var envioGen = (tipo === 'domicilio' && !haySolicitud) ? window.TT_ENVIO : 0;
+    totalGen = Math.round((totalGen + envioGen) * 100) / 100;
+
     // Construir itemsData (array) que cocina espera
     const itemsData = [];
     CS.cuentas.forEach(c => {
@@ -1685,8 +1690,10 @@ window.enviarTodasLasCuentas = async function() {
             impuesto:  Math.round(impuestoGen*100)/100,
             impuestoTasa: (window._POS_CONFIG ? window._POS_CONFIG.impuestoTasa : 0),
             propina:   Math.round(propinaGen*100)/100,
+            ...(envioGen ? { envio: envioGen } : {}),
             total:     Math.round(totalGen*100)/100,
         },
+        ...(envioGen ? { cargoServicio: envioGen } : {}),
         cajeroId:     (window._cajeroActivo ? window._cajeroActivo.id : 'directo'),
         cajeroNombre: (window._cajeroActivo ? window._cajeroActivo.nombre : 'Sistema'),
         cajeroRol:    (window._cajeroActivo ? window._cajeroActivo.rol : ''),
@@ -1794,6 +1801,7 @@ window.enviarTodasLasCuentas = async function() {
             '📋 *Orden:*',
             itemsStr.split(' | ').join('\n'),
             '',
+            (envioGen ? '🛵 *Envío:* $' + envioGen.toFixed(2) : ''),
             '💰 *Total: $' + totalGen.toFixed(2) + '*',
             '━━━━━━━━━━━━━━━━━━━━',
             '✅ Pedido enviado desde TortasTortuga.com'
@@ -1803,7 +1811,7 @@ window.enviarTodasLasCuentas = async function() {
         // Confirmación en pantalla: pasa la URL de WhatsApp y el tipo para
         // que el modal decida si habilita el botón de una vez (pickup) o
         // solo tras compartir ubicación (domicilio).
-        mostrarConfirmacionTicket(ticket, nombre, result ? result.id : null, tipo, waUrl, data.ubicacionCliente || null, itemsStr, totalGen);
+        mostrarConfirmacionTicket(ticket, nombre, result ? result.id : null, tipo, waUrl, data.ubicacionCliente || null, itemsStr, totalGen, envioGen);
         // Aviso para quien quiera seguir este pedido en vivo (lo usa NOVA): la orden ya quedó guardada.
         try { window.dispatchEvent(new CustomEvent('tt:pedido-enviado', { detail: { id: result ? result.id : null, ticket: ticket, tipo: tipo, tipoServicio: tipoServ } })); } catch (e2) {}
     } catch (e) {
@@ -2505,6 +2513,19 @@ window._POS_CONFIG = {
 };
 
 // Calcula el desglose completo de una cuenta
+// Envío de una orden a domicilio: se suma desde que se hace la orden, para que el cliente pague completo.
+window.TT_ENVIO = 5;
+function _envioDe(c) {
+    var nova = window._novaOrdenar && window._novaOrdenar.servicio ? window._novaOrdenar.servicio() : '';
+    if (nova) return nova === 'domicilio' ? window.TT_ENVIO : 0;
+    var cli = window._clienteActivo;
+    if (cli && !window._cajeroActivo) {
+        var tp = sessionStorage.getItem('tt_tipo_pedido') || localStorage.getItem('tt_tipo_pedido') || (window._entregaCarrito || {}).tipoPedido;
+        return (cli.invitado ? tp === 'domicilio' : tp !== 'pickup') ? window.TT_ENVIO : 0;
+    }
+    return c && c.tipoServicio === 'Domicilio' ? window.TT_ENVIO : 0;
+}
+
 window.calcularTotales = function(items, opciones) {
     opciones = opciones || {};
     var cfg = window._POS_CONFIG;
@@ -2607,7 +2628,10 @@ window.actualizarDesglose = function() {
     set('dsg-subtotal', window.fmtMoneda(t.subtotal));
     set('dsg-impuesto', window.fmtMoneda(t.impuesto));
     set('dsg-impuesto-label', window._POS_CONFIG.impuestoNombre + ' (' + (t.impuestoTasa*100).toFixed(2) + '%)');
-    set('cart-total-amount', window.fmtMoneda(t.total));
+    var envio = c.items.length ? _envioDe(c) : 0;
+    set('dsg-envio', window.fmtMoneda(envio));
+    show('dsg-row-envio', envio > 0);
+    set('cart-total-amount', window.fmtMoneda(t.total + envio));
 
     show('dsg-row-descuento', t.descuento > 0);
     if (t.descuento > 0) {
@@ -2897,7 +2921,7 @@ window.renderListaCompleta = function() {
             descuento: aj.descuento, descuentoTipo: aj.descuentoTipo,
             propina: aj.propina, propinaTipo: aj.propinaTipo,
         });
-        totEl.textContent = window.fmtMoneda(t.total);
+        totEl.textContent = window.fmtMoneda(t.total + (c.items.length ? _envioDe(c) : 0));
     }
 };
 

@@ -387,7 +387,8 @@ window.aceptarPedido = async function(id) {
     // Calcular tarifa sugerida por tiempo de llegada (usando el pedido de la lista actual)
     var pedidoLista = (_ultimaLista || []).find(function(x){ return x.id === id; });
     var cargoAplicar = null;
-    if (pedidoLista && pedidoLista.ubicacionCliente && pedidoLista.ubicacionCliente.lat) {
+    // Si la orden ya salió con su envío, el cliente ya vio (y quizá pagó) ese total: no se vuelve a cobrar ni se cambia.
+    if (!_envioIncluido(pedidoLista) && pedidoLista && pedidoLista.ubicacionCliente && pedidoLista.ubicacionCliente.lat) {
         var sugerida = tarifaSugerida(pedidoLista);
         if (sugerida === 'preguntar') {
             var resp = prompt('Este pedido está a más de 1 hora.\n¿Cuánto quieres cobrar de envío? (escribe solo el número, ej. 25)', '25');
@@ -423,7 +424,7 @@ window.aceptarPedido = async function(id) {
                 cambios.direccionLegible = pedidoLista._direccionLegible;
             }
             // Aplicar la tarifa de envío según el tiempo, ajustando el total
-            if (cargoAplicar != null) {
+            if (cargoAplicar != null && !_envioIncluido(p)) {
                 var totalProductos = Number(p.totalNum) || parseFloat(String(p.total||'').replace(/[^0-9.]/g,'')) || 0;
                 // Restar cargo previo si existía, para no duplicar
                 var cargoPrevio = Number(p.cargoServicio) || 0;
@@ -480,7 +481,9 @@ window._toggleFoto = function(pid) {
 };
 
 // Mostrar la tarifa sugerida según el tiempo de llegada
+function _envioIncluido(p) { return !!(p && p.desglose && Number(p.desglose.envio) > 0); }
 function _tarifaLinea(p) {
+    if (_envioIncluido(p)) return '<div class="pn-linea" style="color:#25D366;font-weight:700;">💵 Envío: $' + Number(p.desglose.envio).toFixed(2) + ', ya incluido en el total</div>';
     var tarifa = tarifaSugerida(p);
     if (tarifa == null) return '';
     if (tarifa === 'preguntar') {
