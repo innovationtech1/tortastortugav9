@@ -1479,6 +1479,8 @@ window.enviarCuentasSeparadas = async function(cuentas) {
 window.enviarTodasLasCuentas = async function() {
     const CS = window._cuentasSys;
     if (!CS) return;
+    const grande = window.ttPedidoGrande();
+    if (grande) { if (window.ttAlert) window.ttAlert(grande); else alert(grande); return; }
 
     // ── ENVÍO POR CUENTA SEPARADA (empleado con varias cuentas) ──
     // Si quien toma la orden es un empleado y hay 2+ cuentas con productos,
@@ -2521,6 +2523,14 @@ window._POS_CONFIG = {
 // Calcula el desglose completo de una cuenta
 // Envío de una orden a domicilio: se suma desde que se hace la orden, para que el cliente pague completo.
 window.TT_ENVIO = 5;
+// Pedidos grandes: con 10 tortas o más hay que llamar antes para programarlos. Los captura el personal, desde el menú.
+window.TT_GRANDE = 10;
+window.TT_GRANDE_AVISO = 'Para pedidos grandes, de 10 tortas o más, llámanos con anticipación al 210-867-8210 para programar tu pedido. Gracias.';
+window.ttPedidoGrande = function() {
+    if (window._cajeroActivo || !window._cuentasSys) return '';
+    var n = window._cuentasSys.cuentas.reduce(function(s, c) { return s + c.items.filter(function(i) { var k = String(i.categoria || '').toLowerCase(); return k ? k === 'tortas' : i.tipo === 'torta'; }).length; }, 0);
+    return n >= window.TT_GRANDE ? window.TT_GRANDE_AVISO : '';
+};
 function _envioDe(c) {
     var nova = window._novaOrdenar && window._novaOrdenar.servicio ? window._novaOrdenar.servicio() : '';
     if (nova) return nova === 'domicilio' ? window.TT_ENVIO : 0;

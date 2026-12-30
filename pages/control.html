@@ -40,6 +40,12 @@
     cursor: pointer; font-family: inherit; text-align: center; transition: all .15s;
   }
   .tab.activo { background: rgba(255,90,0,.15); border-color: var(--orange); color: var(--orange2); }
+  .filtros { display: flex; flex-wrap: wrap; gap: .5rem; padding: .3rem 1rem 1rem; }
+  .filtros .dias { display: flex; flex: 1 1 100%; gap: .4rem; }
+  .filtros button, .filtros input, .filtros select { min-height: 44px; border-radius: 10px; border: 1px solid rgba(255,255,255,.15); background: var(--surface); color: #ddd; font: inherit; font-size: .95rem; font-weight: 700; color-scheme: dark; }
+  .filtros button { flex: 1; cursor: pointer; } .filtros input, .filtros select { flex: 1 1 9rem; min-width: 0; padding: 0 .7rem; }
+  .filtros button[aria-pressed=true], .filtros .usa { border-color: var(--orange); background: rgba(255,90,0,.15); color: #fff; }
+  .filtros :focus-visible { outline: 3px solid #FFD166; outline-offset: 2px; }
   .resumen-global {
     display: flex; gap: .6rem; padding: 0 1rem 1rem 1rem; flex-wrap: wrap;
   }
@@ -82,7 +88,7 @@
   .orden .o-quien { font-size: .82rem; color: #ccc; margin-top: .15rem; overflow-wrap: anywhere; }
   .orden .o-detalle { font-size: .8rem; color: var(--muted); margin-top: .15rem; }
   .orden .o-total { font-size: .95rem; font-weight: 800; color: var(--green); flex-shrink: 0; }
-  .badge { font-size: .62rem; font-weight: 800; padding: .12rem .4rem; border-radius: 7px; white-space: nowrap; }
+  .badge { font-size: .78rem; font-weight: 800; padding: .12rem .4rem; border-radius: 7px; white-space: nowrap; }
   .vacio { text-align: center; color: var(--muted); padding: 3rem 1rem; }
   .vacio .emo { font-size: 2.5rem; margin-bottom: .6rem; }
 </style>
@@ -99,6 +105,12 @@
   <button class="tab" id="tab-zona" onclick="cambiarVista('zona')">📍 Por Zona</button>
 </div>
 
+<div class="filtros">
+  <div class="dias" role="group" aria-label="Día"><button type="button" data-dia="hoy">Hoy</button><button type="button" data-dia="ayer">Ayer</button><button type="button" data-dia="semana">7 días</button><button type="button" data-dia="todo" aria-pressed="true">Todas</button></div>
+  <input type="date" id="f-fecha" aria-label="Un día en especial">
+  <select id="f-rep" aria-label="Repartidor"><option value="">Todos los repartidores</option></select>
+</div>
+
 <div class="resumen-global" id="resumen-global"></div>
 
 <div id="contenido">
@@ -106,6 +118,7 @@
 </div>
 
 <script src="../js/estados.js?v=1788145000"></script>
+<script src="../js/cobros.js?v=10"></script>
 <script type="module">
 import { db } from '../js/firebase-config.js';
 import { collection, onSnapshot } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
@@ -131,10 +144,12 @@ function _estadoBadge(p) {
   if (k === 'EN_COCINA') return '<span class="badge" style="background:rgba(251,183,36,.15);color:#FBB724;">En prep.</span>';
   return '<span class="badge" style="background:rgba(91,155,255,.15);color:#5B9BFF;">Nuevo</span>';
 }
+// Con qué se pagó, o con qué dijo que va a pagar.
 function _pagoBadge(p) {
+  var con = p.metodoPagoReal || p.metodoPago ? ' con ' + _limpio(TTCobros.metodo(p)) : '';
   return p.estadoPago === 'Pagado'
-    ? '<span class="badge" style="background:rgba(37,211,102,.15);color:#25D366;">✅ Pagado</span>'
-    : '<span class="badge" style="background:rgba(244,67,54,.15);color:#F44336;">Por cobrar</span>';
+    ? '<span class="badge" style="background:rgba(37,211,102,.15);color:#25D366;">✅ Pagado' + con + (TTCobros.esPrueba(p) ? ' (prueba)' : '') + '</span>'
+    : '<span class="badge" style="background:rgba(244,67,54,.15);color:#FF7B6E;">Por cobrar' + con + '</span>';
 }
 
 function _limpio(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
@@ -154,6 +169,32 @@ function _quienes(p) {
   return l;
 }
 
+// ── Filtros: por día (cuando entró la orden) y por repartidor ──
+var _dia = 'todo', _rep = '';
+function _diaDe(n) { var d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - n); return d; }
+function _pasa(p) {
+  if (_rep && (_rep === '__sin' ? p.repartidorNombre : String(p.repartidorNombre || '').trim() !== _rep)) return false;
+  if (_dia === 'todo') return true;
+  var e = _entro(p); if (!e) return false;
+  if (_dia === 'hoy') return e >= _diaDe(0);
+  if (_dia === 'ayer') return e >= _diaDe(1) && e < _diaDe(0);
+  if (_dia === 'semana') return e >= _diaDe(6);
+  var d = new Date(_dia + 'T00:00:00'), f = new Date(d); f.setDate(f.getDate() + 1); return e >= d && e < f;
+}
+function _ponDia(d) {
+  _dia = d; var f = document.getElementById('f-fecha'), esFecha = /^\d/.test(d);
+  document.querySelectorAll('[data-dia]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.dia === d); });
+  if (!esFecha) f.value = ''; f.classList.toggle('usa', esFecha); render();
+}
+document.querySelectorAll('[data-dia]').forEach(function (b) { b.onclick = function () { _ponDia(b.dataset.dia); }; });
+document.getElementById('f-fecha').onchange = function () { _ponDia(this.value || 'todo'); };
+document.getElementById('f-rep').onchange = function () { _rep = this.value; this.classList.toggle('usa', !!_rep); render(); };
+function _pintaReps() {
+  var s = document.getElementById('f-rep'), n = {}; _pedidos.filter(_esActiva).forEach(function (p) { var x = String(p.repartidorNombre || '').trim(); if (x) n[x] = 1; });
+  var h = '<option value="">Todos los repartidores</option>' + Object.keys(n).sort().map(function (x) { return '<option>' + _limpio(x) + '</option>'; }).join('') + '<option value="__sin">Sin asignar</option>';
+  if (s._h !== h) { s._h = h; s.innerHTML = h; s.value = _rep; if (s.selectedIndex < 0) { s.value = _rep = ''; } }
+}
+
 window.cambiarVista = function(v) {
   _vista = v;
   document.getElementById('tab-rep').classList.toggle('activo', v === 'repartidor');
@@ -167,7 +208,8 @@ window.toggleGrupo = function(key) {
 };
 
 function render() {
-  var activas = _pedidos.filter(_esActiva);
+  _pintaReps();
+  var activas = _pedidos.filter(function (p) { return _esActiva(p) && _pasa(p); });
   // Resumen global
   var totalGlobal = activas.reduce(function(s,p){ return s + _num(p); }, 0);
   var numGlobal = activas.length;
@@ -196,7 +238,7 @@ function render() {
 
   var keys = Object.keys(grupos).sort(function(a,b){ return grupos[b].total - grupos[a].total; });
   if (!keys.length) {
-    document.getElementById('contenido').innerHTML = '<div class="vacio"><div class="emo">📭</div>No hay órdenes activas ahora.</div>';
+    document.getElementById('contenido').innerHTML = '<div class="vacio"><div class="emo">📭</div>' + (_rep || _dia !== 'todo' ? 'No hay órdenes con ese filtro.' : 'No hay órdenes activas ahora.') + '</div>';
     return;
   }
 

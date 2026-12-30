@@ -160,11 +160,9 @@ window.textoItemAgrupado = function(g, opts) {
                 ['💵', 'Pagos', _base() + 'pagos.html', false],
                 // Turno y corte de caja: para quien cobra, no para cocina ni reparto.
                 /cocin|chef|repart|driver/.test(rol) ? null : ['🏦', 'Mi caja', _raiz() + 'ordenar.html?caja=1', false],
-                ['🔔', 'Disponibles', _base() + 'disponibles.html', false],
-                ['🛵', 'Mis Rutas', _base() + 'mi-ruta.html', false],
+                ['🛵', 'Entregas', _base() + 'mi-ruta.html', false],
                 ['🗓️', 'Programar', _base() + 'programar.html', true],
                 ['🍳', 'Cocina', _base() + 'cocina.html', false],
-                ['📊', 'Reportes', _base() + 'reportes.html', true],
                 ['👥', 'Clientes', _base() + 'clientes.html', true],
                 ['⚙️', 'Admin', _base() + 'admin.html', true],
                 ['📋', 'Control', _base() + 'control.html', true],
@@ -193,8 +191,8 @@ window.textoItemAgrupado = function(g, opts) {
             var caja = it[2].indexOf('caja=1') >= 0;
             if (destino === pagActual && !caja) return;
             var claseGerente = it[3] ? ' pb-nav-gerente' : '';
-            // Insignia de contador para "Disponibles"
-            var esBadge = it[2].indexOf('disponibles.html') >= 0;
+            // Insignia con las órdenes nuevas en «Entregas»
+            var esBadge = it[2].indexOf('mi-ruta.html') >= 0;
             var badgeHtml = esBadge
                 ? '<span id="pb-badge-disponibles" class="tt-badge-disp" style="display:none;position:absolute;top:2px;right:8px;' +
                   'background:#F44336;color:#fff;font-size:.62rem;font-weight:900;min-width:17px;height:17px;' +
@@ -247,8 +245,7 @@ window.textoItemAgrupado = function(g, opts) {
         var items = [
             ['🏬', 'Tienda',      _raiz() + 'ordenar.html',      false],
             ['🍳', 'Cocina',      _base() + 'cocina.html',       false],
-            ['🔔', 'Disponibles', _base() + 'disponibles.html',  true ],
-            ['🛵', 'Mi Ruta',     _base() + 'mi-ruta.html',      false],
+            ['🛵', 'Entregas',    _base() + 'mi-ruta.html',      true ],
         ];
         if (esGerente) items.push(['⚙️', 'Admin', _base() + 'admin.html', false]);
 

@@ -66,11 +66,11 @@ const MENU = [
   {id:'chips', c:'Botanas', n:'Chips', kw:/chips|papas/, v:[['Bag',2]]}
 ];
 const byId = id => MENU.find(p => p.id === id);
-const NUMS = {un:1,una:1,uno:1,one:1,a:1,dos:2,two:2,tres:3,three:3,cuatro:4,four:4,cinco:5,five:5,seis:6,six:6,siete:7,ocho:8,nueve:9,diez:10};
+const NUMS = {un:1,una:1,uno:1,one:1,a:1,dos:2,two:2,tres:3,three:3,cuatro:4,four:4,cinco:5,five:5,seis:6,six:6,siete:7,ocho:8,nueve:9,diez:10,once:11,doce:12,trece:13,catorce:14,quince:15,dieciseis:16,diecisiete:17,dieciocho:18,diecinueve:19,veinte:20,treinta:30,cuarenta:40,cincuenta:50,cien:100,ten:10,twelve:12,twenty:20};
 const norm = s => s.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9,.; ]/g,' ').replace(/\s+/g,' ').trim();
 
 
-const ING = '(?:tomate|jitomate|cebolla|aguacate|jalapenos?|chiles?|picante|lechuga|mayonesa|mayo|mostaza|queso|frijol(?:es)?|crema|repollo|pepinillos?|salsa|catsup|ketchup|sal|pina|hielo|chamoy|tajin|limon|onions?|tomato|avocado|lettuce|cheese|beans|ice)';
+const ING = '(?:tomate|jitomate|cebolla|aguacate|jalapenos?|chiles?|picante|lechuga|mayonesa|mayo|mostaza|queso(?!\\s+de\\s+puerco)|frijol(?:es)?|crema|repollo|pepinillos?|salsa|catsup|ketchup|sal|pina|hielo|chamoy|tajin|limon|onions?|tomato|avocado|lettuce|cheese|beans|ice)';
 const NOTAS = [
   new RegExp('\\b(?:sin|con poc[oa]|poc[oa]|con much[oa]|much[oa]|con extra|extra|no|without|light|extra)\\s+' + ING + '(?:\\s*(?:,|y|ni|o|and|or)?\\s*(?:sin\\s+|ni\\s+)?' + ING + ')*', 'g'),
   /\bcon todo\b|\bwith everything\b/g,
@@ -79,9 +79,11 @@ const NOTAS = [
   new RegExp('\\b(?:(?:la|el|los|las)\\s+)?' + ING + '\\s+aparte\\b', 'g'),
 ];
 const COMO_VIENE = /^(?:si|no|nada|asi|asi nomas|asi esta bien|normal|completa|como viene|como venga|todo|con todo|no gracias|yes|normal)$/;
+// «Quítale la cebolla» es lo mismo que «sin cebolla».
 // {nota, resto}: lo que es nota y lo que queda de la frase sin ella.
+const conSin = texto => (' ' + norm(texto) + ' ').replace(new RegExp('\\bquita(?:le|me|r)?\\s+(?:(?:la|el|los|las)\\s+)?(?=' + ING + '\\b)', 'g'), 'sin ');
 function notaDicha(texto){
-  let t = (' ' + norm(texto) + ' ').replace(new RegExp('\\bquita(?:le|me|r)?\\s+(?:(?:la|el|los|las)\\s+)?(?=' + ING + '\\b)', 'g'), 'sin '); const partes = [];
+  let t = conSin(texto); const partes = [];
   for (const re of NOTAS) t = t.replace(re, m => { partes.push(m.trim().replace(/^no\s+/, 'sin ').replace(/^without\s+/, 'sin ')); return ' , '; });
   const resto = t.replace(/\b(?:la quiero|lo quiero|las quiero|que sea|que venga|por favor|porfa|please)\b/g, ' ').replace(/(?:\s*[,.;]\s*|\s+(?:y|and|pero)\s+)+/g, ' , ').replace(/^[\s,]+|[\s,]+$/g, '').replace(/\s+/g, ' ');
   const ACENTOS = {jalapeno:'jalapeño', jalapenos:'jalapeños', pina:'piña', limon:'limón', tajin:'tajín'};
@@ -94,7 +96,7 @@ const NEGOCIO = {
   horario:'Abrimos de lunes a sábado, de 10 de la mañana a 6 de la tarde.',
   telefono:'Nuestro teléfono es 210-TORTA-10, o sea 210-867-8210.',
   zona:'Atendemos en el área de San Antonio, Texas.',
-  catering:'Sí, hacemos catering en el área de San Antonio. Hay que agendar la orden con al menos 60 minutos de anticipación.',
+  catering:'Sí, hacemos catering en el área de San Antonio. Para pedidos de 10 tortas o más, llámanos con anticipación al 210-867-8210 para programarlo.',
   envio:'Sí, entregamos a domicilio en el área de San Antonio. Para órdenes agendadas el mínimo es de 30 dólares con 5 de envío, y el envío es gratis desde 60 dólares.',
   combos:'Sí. Todos los combos de torta incluyen soda en lata y chips, y La Special Double T trae 2 sodas. La torta sola, sin combo, cuesta un dólar menos.',
   extras:'De extras hay: pan de torta $3.50, 6 camarones $5.00, 1 camarón $1.00, una rebanada extra de carne $1.00, chips $2.00 y salsa o jalapeño extra $0.50. Por ahora los extras los agrega y cobra el personal en mostrador.',
@@ -213,20 +215,77 @@ function opcion(p, txt){
   const o = p.v.map((v, k) => k).sort((a, b) => p.v[b].precio - p.v[a].precio);
   return t === 'g' ? o[0] : t === 's' ? o[o.length - 1] : o.length === 3 ? o[1] : null;
 }
-// Lo que se pidió en una frase: [{p, qty, vi}] (vi = null si falta decir la opción).
-function interpretar(texto, CAT){
-  const out = [];
-  for (const seg of norm(texto).split(/\s*(?:[,.;]| y | and | tambien | mas )\s*/).filter(Boolean)){
-    let p = null, m = null;
-    for (const cand of CAT){ m = seg.match(cand.kw); if (m){ p = cand; break; } }
-    // «Una de pavo, por favor, doble»: la opción dicha aparte es de lo último que pidió.
-    if (!p && out.length && out[out.length - 1].p && out[out.length - 1].vi == null && seg.split(' ').length <= 3){ const vi = opcion(out[out.length - 1].p, seg); if (vi != null){ out[out.length - 1].vi = vi; continue; } }
-    if (!p){ if (/^(?:quiero |dame |me das |ponme |agrega )?(?:un|una|unos|unas|uno|dos|tres|cuatro|cinco|seis|\d+)\b/.test(seg)) out.push({falta:seg.replace(/^(?:quiero|dame|me das|ponme|agrega)\s+/, '')}); continue; }
-    const antes = seg.slice(0, m.index).trim().split(' ').reverse();
-    let qty = 1;
-    for (const w of antes){ if (NUMS[w]){ qty = NUMS[w]; break; } if (/^\d+$/.test(w)){ qty = Math.min(+w, 20); break; } }
-    out.push({p, qty, vi:opcion(p, seg.slice(m.index + m[0].length))});
-  }
+// Lo que se pidió en una frase: [{p, qty, vi, nota}] (vi = null si falta decir la opción). Se lee la frase completa y
+// cada tamaño y cada nota se queda con su torta: «una original y una de pavo, todas sencillas, solamente la de pavo sin
+// cebolla». «previos» son las que ya estaban esperando su tamaño: «todas sencillas» también las contesta.
+// Si dijo cuántas tortas son («van a ser tres tortas»), viene en «anuncia».
+const NUM_P_ = '(?:una?|uno|one|dos|two|tres|three|cuatro|four|cinco|five|seis|six|siete|ocho|nueve|diez|once|doce|trece|catorce|quince|diec\\w+|veinti?\\w*|treinta|cuarenta|cincuenta|cien|ten|twelve|twenty|\\d+)';
+const TODAS_ = new RegExp('\\b(?:tod[ao]s|ambas|cada\\s+una|l[ao]s\\s+' + NUM_P_ + ')\\b');
+const SALVO_ = /\b(?:menos|excepto|salvo)\b/, SOLO_ = /\b(?:solamente|solo|nomas|unicamente)\b/, ARTICULO_ = /\b(?:l[ao]s?|el)\b/;
+const PLURAL_ = /\b(?:sencillas|dobles|triples|grandes|medianas|chicas)\b/, TAMANO_ = /^(?:sencill|dobl|tripl|singl|doubl|grand|median|chic|large|small)/;
+const CABEZA_ = new RegExp('\\b(' + NUM_P_ + ')\\s+(?:tortas?|combos?)\\b');
+const cuantasDice = t => { for (const w of t.trim().split(' ').reverse()){ if (NUMS[w]) return NUMS[w]; if (/^veint/.test(w)) return 20; if (/^\d+$/.test(w)) return Math.min(+w, 500); } return 0; };
+const mismoP = (a, b) => a.id === b.id && a.n === b.n;
+const juntaNotas = l => { const u = [...new Set(l.filter(Boolean))], x = u.filter(n => n !== 'con todo'); return (x.length ? x : u).join(', ').slice(0, 80); };
+function interpretar(texto, CAT, previos){
+  const out = [], prev = previos || [], notas = [], producto = t => { for (const p of CAT){ const m = t.match(p.kw); if (m) return {p, m}; } return null; };
+  let t = conSin(texto).replace(/\b(?:una\s+)?media\s+docena(?:\s+de)?\b/g, '6').replace(/\b(?:una\s+)?docenas?(?:\s+de)?\b/g, '12');
+  for (const re of NOTAS) t = t.replace(re, m => { notas.push(notaDicha(m).nota); return ' , zq' + (notas.length - 1) + ' , '; });
+  // Sin comas (así escribe el micrófono): «una original doble una de pavo triple» se parte en cada «una…», «todas…», «solamente…».
+  const corta = new RegExp('\\b(?:(' + NUM_P_ + '|otr[ao]s?)|tod[ao]s|ambas|l[ao]s\\s+' + NUM_P_ + '|solamente|solo|nomas|unicamente|menos|excepto|salvo|pero)\\b', 'g');
+  const segs = t.split(/\s*(?:[,.;]| y | and | tambien | mas )\s*/).map(x => x.trim()).filter(Boolean).flatMap(seg => {
+    const l = []; let ini = 0, m; corta.lastIndex = 0;
+    while ((m = corta.exec(seg))){
+      const izq = seg.slice(ini, m.index), der = seg.slice(m.index);
+      if (!izq.trim() || !(producto(izq) || /\btortas?\b/.test(izq) || TODAS_.test(izq))) continue;
+      if (m[1] && (/\b(?:con|w|with|de|en|of|las|los|por)\s*$/.test(izq) || (!/^una?$/.test(m[1]) && /^\S+\s+(?:camaron|shrimp|rebanad|slice)/.test(der)) || !(producto(der) || CABEZA_.test(der)))) continue;
+      l.push(izq.trim()); ini = m.index;
+    }
+    return [...l, seg.slice(ini).trim()];
+  });
+  let con = [], todas = false, suelta = 0, luego = [], anuncia = 0, tam = '', deTodas = [];
+  const hay = () => [...prev, ...out.filter(x => x.p)], ultimo = () => { const l = hay(); return l[l.length - 1]; };
+  const esT = x => x.p.c === 'Tortas', pon = (x, n) => { (x.notas = x.notas || (x.nota ? [x.nota] : [])).push(n); };
+  const separa = (x, n) => { if (x.qty <= n) return x; x.qty -= n; const y = {...x, qty:n, notas:[...(x.notas || [])]}; const l = out.includes(x) ? out : prev; l.splice(l.indexOf(x) + 1, 0, y); return y; };
+  segs.forEach((seg, k) => {
+    const zq = seg.match(/^zq(\d+)$/);
+    if (zq){
+      const n = notas[+zq[1]]; if (!n) return;
+      const sig = segs.slice(k + 1).find(x => !/^zq/.test(x)), sigP = sig && producto(sig) && !cuantasDice(sig.slice(0, producto(sig).m.index));
+      if (suelta && sigP) return luego.push(n);                                   // «una sin cebolla de pavo»
+      if (suelta && ultimo()){ const x = separa(ultimo(), suelta); con = [x]; suelta = 0; return pon(x, n); } // «dos originales, una sin cebolla»
+      if (todas || (!hay().length && anuncia > 1)){ deTodas.push(n); return hay().filter(esT).forEach(x => pon(x, n)); }
+      if (!con.length) return luego.push(n);
+      return con.forEach(x => pon(!esT(x) && !/hielo|limon|chamoy|tajin|pepino/.test(n) && [...out].reverse().find(y => y.p && esT(y)) || x, n));
+    }
+    const d = producto(seg);
+    if (d){
+      const {p, m} = d, antes = seg.slice(0, m.index), dice = cuantasDice(antes), suyas = hay().filter(x => mismoP(x.p, p));
+      const vi = opcion(p, seg.slice(m.index + m[0].length)) ?? opcion(p, antes.split(' ').filter(w => TAMANO_.test(w)).join(' '));
+      // «Solamente la de pavo…», «menos la de pavo»: habla de una que ya pidió, no pide otra.
+      if (suyas.length && ((!dice && ARTICULO_.test(antes)) || SOLO_.test(antes) || SALVO_.test(antes))){
+        con = dice && dice < suyas[suyas.length - 1].qty ? [separa(suyas[suyas.length - 1], dice)] : suyas; todas = false; suelta = 0;
+        if (vi != null && p.v.length > 1) con.forEach(x => { x.vi = vi; });
+        if (SALVO_.test(antes)) con.forEach(x => { x.notas = (x.notas || []).filter(n => !deTodas.includes(n)); x.sinTodas = true; });
+        return;
+      }
+      const x = {p, qty:dice || suelta || 1, vi, notas:luego, deEsa:!dice && !suelta && ARTICULO_.test(antes)}; luego = []; suelta = 0; todas = false; out.push(x); con = [x]; return;
+    }
+    const cab = seg.match(CABEZA_);
+    if (cab && !TODAS_.test(seg)){ const n = cuantasDice(cab[1]); tam = tam || seg; if (n > 1) anuncia += n; else suelta = 1; return; }
+    if (TODAS_.test(seg)){ todas = true; suelta = 0; tam = seg; hay().forEach(x => { if (x.vi == null) x.vi = opcion(x.p, seg); }); return; }
+    // «Una de pavo, por favor, doble»: la opción dicha aparte es de la última; «sencillas», de todas las que falten.
+    const faltan = hay().filter(x => x.vi == null);
+    if (faltan.length && seg.split(' ').length <= 3){
+      const para = (PLURAL_.test(seg) ? faltan : [ultimo()]).filter(x => x.vi == null && opcion(x.p, seg) != null);
+      if (para.length) return para.forEach(x => { x.vi = opcion(x.p, seg); });
+    }
+    if (new RegExp('^(?:(?:la|el|y|quiero|dame)\\s+)*(?:' + NUM_P_ + '|otr[ao]s?)$').test(seg)){ suelta = cuantasDice(seg) || 1; if (!out.length && !prev.length && segs.length === 1) out.push({falta:seg.replace(/^(?:quiero|dame)\s+/, '')}); return; }
+    if (new RegExp('^(?:quiero |dame |me das |ponme |agrega )?(?:un|una|unos|unas|uno|dos|tres|cuatro|cinco|seis|\\d+)\\b').test(seg)) out.push({falta:seg.replace(/^(?:quiero|dame|me das|ponme|agrega)\s+/, '')});
+  });
+  out.forEach(x => { if (!x.p) return; if (x.vi == null && tam) x.vi = opcion(x.p, tam); if (esT(x) && !x.sinTodas) deTodas.forEach(n => pon(x, n)); });
+  hay().forEach(x => { if (x.notas){ x.nota = juntaNotas(x.notas); delete x.notas; } });
+  out.anuncia = anuncia;
   return out;
 }
 
@@ -277,7 +336,10 @@ const APERTURAS = [
   b => '¡' + b + '! Qué gusto atenderte. Soy NOVA, dime tu orden con calma.',
 ];
 let chat = [], pendientes = [], ultimos = [], pideNota = false, ofrecio = false, ofreciendo = false, saludado = false, ofrecida = null;
-const sigue = () => cuenta().items.length ? ' ¿Algo más, o es todo?' : ' ¿Qué te preparo?';
+const tortasVan = () => cuenta().items.filter(esTorta).length;
+// Dijo «van a ser tres tortas» y lleva dos: NOVA pregunta por la que falta, no si ya es todo.
+const faltaTortas = () => { const n = M.meta && !pendientes.length ? M.meta - tortasVan() : 0; return n > 0 && tortasVan() ? ' Llevo ' + tortasVan() + ' de ' + M.meta + ' tortas. ' + (n > 1 ? '¿De qué van a ser las que faltan?' : '¿De qué va a ser la que falta?') : ''; };
+const sigue = () => faltaTortas() || (cuenta().items.length ? ' ¿Algo más, o es todo?' : ' ¿Qué te preparo?');
 const nombresDe = (CAT, c) => CAT.filter(p => p.c === c).map(p => p.n);
 function dudaDeProducto(t, CAT){
   const lleva = QUE_LLEVA.test(t), cuanto = CUANTO.test(t);
@@ -345,7 +407,7 @@ const preguntaOpcion = () => { const x = pendientes[0]; return '¿Cuál ' + x.p.
 const leer = k => { try { return sessionStorage.getItem(k) || localStorage.getItem(k); } catch (e) { return null; } };
 // Cualquier rastro de sesión de empleado en el aparato: ahí nunca se usa el GPS para ubicar al cliente.
 const hayStaff = () => !!(window._cajeroActivo || leer('tt_emp_id') || leer('tt_cajero_nombre'));
-// Las cuentas del negocio solo se ofrecen a quien ya ve Reportes en el menú (la misma regla que perfil-barra.js).
+// Las cuentas del negocio solo se ofrecen a quien ya ve el Dashboard en el menú (la misma regla que perfil-barra.js).
 const hayGerente = () => /gerente|supervisor|admin|dueñ/i.test(leer('tt_emp_rol') || leer('tt_cajero_rol') || '');
 const esCliente = () => !!window._clienteActivo && !window._cajeroActivo; // la misma regla que usa la página al enviar
 const SERVICIO = {aqui:'Comer aquí', llevar:'Para llevar', domicilio:'Domicilio'};
@@ -519,11 +581,13 @@ const enMostrador = () => hayStaff() && !esCliente();
 const preguntaPago = () => (enMostrador() ? '¿Cómo te va a pagar' : '¿Cómo vas a pagar') + ': efectivo, tarjeta, Cash App o Zelle?';
 const porCobrarYa = () => M.serv === 'aqui' && enMostrador() && !!M.pago && M.pago !== DESPUES;
 function cerrar(antes){
+  M.meta = 0;
   antes = antes || ''; M.cobrado = 0;
   const items = cuenta().items;
   M.pide = '';
   if (pendientes.length) return decirNova('Antes de cerrar me falta un dato. ' + preguntaOpcion() + ' Si ya no la quieres, di «ninguna».');
   if (!items.length) return decirNova('Todavía no llevas nada en el carrito. Dime qué te preparo.');
+  if (window.ttPedidoGrande && window.ttPedidoGrande()) return esGrande('');
   if (!ofrecio){ const g = sugerir(items); ofrecio = true; if (g){ ofreciendo = true; decirNova(g.t); ofrecida = g.p; return; } }
   ofreciendo = false;
   if (invitado()) return cerrarInvitado(antes);
@@ -1242,7 +1306,7 @@ const CAT_DICE = t => catalogo().some(p => p.kw.test(t)) || /\btortas?\b/.test(t
 const FOTO_SI = /^(?!.*\b(?:sin|no)\b)(?=.*\b(?:foto|fotografia|imagen)\b).*\b(?:quiero|agreg\w*|mand\w*|envi\w*|pon\w*|tom\w*|sub\w*|si)\b/;
 function procesar_(texto){
   texto = String(texto || '').trim(); if (!texto) return;
-  chat.push({q:'yo', t:texto}); silencios = 0;
+  chat.push({q:'yo', t:texto}); silencios = 0; M.grande = false;
   if (M.enviando) return pintar();
   envolver();
   { const m = limpio(texto).match(YA_NO_LA); if (m && CAT_DICE(m[1])) texto = 'quita ' + m[1]; }
@@ -1456,8 +1520,9 @@ function procesar_(texto){
       else { texto = 'quita ' + m[1] + (resto ? ' y ' + resto : ''); tn = norm(texto); }
     } }
   // 1) NOVA preguntó la opción de un producto («¿triple, doble o sencilla?»).
+  const paraTodas = pendientes.length > 1 && (TODAS_.test(limpio(texto)) || PLURAL_.test(limpio(texto))) && pendientes.some(x => opcion(x.p, limpio(texto)) != null);
   if (pendientes.length){
-    const x = pendientes[0], vi = opcion(x.p, tn);
+    const x = pendientes[0], vi = paraTodas ? null : opcion(x.p, tn);
     { const tl = limpio(texto), tq = tl.replace(new RegExp('^' + ARRANQUE), ''), mq = QUITA_CLARO.test(tl) ? tl.match(QUITA) : null, obj = mq ? (mq[1] || '').replace(/\b(?:por favor|porfa|gracias|nova)\b/g, ' ').trim() : null;
       const NINGUNA = /^(?:ninguna?|olvida(?:la|lo)?|ya no|mejor no)\b/;
       // «Quita la coca» con otra pregunta pendiente: se quita la coca del carrito y la pregunta sigue en pie.
@@ -1468,7 +1533,7 @@ function procesar_(texto){
       if (x.oferta && (esDeEsta || NINGUNA.test(tl) || NO_OFERTA.test(tl) || TERMINE.test(tl))){ pendientes.shift(); return cerrar('Va. '); }
       if (esDeEsta || NINGUNA.test(tl) || NINGUNA.test(tq) || NO_OFERTA.test(tl)){ pendientes = pendientes.filter(q => q.p.id !== x.p.id || q.p.n !== x.p.n); return decirNova('Va, quité ' + x.p.n + '.' + (pendientes.length ? ' ' + preguntaOpcion() : sigue())); } }
     if (vi != null && !CAT.some(p => (p.id !== x.p.id || p.n !== x.p.n) && p.kw.test(x.p.v[vi].re ? tn.replace(x.p.v[vi].re, ' ') : tn))){
-      pendientes.shift(); ultimos = agregar(x.p, vi, x.qty); if (x.nota) ponerNota(ultimos, x.nota);
+      pendientes.shift(); x.nota = juntaNotas([x.nota, notaDicha(texto).nota]); ultimos = agregar(x.p, vi, x.qty); if (x.nota) ponerNota(ultimos, x.nota);
       return decirNova('Agregué ' + x.qty + ' ' + conOpcion(x.p.n, x.p.v[vi].label) + '. ' + despues(x.nota));
     }
   }
@@ -1495,20 +1560,20 @@ function procesar_(texto){
     }
   }
   // 3) Notas para cocina.
-  const nd = notaDicha(texto), esperaba = pideNota; let notaPend = '';
+  const nd = notaDicha(texto), esperaba = pideNota, completa = texto;
   pideNota = false;
   if (esperaba && !nd.nota && COMO_VIENE.test(tn)) return decirNova('Anotado: con todo.' + sigue());
-  if (nd.nota){
+  if (nd.nota && !paraTodas){
     const traeProducto = CAT.some(p => p.kw.test(nd.resto)), cierra = CIERRA.test(nd.resto);
     if (!traeProducto){
       // La nota va a las tortas recién agregadas; si no hay, a la última torta del carrito.
-      const destino = ultimos.filter(i => esTorta(i) && cuenta().items.includes(i)); const torta = destino.length ? destino : [[...cuenta().items].reverse().find(esTorta)].filter(Boolean);
+      const destino = ultimos.filter(i => esTorta(i) && cuenta().items.includes(i)); const torta = TODAS_.test(limpio(texto)) ? cuenta().items.filter(esTorta) : destino.length ? destino : [[...cuenta().items].reverse().find(esTorta)].filter(Boolean);
       if (!torta.length) return decirNova('Con gusto. Primero dime qué torta quieres y le pongo esa nota.');
       ponerNota(torta, nd.nota);
       if (cierra) return cerrar();
       return decirNova('Anotado: ' + nd.nota + '.' + sigue());
     }
-    notaPend = nd.nota; texto = nd.resto;
+    texto = nd.resto;
   }
   // 4) Saludos, dudas del menú y del negocio.
   const platica = charla(texto, CAT);
@@ -1522,14 +1587,30 @@ function procesar_(texto){
     if (q && q.duda) dudaQuita = cuenta().items.length > 0;
     if (q && q.duda) return decirNova(cuenta().items.length ? '¿Qué te quito? Llevas ' + loQueLleva() + '.' : 'Tu carrito está vacío, no hay nada que quitar. ¿Qué te preparo?');
     if (q && !q.resto) return decirNova(q.dicho + (cuenta().items.length ? 'Van ' + money(total()) + '. ¿Algo más, o es todo?' : 'Tu carrito quedó vacío. ¿Qué te preparo?'));
-    if (q){ quitado = q.dicho; texto = q.resto; } }
-  // 6) El pedido.
-  const todo = interpretar(texto, CAT), pedido = todo.filter(x => x.p), faltan = todo.filter(x => x.falta).map(x => '«' + x.falta + '»');
+    if (q){ quitado = q.dicho; texto = q.resto; M.meta = 0; } }
+  // 6) El pedido. «…y es todo» al final de la frase: se anota lo pedido y se cierra.
+  const FIN_ = /[\s,.;]+(?:y\s+)?(?:(?:eso|ya|con eso)\s+)?(?:es|seria|son)\s+todo[\s.]*$/, dicho = norm(quitado ? texto : completa), fin = FIN_.test(dicho);
+  const van = tortasVan() + pendientes.filter(x => x.p.c === 'Tortas').reduce((n, x) => n + x.qty, 0);
+  const todo = interpretar(dicho.replace(FIN_, ''), CAT, pendientes), faltan = todo.filter(x => x.falta).map(x => '«' + x.falta + '»');
+  { const pide = todo.filter(x => x.p && x.p.c === 'Tortas' && !(x.deEsa && x.nota)).reduce((n, x) => n + x.qty, 0);
+    if ((pide || todo.anuncia) && van + Math.max(pide, todo.anuncia) >= GRANDE()){ pendientes = pendientes.filter(x => x.vi == null); return esGrande(quitado); } }
+  const listas = pendientes.filter(x => x.vi != null); pendientes = pendientes.filter(x => x.vi == null);
+  let pedido = [...listas, ...todo.filter(x => x.p)]; if (quitado && nd.nota) pedido.forEach(x => { x.nota = x.nota || nd.nota; });
+  if (todo.anuncia > 1 && !quitado) M.meta = van + todo.anuncia;
+  // «La de pavo sin cebolla» cuando ya lleva una de pavo: es una nota para esa, no otra torta.
+  let puestas = [];
+  if (!/\b(?:dame|quiero|quisiera|agreg\w*|pon(?:me)?|otr[ao]s?|anot\w*|sum\w*)\b/.test(dicho)) pedido = pedido.filter(x => {
+    const suyas = x.deEsa && x.nota && x.vi == null && x.p.v.length > 1 ? cuenta().items.filter(i => esTorta(i) && (i.id === x.p.id || norm(sinNumero(i.nombre)) === norm(x.p.n))) : [];
+    if (!suyas.length) return true;
+    ponerNota(suyas, x.nota); puestas.push(x.p.n + ' ' + x.nota); return false;
+  });
   const noHay = faltan.length ? 'No encontré ' + lista(faltan) + ' en el menú. ' : '';
+  if (puestas.length && !pedido.length) return decirNova('Anotado: ' + lista(puestas) + '.' + (pendientes.length ? ' ' + preguntaOpcion() : sigue()));
+  if (!pedido.length && todo.anuncia > 1 && !faltan.length){ saludado = true; return decirNova('Claro, ' + todo.anuncia + ' tortas. ¿De cuáles?'); }
   if (!pedido.length && faltan.length) return decirNova(noHay + (pendientes.length ? preguntaOpcion() : '¿Me lo dices de otra forma?'));
   if (!pedido.length) return decirNova(pendientes.length ? 'No te entendí. ' + preguntaOpcion() : SI_SOLO.test(texto) && cuenta().items.length ? 'Claro. ¿Qué más te agrego?' : guion(tropiezo));
   const hola = ES_SALUDO.test(norm(texto)) && !saludado ? '¡' + buenas() + '! ' : ''; saludado = true;
-  anotar(pedido, notaPend, hola + quitado, noHay);
+  anotar(pedido, '', hola + quitado + (puestas.length ? 'Anotado: ' + lista(puestas) + '. ' : ''), noHay, fin);
 }
 // Con la orden a la vista y NOVA preguntando si está bien, repetirla no es pedir más, y lo que no se entiende no la
 // saca de la pregunta. Devuelve qué hacer, o null si de veras pide un cambio.
@@ -1537,7 +1618,7 @@ const AGREGA_MAS = /\b(?:agreg\w*|anad\w*|sum\w*|anot\w*|otr[ao]s?|tambien|adema
 const PIDE_CAMBIO = /\b(?:agreg\w*|quit\w*|cambi\w*|corrig\w*|corrij\w*|elimin\w*|borr\w*|falt\w*|sobr\w*|otr[ao]s?|mejor|direccion|telefono|numero|nombre|domicilio|llevar|aqui|aca|propina|foto|cupon|descuento|sin|con)\b/;
 const ESPERA_ = /\b(?:permiteme|permitame|dejame|deja|un momento|momentito|un segundo|a ver|reviso|revisar|checar|verificar|checo|verifico|espera\w*)\b/;
 function enRepaso(texto, t2, CAT){
-  const nota = notaDicha(texto), todo = interpretar(nota.nota ? nota.resto : texto, CAT), dichos = todo.filter(x => x.p), conSi = t2.split(/\s+/).join(' ').match(/\b(?:si|ok|okay|correct[ao]|esta bien|todo bien|perfecto|asi es|es todo|seria todo|mandala|enviala)(?:\s+(?:por favor|gracias|nova|es todo|seria todo|esta bien|correct[ao]))*$/) && !/\bno\b/.test(t2);
+  const nota = notaDicha(texto), todo = interpretar(texto, CAT), dichos = todo.filter(x => x.p), conSi = t2.split(/\s+/).join(' ').match(/\b(?:si|ok|okay|correct[ao]|esta bien|todo bien|perfecto|asi es|es todo|seria todo|mandala|enviala)(?:\s+(?:por favor|gracias|nova|es todo|seria todo|esta bien|correct[ao]))*$/) && !/\bno\b/.test(t2);
   if (todo.length > dichos.length) return null; // pidió algo que no está en el menú
   if (dichos.length){
     if (AGREGA_MAS.test(t2) || QUITA_CLARO.test(t2) || /\bno\b/.test(t2)) return null;
@@ -1545,8 +1626,8 @@ function enRepaso(texto, t2, CAT){
     if (!dichos.every(x => deEste(x).length)) return dichos.some(x => deEste(x).length) ? () => cerrar('Eso no lo tengo igual en tu orden. Si quieres algo más, di «agrega» y qué es. ') : null;
     if (!dichos.every(x => igual_(x).length >= x.qty)) return () => cerrar('En tu orden llevas ' + loQueLleva() + '. Si quieres otra, di «agrega otra»; si quieres cambiarla, dime qué le cambio. ');
     // Dijo una nota que a su torta le falta: se le pone. No se agrega otra.
-    const suyas = nota.nota && nota.nota !== 'con todo' ? dichos.flatMap(igual_).filter(esTorta) : [];
-    if (suyas.length && !suyas.some(i => (i.modificaciones || []).join(', ').includes(nota.nota))){ ponerNota(suyas.slice(0, 1), nota.nota); return () => cerrar('Le puse «' + nota.nota + '». '); }
+    const nuevas = dichos.filter(x => x.nota && x.nota !== 'con todo' && igual_(x).some(esTorta) && !igual_(x).some(i => (i.modificaciones || []).join(', ').includes(x.nota)));
+    if (nuevas.length){ nuevas.forEach(x => ponerNota(igual_(x).filter(esTorta).slice(0, x.qty), x.nota)); return () => cerrar('Le puse ' + lista(nuevas.map(x => '«' + x.nota + '»')) + '. '); }
     return conSi && !porCobrarYa() ? () => enviar() : () => cerrar('Sí, eso es lo que llevas. ');
   }
   if (nota.nota || PIDE_CAMBIO.test(t2) || ES_NO.test(t2) && !ESPERA_.test(t2) || pagoDichoEn(t2) || SI_SOLO.test(texto)) return null;
@@ -1555,24 +1636,36 @@ function enRepaso(texto, t2, CAT){
   const p = charla(texto, CAT);
   return () => cerrar(p ? p.replace(/ ¿Algo más, o es todo\?$/, '') + ' ' : 'No te entendí. Di «sí» para mandarla, o dime qué le cambio. ');
 }
+// Pedidos grandes: NOVA no los toma, los programa el equipo por teléfono (la misma regla del carrito, en app.js).
+const GRANDE = () => window.TT_GRANDE || 10;
+function esGrande(antes){
+  M.meta = 0; M.grande = true; saludado = true;
+  const n = tortasVan();
+  decirNova((antes || '') + 'Para pedidos grandes, de 10 tortas o más, llámanos por favor con anticipación al 210-867-8210 para programar tu pedido.' + (n ? ' Por aquí ' + (n < GRANDE() ? 'llevas ' + n + (n > 1 ? ' tortas. ¿Las dejamos así?' : ' torta. ¿La dejamos así?') : 'puedo tomarte hasta ' + (GRANDE() - 1) + '.') : ' Gracias.'));
+}
 // Mete al carrito lo pedido (o lo deja pendiente si falta decir la opción) y contesta.
-function anotar(pedido, notaPend, antes, noHay){
-  const hechos = [], vacio = !cuenta().items.length; ultimos = [];
+function anotar(pedido, nota, antes, noHay, fin){
+  if (pedido.some(x => x.p.c === 'Tortas') && tortasVan() + [...pendientes, ...pedido].filter(x => x.p.c === 'Tortas').reduce((n, x) => n + x.qty, 0) >= GRANDE()) return esGrande(antes);
+  const hechos = [], vacio = !cuenta().items.length, varias = pedido.length > 1; let conNota = '', algunaNota = false; ultimos = [];
   const antesPend = pendientes.slice();
   for (const x of pedido){
+    x.nota = x.nota || nota || '';
     // Ya se estaba preguntando la opción de ese mismo producto: no se duplica; si ahora sí la dijo, queda contestada.
     const ya = antesPend.find(q => q.p.id === x.p.id && q.p.n === x.p.n && pendientes.includes(q));
-    if (ya && x.vi == null) continue;
-    if (ya){ pendientes.splice(pendientes.indexOf(ya), 1); if (x.qty === 1) x.qty = ya.qty; if (ya.nota && !notaPend) notaPend = ya.nota; }
-    if (x.vi == null){ pendientes.push({p:x.p, qty:x.qty, nota:notaPend, oferta:x.oferta}); continue; }
-    const nuevos = agregar(x.p, x.vi, x.qty); ultimos.push(...nuevos);
-    if (notaPend && esTorta(nuevos[0])) ponerNota(nuevos, notaPend);
-    hechos.push(x.qty + ' ' + (x.p.v.length > 1 ? conOpcion(x.p.n, x.p.v[x.vi].label) : x.p.n));
+    if (ya && x.vi == null){ ya.nota = juntaNotas([ya.nota, x.nota]); continue; }
+    if (ya){ pendientes.splice(pendientes.indexOf(ya), 1); if (x.qty === 1) x.qty = ya.qty; x.nota = x.nota || ya.nota || ''; }
+    if (x.nota) algunaNota = true;
+    if (x.vi == null){ pendientes.push({p:x.p, qty:x.qty, vi:null, nota:x.nota, oferta:x.oferta}); continue; }
+    const nuevos = agregar(x.p, x.vi, x.qty), seVe = x.nota && x.nota !== 'con todo' && esTorta(nuevos[0]); ultimos.push(...nuevos);
+    if (x.nota && esTorta(nuevos[0])) ponerNota(nuevos, x.nota);
+    hechos.push(x.qty + ' ' + (x.p.v.length > 1 ? conOpcion(x.p.n, x.p.v[x.vi].label) : x.p.n) + (seVe && varias ? ' ' + x.nota : ''));
+    if (seVe && !varias) conNota = ' con la nota «' + x.nota + '»';
   }
-  const conNota = notaPend && ultimos.some(esTorta) && notaPend !== 'con todo' ? ' con la nota «' + notaPend + '»' : '';
   // Es el primer producto de otra orden mientras NOVA sigue la anterior: esa tarjeta se encoge sola.
   if (vacio && cuenta().items.length && sigo && !sigo.chica){ sigo.chica = true; sigo.pregunta = false; recordar(); }
-  decirNova((antes || '') + (hechos.length ? 'Agregué ' + lista(hechos) + conNota + '. ' : 'Anotado. ') + (noHay || '') + despues(notaPend));
+  const dicho = (antes || '') + (hechos.length ? 'Agregué ' + lista(hechos) + conNota + '. ' : 'Anotado. ') + (noHay || '');
+  if (fin && !pendientes.length) return cerrar(dicho);
+  decirNova(dicho + despues(algunaNota));
 }
 // Lo que la persona tocó en el menú: ya está en el carrito, y NOVA lo cuenta como si se lo hubieran dicho.
 function delMenu(items){
@@ -1613,8 +1706,8 @@ window.addEventListener('tt:carrito', () => {
 function despues(notaYa){
   if (pendientes.length) return preguntaOpcion();
   const van = 'Van ' + money(total()) + '.';
-  if (!notaYa && ultimos.some(i => esTorta(i) && !(i.modificaciones || []).length)){ pideNota = true; return van + ' ¿Cómo la quieres, con todo o le quitamos algo?'; }
-  return van + ' ¿Algo más, o es todo?';
+  if (!notaYa && ultimos.some(i => esTorta(i) && !(i.modificaciones || []).length)){ pideNota = true; return van + (ultimos.filter(esTorta).length > 1 ? ' ¿Cómo las quieres, con todo o les quitamos algo?' : ' ¿Cómo la quieres, con todo o le quitamos algo?'); }
+  return van + sigue();
 }
 
 // ───────── Voz ─────────
@@ -1662,7 +1755,7 @@ function hablar(t){
   } catch (e) { acabar(); }
 }
 // Suelta el micrófono (deja de escuchar en continuo) sin callar a NOVA.
-function soltarMicrofono(){ continua = false; clearTimeout(espera); if (escuchando) try { rec.stop(); } catch (e) {} }
+function soltarMicrofono(){ continua = false; oido = []; clearTimeout(finOido); clearTimeout(espera); if (escuchando) try { rec.stop(); } catch (e) {} }
 function decirNova(t){ chat.push({q:'nova', t}); pintar(); hablar(t); }
 const vigiaViva = () => hablaHasta > Date.now();
 function seguirEscuchando(ms){
@@ -1677,6 +1770,7 @@ function seguirEscuchando(ms){
 function microfono(){
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR){ aviso = 'La voz no está disponible en este navegador. Escribe tu orden.'; return pintar(); }
+  if (oido.length){ continua = false; return soltarOido(); } // lo tocó para decir «ya terminé»
   if (escuchando || continua){ continua = false; clearTimeout(espera); if (window.speechSynthesis) speechSynthesis.cancel(); if (escuchando) try { rec.stop(); } catch (e) {} aviso = ''; return pintar(); }
   continua = true; silencios = 0; if (window.speechSynthesis) speechSynthesis.cancel();
   // La primera vez, NOVA saluda en voz y luego escucha.
@@ -1684,15 +1778,47 @@ function microfono(){
   saludoDicho = true;
   escuchar();
 }
+// NOVA no contesta a la primera pausa: mientras el cliente dicta su orden junta lo que va diciendo y espera a que
+// termine. Si dijo cuántas tortas son y todavía faltan, o se quedó en «y una de…», espera más.
+let oido = [], finOido = null;
+const SIGO_OYENDO = () => 'Te sigo escuchando: «' + oido.join(', ') + '»';
+function esperaMas(t){
+  const l = limpio(t), ult = limpio(oido[oido.length - 1] || '');
+  if (M.pide || TERMINE.test(ult) || /\b(?:es|seria) todo$/.test(l) || QUITA_CLARO.test(l) || QUE_LLEVA.test(l) || CUANTO.test(l)) return 0;
+  const colgada = /\b(?:y|con|sin|de|del|una?|dos|tres|otra|la|las|pero|tambien|solamente|van a ser|quiero|voy a (?:ordenar|pedir)|este|eh)$/.test(l);
+  if (!CAT_DICE(l)) return colgada && oido.length ? 3500 : 0;
+  const x = interpretar(t, catalogo()), n = x.filter(y => y.p && y.p.c === 'Tortas').reduce((s, y) => s + y.qty, 0);
+  if (Math.max(n, x.anuncia) >= GRANDE()) return 0; // pedido grande: se le dice de una vez que llame
+  return colgada || x.anuncia > n ? 3500 : 1500;
+}
+function recibir(t){
+  oido.push(t);
+  if (!esperaMas(oido.join(', '))) return soltarOido();
+  aviso = SIGO_OYENDO(); pintar();
+}
+function soltarOido(){
+  clearTimeout(finOido); const t = oido.join(', '); oido = []; if (!t) return;
+  if (escuchando && rec && !oyo){ rec.dejada = true; escuchando = false; try { rec.stop(); } catch (e) {} }
+  aviso = ''; procesar(t);
+}
 function escuchar(){
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SR || escuchando) return;
   rec = new SR(); rec.lang = 'es-US'; rec.interimResults = false; rec.maxAlternatives = 4; oyo = false;
-  rec.onstart = () => { escuchando = true; aviso = 'Te escucho… (toca el micrófono para terminar)'; pintar(); };
-  rec.onresult = e => { oyo = true; aviso = ''; procesar(mejorOida(e.results[0])); };
+  rec.onstart = () => { escuchando = true; aviso = oido.length ? SIGO_OYENDO() : 'Te escucho… (toca el micrófono para terminar)'; pintar(); };
+  const este = rec;
+  rec.onspeechstart = () => { if (oido.length && !este.dejada){ clearTimeout(finOido); finOido = setTimeout(soltarOido, 15000); } };
+  rec.onresult = e => { if (este.dejada) return; oyo = true; aviso = ''; recibir(mejorOida(e.results[0])); };
   rec.onerror = e => { if (e.error === 'not-allowed' || e.error === 'audio-capture' || e.error === 'service-not-allowed'){ continua = false; aviso = 'No hay acceso al micrófono aquí. Escribe tu orden.'; } };
   rec.onend = () => {
-    escuchando = false; if (aviso.startsWith('Te escucho')) aviso = '';
+    if (este.dejada) return; // esa ya se soltó
+    escuchando = false; if (/^Te (?:sigo )?escuch/.test(aviso)) aviso = '';
+    // Está a media orden: se vuelve a abrir el micrófono enseguida. Si ya no dijo nada más, NOVA contesta.
+    if (oido.length){
+      clearTimeout(finOido);
+      if (!oyo || !continua) return soltarOido();
+      escuchar(); finOido = setTimeout(soltarOido, esperaMas(oido.join(', ')) || 1500); return;
+    }
     // Silencio: al tercero NOVA pregunta si sigues ahí; al quinto suelta el micrófono. El carrito NO se toca.
     if (continua && oyo && !(window.speechSynthesis && (speechSynthesis.speaking || speechSynthesis.pending)) && !vigiaViva()) seguirEscuchando(400);
     if (continua && !oyo){
@@ -1948,6 +2074,7 @@ function pintar(){
       !M.pide && pendientes.length > 0 && el('div', {class:'nvo-preg nvo-opciones', role:'group', 'aria-label':'Escoge una opción de ' + pendientes[0].p.n},
         pendientes[0].p.v.map((v, i) => el('button', {type:'button', class:'nvo-op', onclick:() => { const x = pendientes.shift(); if (!x) return; chat.push({q:'yo', t:corto(v.label)}); ultimos = agregar(x.p, i, x.qty); if (x.nota) ponerNota(ultimos, x.nota); decirNova('Agregué ' + x.qty + ' ' + conOpcion(x.p.n, v.label) + '. ' + despues(x.nota)); }}, corto(v.label) + ' ', el('b', {}, corta$(v.precio)))),
         el('button', {type:'button', class:'nvo-op', onclick:() => procesar('ya no')}, 'Ya no la quiero')),
+      M.grande && el('div', {class:'nvo-preg'}, el('a', {class:'nvo-op nvo-si nvo-llamar', href:'tel:+12108678210', style:'text-align:center;text-decoration:none'}, 'Llamar al 210-867-8210')),
       M.pide === 'datos' && datosEl(),
       M.pide === 'servicio' && el('div', {class:'nvo-preg', role:'group', 'aria-label':'Cómo va a ser tu orden'},
         (elegidoEnPagina() === 'pickup' ? ['aqui', 'llevar'] : ['aqui', 'llevar', 'domicilio']).map(k => el('button', {type:'button', class:'nvo-op', onclick:() => { chat.push({q:'yo', t:ETIQUETA[k]}); ponerServicio(k); cerrar(''); }}, ETIQUETA[k]))),
@@ -1984,7 +2111,7 @@ function pintar(){
       el('div', {class:'nvo-pie'},
         el('button', {type:'button', class:'nvo-chip', 'aria-pressed':String(voz), onclick:() => { voz = !voz; if (!voz && window.speechSynthesis) speechSynthesis.cancel(); pintar(); }}, voz ? 'Voz: sí' : 'Voz: no'),
         el('button', {type:'button', class:'nvo-chip', onclick:() => { try { if (window.abrirCarrito) window.abrirCarrito(); } catch (e) {} }}, 'Ver carrito · ' + money(total())),
-        hayGerente() && el('a', {class:'nvo-chip nvo-cobradas', href:'pages/reportes.html?ver=cobradas'}, 'Cobradas'),
+        hayGerente() && el('a', {class:'nvo-chip nvo-cobradas', href:'pages/dashboard.html?ver=cobradas'}, 'Cobradas'),
         FRENTE && el('a', {class:'nvo-chip nvo-empleados', href:'pages/empleados.html'}, 'Empleados'))),
     ...(grande ? [grande] : []));
   if (foco){ const i = raiz.querySelector('[data-foco="' + foco + '"]'); if (i){ i.focus({preventScroll:true}); if (cursor != null) try { i.setSelectionRange(cursor, cursor); } catch (e) {} } }
