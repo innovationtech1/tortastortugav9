@@ -129,6 +129,22 @@
     background:linear-gradient(135deg,#25D366,#1DA851); color:#fff;
     font-family:inherit; font-size:1rem; font-weight:800; cursor:pointer;
   }
+  .fa .pc-cliente { font-size: 1.35rem; line-height: 1.25; min-width: 0; overflow-wrap: anywhere; }
+  .fa-paso { font-size: .88rem; font-weight: 700; color: #FFB27A; margin-bottom: .35rem; }
+  .fa-top { display: flex; justify-content: space-between; align-items: flex-start; gap: .8rem; }
+  .fa-total { font-size: 1.35rem; font-weight: 900; color: #25D366; flex-shrink: 0; } .fa-pagada { font-size: 1.05rem; color: #25D366; line-height: 1.7; }
+  .fa-dir { font-size: 1.08rem; line-height: 1.4; color: #eee; margin: .35rem 0; overflow-wrap: anywhere; } .fa-dir a { display: flex; align-items: center; min-height: 44px; color: #8FBCFF; }
+  .fa-chica { font-size: .88rem; color: #aaa; } .fa-chica:empty { display: none; } .fa-prod { background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.09); border-radius: 12px; padding: .7rem .85rem; margin: .6rem 0; font-size: 1rem; line-height: 1.4; color: #eee; }
+  .fa-tit { font-size: .88rem; font-weight: 700; color: #999; margin-bottom: .2rem; }
+  .fa-fila { display: flex; justify-content: space-between; gap: .8rem; padding: .2rem 0; } .fa-fila span:first-child { min-width: 0; overflow-wrap: anywhere; } .fa-fila small { display: block; font-size: .92rem; color: #FFD166; }
+  .fa-gris { color: #aaa; font-size: .92rem; } .fa-suma { margin-top: .3rem; padding-top: .45rem; border-top: 1px solid rgba(255,255,255,.12); font-weight: 900; font-size: 1.1rem; } .fa-suma span:last-child { color: #25D366; }
+  .fa-b { box-sizing: border-box; display: flex; align-items: center; justify-content: center; width: 100%; min-height: 52px; margin-top: .6rem; padding: .4rem .7rem; border-radius: 12px; border: 1px solid rgba(255,255,255,.28); background: rgba(255,255,255,.05); color: #fff; font: inherit; font-size: 1.05rem; font-weight: 800; text-decoration: none; text-align: center; cursor: pointer; }
+  .fa-si { background: linear-gradient(135deg,#FF7A33,#FF5A00); border-color: transparent; color: #1a0a00; } .fa-ok { background: linear-gradient(135deg,#25D366,#1DA851); border-color: transparent; color: #06210f; } .fa-no { background: transparent; color: #bbb; }
+  .fa-b:disabled { opacity: .6; } .fa-b:focus-visible, .fa-det summary:focus-visible { outline: 3px solid #FFD166; outline-offset: 2px; }
+  .fa-dos { display: flex; flex-wrap: wrap; gap: 0 .6rem; } .fa-dos .fa-b { flex: 1 1 7.5rem; width: auto; }
+  .fa-det { margin-top: .6rem; } .fa-det summary { display: flex; align-items: center; justify-content: center; gap: .4rem; min-height: 46px; font-size: 1rem; font-weight: 700; color: #bbb; cursor: pointer; list-style: none; } .fa-det summary::-webkit-details-marker { display: none; }
+  .fa-det summary::after { content: ''; width: .5rem; height: .5rem; border: solid #bbb; border-width: 0 2px 2px 0; transform: rotate(45deg) translateY(-2px); } .fa-det[open] summary::after { transform: rotate(225deg); }
+  .fa .pc-reg { font-size: 1rem; }
   .pc-cerrada { opacity: 1 !important; }
   .pc-reg { display: flex; justify-content: space-between; gap: 1rem; font-size: .9rem; padding: .3rem 0; color: #ccc; border-top: 1px solid rgba(255,255,255,.07); }
   .pc-reg span:first-child { color: #999; flex-shrink: 0; } .pc-reg span:last-child { text-align: right; overflow-wrap: anywhere; min-width: 0; }
@@ -574,6 +590,76 @@ function _tarjetaCerrada(p, folio, dir, items, pago) {
     '</div>';
 }
 
+// ── La tarjeta por fases: 1) ir con el cliente, 2) cobrar, 3) entregar. Cada una enseña solo lo que hace falta;
+// lo demás queda en «Ver detalles». La fase sale de la orden misma, así que se ve igual en todos los aparatos.
+const _detAbiertos = {};
+let _cobrandoId = '';
+function _fase(p) { return !(p.tiempos && p.tiempos.llego) ? 'ir' : p.estadoPago === 'Pagado' ? 'entregar' : 'cobrar'; }
+// A dónde abre el mapa: el punto del GPS o, si la dirección es dictada, el número y la calle.
+function _mapaDe(p, dir) {
+    const u = p.ubicacionCliente || {}, base = 'https://www.google.com/maps/dir/?api=1&destination=';
+    if (dir && !TTUbi.gps(p)) return base + encodeURIComponent(/san antonio|texas|\btx\b/i.test(dir) ? dir : dir + ', San Antonio, TX');
+    return Number(u.lat) && Number(u.lng) ? base + Number(u.lat) + ',' + Number(u.lng) : '';
+}
+// El pedido completo con lo que se cobra: sale en todas las fases.
+function _pedidoEl(p, items, m) {
+    if (p.esSolicitudUnidad) return '';
+    const L = TTCobros.limpio, d = p.desglose || {}, $ = n => '$' + Number(n).toFixed(2), g = new Map();
+    (Array.isArray(p.itemsData) ? p.itemsData : []).forEach(i => { const n = (i.modificaciones || []).join(', '), k = i.nombre + '|' + n, x = g.get(k) || { c: 0, t: 0, n, i }; const q = Number(i.cantidad) || 1; x.c += q; x.t += (Number(i.precio) || 0) * q; g.set(k, x); });
+    const filas = g.size ? [...g.values()].map(x => '<div class="fa-fila"><span>' + x.c + '× ' + L(x.i.nombre || 'Producto') + (x.n ? '<small>' + L(x.n) + '</small>' : '') + '</span><span>' + $(x.t) + '</span></div>').join('') : items.map(x => '<div class="fa-fila"><span>' + L(x) + '</span></div>').join('');
+    const extra = [['Descuento', -d.descuento], ['Impuesto', d.impuesto], ['Envío', p.cargoServicio], ['Propina', d.propina]].filter(x => Number(x[1])).map(x => '<div class="fa-fila fa-gris"><span>' + x[0] + '</span><span>' + (x[1] < 0 ? '-' + $(-x[1]) : $(x[1])) + '</span></div>').join('');
+    return '<div class="fa-prod"><div class="fa-tit">Pedido</div>' + filas + extra + '<div class="fa-fila fa-suma"><span>' + (p.estadoPago === 'Pagado' ? 'Total pagado' : 'Total a cobrar') + '</span><span>' + m + '</span></div></div>';
+}
+function _tarjetaFase(p, folio, dir, items, pago) {
+    const L = TTCobros.limpio, id = /^[\w-]+$/.test(p.id) ? p.id : '', fase = _fase(p), pagada = p.estadoPago === 'Pagado', mapa = _mapaDe(p, dir), gps = TTUbi.gps(p);
+    const tel = String(p.telefono || '').replace(/[^\d+]/g, ''), u = p.ubicacionCliente || {}, m = '$' + TTCobros.monto(p).toFixed(2);
+    const boton = (t, f, c) => '<button type="button" class="fa-b ' + (c || '') + '" onclick="' + f + '(\'' + id + '\',this)">' + t + '</button>';
+    const llamar = tel ? '<a class="fa-b" href="tel:' + tel + '">Llamar</a>' : '';
+    const pedir = boton('Pedir ubicación al cliente', 'rutaPedirUbi', 'btn-pedir-ubi' + (mapa ? '' : ' fa-si'));
+    const productos = _pedidoEl(p, items, m);
+    const fila = (a, b) => b ? '<div class="pc-reg"><span>' + a + '</span><span>' + L(b) + '</span></div>' : '';
+    const millas = _miPosActual && u.lat && u.lng ? _distanciaMillasRuta(_miPosActual.lat, _miPosActual.lng, u.lat, u.lng).toFixed(1) + ' millas' : '';
+    let cuerpo;
+    if (fase === 'ir') cuerpo =
+        (dir || mapa ? '<div class="fa-dir pc-dir">' + (mapa ? '<a href="' + L(mapa) + '" target="_blank" rel="noopener noreferrer" data-punto="' + Number(u.lat) + ',' + Number(u.lng) + '">' : '') + L(dir || 'Ver ubicación en el mapa') + (mapa ? '</a>' : '') + '</div>' : '<div class="fa-dir">Sin dirección todavía</div>') +
+        '<div class="fa-chica tt-ubi">' + [gps ? 'El cliente mandó su ubicación' : dir ? 'Dirección dictada, sin GPS' : '', millas].filter(Boolean).join(' · ') + '</div>' + productos + TTCobros.notaAviso(p, true) +
+        (mapa ? '<a class="fa-b fa-si" href="' + L(mapa) + '" target="_blank" rel="noopener noreferrer" onclick="rutaSalir(\'' + id + '\')">Cómo llegar</a>' : pedir) +
+        '<div class="fa-dos">' + llamar + boton('Ya llegué', 'rutaLlegue') + '</div>';
+    else if (fase === 'cobrar') cuerpo = p.esSolicitudUnidad
+        ? '<div class="fa-dir">Todavía no pide</div>' + boton('Tomar la orden', 'tomarOrdenPorCliente', 'fa-si') + llamar
+        : _cobrandoId === p.id
+        ? productos + '<div class="fa-dir">¿Con qué te pagó ' + m + '?</div><div class="fa-dos">' + ['Efectivo', 'Tarjeta', 'Zelle', 'Cash App', 'Venmo'].map(x => '<button type="button" class="fa-b" onclick="rutaCobrar(\'' + id + '\',\'' + x + '\',this)">' + x + '</button>').join('') + boton('Regresar', 'rutaNoCobrar', 'fa-no') + '</div>'
+        : '<div class="fa-dir">' + (p.metodoPago && !/cocina|pendiente/i.test(p.metodoPago) ? 'Va a pagar con ' + L(TTCobros.metodo(p)) : 'Falta cobrar') + '</div>' + productos + TTCobros.notaAviso(p, true) + boton('Cobrar ' + m, 'rutaVerCobro', 'fa-si') + llamar;
+    else cuerpo = productos + boton('Entregada', 'marcarEntregadoDirecto', 'fa-ok') + boton(p.comprobanteWA ? 'Volver a mandar comprobante' : 'Mandar comprobante', 'enviarTicketWA');
+    const foto = /^data:image\/[a-z]+;base64,[\w+\/=]*$/.test(p.fotoReferencia || '') ? '<button type="button" class="fa-b" onclick="_toggleFotoRuta(\'' + id + '\')"><span id="fotor-txt-' + id + '">Ver foto de la entrada</span></button><div id="fotor-cont-' + id + '" style="display:none;"><img src="' + p.fotoReferencia + '" alt="Foto de la entrada del cliente" style="width:100%;border-radius:10px;"></div>' : '';
+    return '<div class="pedido-card fa fa-' + fase + '">' +
+        '<div class="fa-paso">' + { ir: '1 de 3: ir con el cliente', cobrar: '2 de 3: cobrar', entregar: '3 de 3: entregar' }[fase] + '</div>' +
+        '<div class="fa-top"><div class="pc-cliente">' + L(p.cliente || p.nombre || 'Cliente') + '</div><div class="fa-total' + (pagada ? ' fa-pagada' : '') + '">' + (pagada ? 'Pagada' : L(m)) + '</div></div>' + cuerpo +
+        '<details class="fa-det"' + (_detAbiertos[p.id] ? ' open' : '') + ' ontoggle="rutaDetalle(\'' + id + '\',this.open)"><summary>Ver detalles</summary>' +
+            fila('Orden', '#' + folio) + fila('Entró', _fechaIngreso(p)) + fila('Entrega', p.horarioEntregaEtiqueta) + fila('Teléfono', p.telefono) + fila('Dirección', dir) + fila('Zona', p.zonaEntregaNombre) + fila('Pago', pagada ? 'Pagada con ' + TTCobros.metodo(p) : 'Por pagar') + fila('Estado', p.estado || 'Pendiente') + fila('Repartidor', p.repartidorNombre) +
+            '<div class="fa-mas">' + foto + (fase === 'ir' && !TTEstados.estaEnCamino(p.estado) ? boton('Avisar que voy en camino', 'rutaEnCamino') : '') + (fase !== 'ir' ? boton('Todavía no llego', 'rutaNoLlego') : '') + (mapa ? boton('Ver el mapa', 'abrirEntrega') : '') + (!gps && mapa ? pedir : '') + boton('Cambiar repartidor', 'rutaCambiarRep') + (fase !== 'entregar' && tel ? boton(pagada ? 'Mandar comprobante' : 'Mandar ticket por WhatsApp', 'enviarTicketWA') : '') + '</div>' +
+        '</details></div>';
+}
+const _pinta = () => render(_filtrarPedidosRuta(window._todosPedidosRuta || []));
+async function _cambia(id, cambio, b) {
+    const p = _buscaRuta(id); if (!p || _yaEntregada(p)) return;
+    if (b) b.disabled = true;
+    try { await updateDoc(doc(db, 'pedidos', id), cambio); }
+    catch (e) { if (b) b.disabled = false; (window.ttAlert || alert)('No se pudo guardar. Revisa tu conexión e intenta otra vez.'); }
+}
+const _enCamino = () => ({ estado: TTEstados.ESTADOS.EN_CAMINO.etiqueta, 'tiempos.enCamino': Date.now() });
+window.rutaDetalle = (id, abierto) => { _detAbiertos[id] = abierto; };
+// Al salir con la orden ya lista, al cliente le aparece «En camino». Si cocina no la ha terminado, no.
+window.rutaSalir = id => { const p = _buscaRuta(id); if (p && TTEstados.estaListo(p.estado)) _cambia(id, _enCamino()); };
+window.rutaEnCamino = (id, b) => _cambia(id, _enCamino(), b);
+window.rutaLlegue = (id, b) => { const p = _buscaRuta(id); return _cambia(id, { ...(p && TTEstados.estaListo(p.estado) ? _enCamino() : {}), 'tiempos.llego': Date.now() }, b); };
+window.rutaNoLlego = (id, b) => _cambia(id, { 'tiempos.llego': null }, b);
+window.rutaVerCobro = id => { _cobrandoId = id; _pinta(); };
+window.rutaNoCobrar = () => { _cobrandoId = ''; _pinta(); };
+window.rutaCobrar = async (id, metodo) => { const p = _buscaRuta(id); if (!p || p.estadoPago === 'Pagado') return; _pedidoAbierto = p; try { await cobrarEntrega(metodo); } finally { _pedidoAbierto = null; } };
+window.rutaPedirUbi = id => { const p = _buscaRuta(id); if (p) pedirUbicacionRuta(id, p.telefono || '', p.cliente || ''); };
+window.rutaCambiarRep = id => { const p = _buscaRuta(id); if (p) cambiarRepartidorRuta(id, p.cliente || p.nombre || ''); };
+
 function render(pedidos) {
     const cont = document.getElementById('lista-ruta');
     const resumen = document.getElementById('resumen');
@@ -622,88 +708,7 @@ function render(pedidos) {
         }
 
         if (_yaEntregada(p)) return _tarjetaCerrada(p, folio, dir, itemsTxt, pago);
-        return '<div class="pedido-card '+(p.entregado?'entregado':'')+'">' +
-            '<div class="pc-top">' +
-              '<div><div class="pc-cliente">'+(p.cliente||p.nombre||'Cliente')+'</div>' +
-              '<div class="pc-folio">Orden #'+folio+(p.zonaEntregaNombre?(' · '+p.zonaEntregaNombre):'')+(_fechaIngreso(p)?(' · 🕐 '+_fechaIngreso(p)):'')+'</div></div>' +
-              '<div class="pc-total">'+(p.total||'')+'</div>' +
-            '</div>' +
-            (p.telefono ? '<div class="pc-linea">📞 <a href="tel:'+p.telefono+'" style="color:#5B9BFF;">'+p.telefono+'</a></div>' : '') +
-            ((dir || mapsUrl) ? '<div class="pc-linea pc-dir">📍 <a href="'+mapsUrl+'" target="_blank" rel="noopener noreferrer" style="color:#5B9BFF;">'+(dir || 'Ver ubicación en el mapa')+'</a></div>' : '') +
-            (p.horarioEntregaEtiqueta ? '<div class="pc-linea">🕐 '+p.horarioEntregaEtiqueta+'</div>' : '') +
-            (itemsTxt.length ? '<div class="pc-linea" style="flex-direction:column;gap:.1rem;margin-top:.4rem;text-align:center;align-items:center;">'+
-                itemsTxt.map(function(it){ return '<div>• '+it+'</div>'; }).join('')+'</div>' : '') +
-            '<div style="text-align:center;margin:.4rem 0;"><span class="pc-pago '+pago.clase+'">'+pago.txt+'</span></div>' + TTCobros.notaAviso(p, true) +
-            // Botón pedir ubicación (solo si el cliente aún no la compartió)
-            TTUbi.chip(p) +
-            (!TTUbi.gps(p) ?
-              '<button class="btn-pedir-ubi" style="width:100%;border:1px solid rgba(255,90,0,.4);' +
-              'background:rgba(255,90,0,.12);color:#FF7A33;border-radius:10px;padding:.7rem;' +
-              'font-weight:700;font-size:.85rem;cursor:pointer;margin-bottom:.5rem;font-family:inherit;" ' +
-              'onclick="pedirUbicacionRuta(\''+p.id+'\',\''+(p.telefono||'')+'\',\''+String(p.cliente||p.nombre||'').replace(/\'/g,'')+'\')">' +
-              '📍 Pedir ubicación al cliente</button>'
-              :
-              ''
-            ) +
-            '<button class="btn-maps" style="width:100%;border:1px solid rgba(66,133,244,.4);cursor:pointer;" onclick="abrirEntrega(\''+p.id+'\')">🗺️ Cómo llegar y cobrar</button>' +
-            '<button onclick="enviarTicketWA(\''+p.id+'\')" style="width:100%;margin-top:.5rem;padding:.55rem;background:rgba(37,211,102,.15);border:1px solid rgba(37,211,102,.4);color:#25D366;border-radius:8px;font-family:inherit;font-weight:700;font-size:.8rem;cursor:pointer;">📱 ' + (p.estadoPago === 'Pagado' ? (p.comprobanteWA ? 'Volver a mandar comprobante' : 'Comprobante por WhatsApp') : 'Enviar ticket por WhatsApp') + '</button>' +
-            (p.fotoReferencia ? '<button onclick="_toggleFotoRuta(\''+p.id+'\')" style="width:100%;margin-top:.5rem;padding:.55rem;background:rgba(91,155,255,.12);border:1px solid rgba(91,155,255,.35);color:#5B9BFF;border-radius:8px;font-family:inherit;font-weight:700;font-size:.8rem;cursor:pointer;">📸 <span id="fotor-txt-'+p.id+'">Ver foto de referencia</span></button><div id="fotor-cont-'+p.id+'" style="display:none;margin-top:.5rem;"><img src="'+p.fotoReferencia+'" style="width:100%;border-radius:8px;" onclick="window.open(this.src)"></div>' : '') +
-
-            // ── Estado de la orden + repartidor + cliente ──
-            '<div style="margin-top:.7rem;padding-top:.7rem;border-top:1px solid rgba(255,255,255,.08);font-size:.8rem;line-height:1.7;">' +
-              '<div style="display:flex;justify-content:space-between;align-items:center;">' +
-                '<span style="color:#888;">Estado:</span>' +
-                '<span style="font-weight:800;color:' + (p.entregado ? '#25D366' : '#FFC107') + ';">' +
-                  (p.entregado ? '✅ Entregado' : (p.estado || 'Pendiente')) + '</span>' +
-              '</div>' +
-              '<div style="display:flex;justify-content:space-between;">' +
-                '<span style="color:#888;">Cliente:</span>' +
-                '<span style="font-weight:700;color:#eee;">' + (p.cliente||p.nombre||'—') + '</span>' +
-              '</div>' +
-              '<div style="display:flex;justify-content:space-between;">' +
-                '<span style="color:#888;">Repartidor:</span>' +
-                '<span style="font-weight:700;color:' + (p.repartidorNombre ? '#5B9BFF' : '#888') + ';">' +
-                  '🛵 ' + (p.repartidorNombre || 'Sin asignar') + '</span>' +
-              '</div>' +
-              // Distancia al cliente (si tenemos ambas posiciones)
-              ((_miPosActual && lat && lng)
-                ? '<div style="display:flex;justify-content:space-between;align-items:center;margin-top:.3rem;padding-top:.3rem;border-top:1px dashed rgba(255,255,255,.1);">' +
-                    '<span style="color:#888;">Distancia:</span>' +
-                    '<span style="font-weight:900;color:#FF7A33;font-size:.95rem;">📍 ' +
-                    _distanciaMillasRuta(_miPosActual.lat, _miPosActual.lng, lat, lng).toFixed(1) + ' millas</span>' +
-                  '</div>'
-                : (lat && lng
-                    ? '<div style="font-size:.72rem;color:#888;margin-top:.3rem;text-align:center;">Activa tu GPS para ver la distancia al cliente</div>'
-                    : '')
-              ) +
-            '</div>' +
-
-            // ── Botón TOMAR ORDEN (solo si es solicitud sin productos) ──
-            (p.esSolicitudUnidad
-                ? '<button onclick="tomarOrdenPorCliente(\''+p.id+'\')" ' +
-                  'style="width:100%;margin-top:.7rem;padding:.8rem;border:none;border-radius:10px;' +
-                  'background:linear-gradient(135deg,#FF7A33,#FF5A00);color:#fff;font-family:inherit;' +
-                  'font-size:.9rem;font-weight:800;cursor:pointer;box-shadow:0 4px 12px rgba(255,90,0,.3);">' +
-                  '📝 Tomar orden por el cliente</button>'
-                : '') +
-
-            // ── Botón CAMBIAR/ASIGNAR repartidor ──
-            '<button onclick="cambiarRepartidorRuta(\''+p.id+'\',\''+String(p.cliente||p.nombre||'').replace(/\x27/g,'')+'\')" ' +
-            'style="width:100%;margin-top:.5rem;padding:.75rem;border:1px solid rgba(91,155,255,.4);' +
-            'background:rgba(91,155,255,.12);color:#5B9BFF;border-radius:10px;font-family:inherit;' +
-            'font-weight:700;font-size:.85rem;cursor:pointer;">🛵 Cambiar repartidor</button>' +
-
-            // ── Botón marcar entregado (o sello si ya está entregado) ──
-            (p.entregado
-              ? '<div style="margin-top:.7rem;text-align:center;background:rgba(37,211,102,.12);' +
-                'border:1px solid rgba(37,211,102,.35);color:#25D366;border-radius:10px;padding:.7rem;' +
-                'font-weight:800;font-size:.9rem;">🎉 Orden Entregada</div>'
-              : '<button onclick="marcarEntregadoDirecto(\''+p.id+'\')" ' +
-                'style="width:100%;margin-top:.7rem;padding:.8rem;border:none;border-radius:10px;' +
-                'background:linear-gradient(135deg,#25D366,#1DA851);color:#fff;font-family:inherit;' +
-                'font-size:.9rem;font-weight:800;cursor:pointer;">✅ Marcar como Entregado</button>'
-            ) +
-        '</div>';
+        return _tarjetaFase(p, folio, dir, itemsTxt, pago);
     }).join('');
 }
 
@@ -980,7 +985,7 @@ function dirDe(p) {
         fetch('https://nominatim.openstreetmap.org/reverse?format=json&zoom=18&addressdetails=1&lat=' + encodeURIComponent(u.lat) + '&lon=' + encodeURIComponent(u.lng), { headers: { 'Accept-Language': 'es' } })
             .then(r => r.json()).then(j => { const a = j.address || {};
                 _callePorPunto[k] = limpia([((a.house_number || '') + ' ' + (a.road || a.pedestrian || '')).trim(), a.neighbourhood || a.suburb, a.city || a.town].filter(Boolean).join(', ')).slice(0, 120);
-                if (_callePorPunto[k]) document.querySelectorAll('.pc-dir a').forEach(e => { if (e.href.includes('q=' + k)) e.textContent = _callePorPunto[k]; });
+                if (_callePorPunto[k]) document.querySelectorAll('.pc-dir a').forEach(e => { if (e.dataset.punto === k) e.textContent = _callePorPunto[k]; });
             }).catch(() => {});
     }
     return _callePorPunto[k];
@@ -1085,7 +1090,7 @@ window._toggleFotoRuta = function(pid) {
         if (icon) icon.textContent = '🔽';
     } else {
         cont.style.display = 'none';
-        if (txt) txt.textContent = 'Ver foto de referencia';
+        if (txt) txt.textContent = 'Ver foto de la entrada';
         if (icon) icon.textContent = '📸';
     }
 };
@@ -1162,7 +1167,7 @@ function _primeroCobra(p) {
 window.marcarEntregadoDirecto = async function(pedidoId) {
     const p = _buscaRuta(pedidoId);
     if (!p || _yaEntregada(p)) return;
-    if (p.estadoPago !== 'Pagado') { abrirEntrega(pedidoId); return _primeroCobra(p); }
+    if (p.estadoPago !== 'Pagado') return _primeroCobra(p);
     const pregunta = '¿Marcar esta orden como ENTREGADA?';
     const confirmar = window.ttConfirm ? await window.ttConfirm(pregunta) : confirm(pregunta);
     if (!confirmar) return;

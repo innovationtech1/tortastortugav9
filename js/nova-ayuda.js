@@ -22,8 +22,8 @@
     ['e', /\b(?:cobr\w+|editar\s+(?:el\s+)?cobro|metodo\s+de\s+pago)\b/, 'En «Mis Pedidos» toca «Cobrar» en la tarjeta de la orden y escoge cómo pagó. Si es a domicilio, el repartidor también puede cobrar en «Mis Rutas».'],
     // ── Equipo: cocina y entregas ──
     ['e', /\b(?:asign\w+|acept\w+|tom\w+)\b.*\b(?:repartidor|domicilio|entrega|envio)\b|\brepartidor(?:es)?\b/, 'Las órdenes a domicilio salen en «Disponibles». El repartidor toca «Aceptar este pedido», o el gerente se la asigna ahí mismo. Después aparece en «Mis Rutas» del repartidor.'],
-    ['e', /\ben\s+camino\b|\b(?:llegar|direccion|mapa|navegar)\b/, 'En «Mis Rutas» abre la orden. Con la dirección se abre el mapa, y con «Marcar "En camino"» le avisas al cliente.'],
-    ['e', /\bentreg\w+\b/, 'Si es a domicilio, en «Mis Rutas» toca «Marcar como Entregado». Las demás, en Cocina: primero «Lista» y después «Entregada». Si falta cobrarla, la app te avisa antes.'],
+    ['e', /\ben\s+camino\b|\b(?:llegar|direccion|mapa|navegar)\b/, 'En «Mis Rutas», la tarjeta va por pasos. Primero toca «Cómo llegar»: abre el mapa y, si la orden ya está lista, al cliente le sale «En camino». Cuando llegues toca «Ya llegué», y sigue cobrar.'],
+    ['e', /\bentreg\w+\b/, 'Si es a domicilio, en «Mis Rutas» toca «Ya llegué», luego «Cobrar» y al final «Entregada». Las demás, en Cocina: primero «Lista» y después «Entregada». Si falta cobrarla, la app te avisa antes.'],
     ['e', /\b(?:list[ao]s?|preparar|preparacion|cocina)\b/, 'Las órdenes nuevas llegan solas a Cocina. Ahí tocas preparar y luego «Lista», y el cliente lo ve al momento en su teléfono. La tarjeta dice si ya está pagada.'],
     // ── Equipo: cuentas, menú y números ──
     ['g', /\b(?:alta|agreg\w+|registr\w+|nuevo|crear|creo)\b.*\bemplead\w+\b/, 'En Admin entra a Empleados y toca «Nuevo». Llena los datos y un PIN de 6 números. Falta un paso: su registro de permisos se agrega a mano en Firebase, en «staff». Sin eso no podrá ver órdenes.'],
