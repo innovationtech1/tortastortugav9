@@ -78,7 +78,9 @@
   }
   .orden .o-info { min-width: 0; flex: 1; }
   .orden .o-cliente { font-size: .9rem; font-weight: 700; color: #eee; }
-  .orden .o-detalle { font-size: .72rem; color: var(--muted); margin-top: .15rem; }
+  .orden .o-fecha { font-size: .85rem; font-weight: 700; color: #FFD166; margin-top: .15rem; }
+  .orden .o-quien { font-size: .82rem; color: #ccc; margin-top: .15rem; overflow-wrap: anywhere; }
+  .orden .o-detalle { font-size: .8rem; color: var(--muted); margin-top: .15rem; }
   .orden .o-total { font-size: .95rem; font-weight: 800; color: var(--green); flex-shrink: 0; }
   .badge { font-size: .62rem; font-weight: 800; padding: .12rem .4rem; border-radius: 7px; white-space: nowrap; }
   .vacio { text-align: center; color: var(--muted); padding: 3rem 1rem; }
@@ -135,6 +137,23 @@ function _pagoBadge(p) {
     : '<span class="badge" style="background:rgba(244,67,54,.15);color:#F44336;">Por cobrar</span>';
 }
 
+function _limpio(t) { return String(t == null ? '' : t).replace(/[&<>"']/g, function (c) { return '&#' + c.charCodeAt(0) + ';'; }); }
+function _fecha(v) { if (!v) return null; var d = v.seconds ? new Date(v.seconds * 1000) : new Date(v); return isNaN(d) ? null : d; }
+function _entro(p) { return _fecha(p.creado) || _fecha(p.tomadaEn) || _fecha((p.tiempos || {}).recibida); }
+function _hora(d) { return d.toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit' }); }
+function _diaHora(d) { return d.toLocaleDateString('es-MX', { weekday: 'short', day: 'numeric', month: 'short' }) + ', ' + _hora(d); }
+// Quién hizo qué, y a qué hora.
+function _quienes(p) {
+  var t = p.tiempos || {}, caj = String(p.cajeroNombre || '').trim(), l = [];
+  var tomo = p.tomadaPor === 'NOVA' ? 'NOVA' + (caj && caj !== 'Sistema' ? ', con ' + caj : '') : caj === 'Sistema' ? 'el cliente en la app' : caj;
+  if (tomo) l.push('Tomó: ' + tomo);
+  if (p.repartidorNombre) l.push('Repartió: ' + p.repartidorNombre);
+  if (p.estadoPago === 'Pagado' && p.cobradoPor) { var c = _fecha(p.cobradoEn); l.push('Cobró: ' + p.cobradoPor + (c ? ', ' + _hora(c) : '')); }
+  var e = p.entregado === true || TTEstados.estaEntregado(p.estado) ? _fecha(t.entregada) : null;
+  if (e) l.push('Entregada: ' + _hora(e));
+  return l;
+}
+
 window.cambiarVista = function(v) {
   _vista = v;
   document.getElementById('tab-rep').classList.toggle('activo', v === 'repartidor');
@@ -168,7 +187,7 @@ function render() {
       key = 'rep_' + (p.repartidorId || 'sin');
     } else {
       nombre = p.zonaEntregaNombre || 'Sin zona';
-      key = 'zona_' + nombre;
+      key = 'zona_' + nombre.replace(/['"<>&\\]/g, '');
     }
     if (!grupos[key]) grupos[key] = { nombre: nombre, ordenes: [], total: 0 };
     grupos[key].ordenes.push(p);
@@ -189,11 +208,11 @@ function render() {
     var avatarCls = _vista === 'zona' ? 'avatar zona' : 'avatar';
     var icono = _vista === 'zona' ? '📍' : '🛵';
     html += '<div class="grupo ' + (abierto ? 'abierto' : '') + '">' +
-      '<div class="grupo-head" onclick="toggleGrupo(\'' + key + '\')">' +
+      '<div class="grupo-head" onclick="toggleGrupo(\'' + _limpio(key).replace(/&#39;/g, '') + '\')">' +
         '<div class="izq">' +
           '<div class="' + avatarCls + '">' + inicial + '</div>' +
           '<div style="min-width:0;">' +
-            '<div class="grupo-nombre">' + icono + ' ' + g.nombre + '</div>' +
+            '<div class="grupo-nombre">' + icono + ' ' + _limpio(g.nombre) + '</div>' +
             '<div class="grupo-meta">' + g.ordenes.length + ' orden' + (g.ordenes.length !== 1 ? 'es' : '') + '</div>' +
           '</div>' +
         '</div>' +
@@ -203,14 +222,16 @@ function render() {
         '</div>' +
       '</div>' +
       '<div class="grupo-body">';
-    // Ordenar por folio
-    g.ordenes.sort(function(a,b){ return (b.folio||0) - (a.folio||0); });
+    // Las más nuevas primero (el folio empieza de nuevo cada día)
+    g.ordenes.sort(function(a,b){ return (_entro(b) || 0) - (_entro(a) || 0); });
     g.ordenes.forEach(function(p){
       var folio = p.folioStr || (p.id ? '#' + p.id.slice(-4) : '');
       html += '<div class="orden">' +
         '<div class="o-info">' +
-          '<div class="o-cliente">' + (p.cliente || p.nombre || 'Cliente') + '</div>' +
-          '<div class="o-detalle">' + folio + ' · ' + (p.tipoEntrega || '') + '</div>' +
+          '<div class="o-cliente">' + _limpio(p.cliente || p.nombre || 'Cliente') + '</div>' +
+          (_entro(p) ? '<div class="o-fecha">' + _diaHora(_entro(p)) + '</div>' : '') +
+          '<div class="o-detalle">' + _limpio([folio, p.tipoEntrega].filter(Boolean).join(' · ')) + '</div>' +
+          _quienes(p).map(function (x) { return '<div class="o-quien">' + _limpio(x) + '</div>'; }).join('') +
           '<div style="display:flex;gap:.3rem;margin-top:.3rem;flex-wrap:wrap;">' + _estadoBadge(p) + _pagoBadge(p) + '</div>' +
         '</div>' +
         '<div class="o-total">' + (p.total || '$0') + '</div>' +
