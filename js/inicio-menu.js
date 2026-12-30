@@ -24,8 +24,16 @@ function renglones(p) {
     const suelto = /^(?:sides|bottle)/i.test(p.nombre);
     return opciones(p).map(o => { const li = nodo('li'); li.append(nodo('span', '', suelto && o.texto ? o.texto : p.nombre + (o.texto ? ' (' + o.texto + ')' : '')), nodo('span', '', dinero(o.precio))); return li; });
 }
+// En la base hay productos guardados varias veces. De cada nombre queda uno, el mismo que escoge Ordenar (js/menu.js):
+// el más completo y, si empatan, el último.
+const puntos = p => (String(p.imagen || '').startsWith('data:') ? 10 : p.imagen ? 3 : 0) + ((p.variantes || []).length ? 2 : 0) + (p.descripcion ? 1 : 0);
+function sinRepetir(l) {
+    const m = new Map();
+    l.forEach(p => { const k = String(p && p.nombre || '').toLowerCase().trim(), y = m.get(k); if (k && (!y || puntos(p) >= puntos(y))) m.set(k, p); });
+    return [...m.values()];
+}
 async function pintar() {
-    const l = []; (await getDocs(collection(db, 'productos'))).forEach(d => l.push(d.data()));
+    const l = sinRepetir((await getDocs(collection(db, 'productos'))).docs.map(d => d.data()));
     const hay = l.filter(p => p && p.nombre && p.disponible !== false && opciones(p).length).sort((a, b) => (a.orden ?? 99) - (b.orden ?? 99));
     const tortas = hay.filter(p => p.categoria === 'tortas'), beb = hay.filter(p => p.categoria === 'drinks' || p.categoria === 'bebidas'), bot = hay.filter(p => p.categoria === 'botanas');
     const rejilla = document.querySelector('#menu .menu-grid'), listas = document.querySelectorAll('#sides .side-category');

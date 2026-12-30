@@ -367,9 +367,9 @@ html { -webkit-text-size-adjust: 100%; }
 
 <script src="../js/tt-alert.js"></script>
 <script src="../js/estados.js?v=1788145000"></script>
-<script src="../js/cobros.js?v=11"></script>
+<script src="../js/cobros.js?v=12"></script>
 <script src="../js/ubicacion-cliente.js?v=1"></script>
-<script src="../js/comprobante-img.js?v=1"></script>
+<script src="../js/comprobante-img.js?v=2"></script>
 <script src="../js/comprobante-wa.js?v=2"></script>
 <script type="module">
 import { db } from '../js/firebase-config.js';
@@ -664,12 +664,12 @@ function _pedidoEl(p, items, m) {
     const L = TTCobros.limpio, d = p.desglose || {}, $ = n => '$' + Number(n).toFixed(2), g = new Map();
     (Array.isArray(p.itemsData) ? p.itemsData : []).forEach(i => { const n = (i.modificaciones || []).join(', '), k = i.nombre + '|' + n, x = g.get(k) || { c: 0, t: 0, n, i }; const q = Number(i.cantidad) || 1; x.c += q; x.t += (Number(i.precio) || 0) * q; g.set(k, x); });
     const filas = g.size ? [...g.values()].map(x => '<div class="fa-fila"><span>' + x.c + '× ' + L(x.i.nombre || 'Producto') + (x.n ? '<small>' + L(x.n) + '</small>' : '') + '</span><span>' + $(x.t) + '</span></div>').join('') : items.map(x => '<div class="fa-fila"><span>' + L(x) + '</span></div>').join('');
-    const extra = [['Descuento', -d.descuento], ['Impuesto', d.impuesto], ['Envío', p.cargoServicio], ['Propina', d.propina]].filter(x => Number(x[1])).map(x => '<div class="fa-fila fa-gris"><span>' + x[0] + '</span><span>' + (x[1] < 0 ? '-' + $(-x[1]) : $(x[1])) + '</span></div>').join('');
+    const extra = [['Descuento', -d.descuento], ['Impuesto', d.impuesto], ['Envío', p.cargoServicio], ['Propina', d.propina], ['Cargo por tarjeta de crédito', p.estadoPago === 'Pagado' ? d.cargoTarjeta : TTCobros.porCobrar(p) - TTCobros.monto(p)]].filter(x => Number(x[1])).map(x => '<div class="fa-fila fa-gris"><span>' + x[0] + '</span><span>' + (x[1] < 0 ? '-' + $(-x[1]) : $(x[1])) + '</span></div>').join('');
     return '<div class="fa-prod"><div class="fa-tit">Pedido</div>' + filas + extra + '<div class="fa-fila fa-suma"><span>' + (p.estadoPago === 'Pagado' ? 'Total pagado' : 'Total a cobrar') + '</span><span>' + m + '</span></div></div>';
 }
 function _tarjetaFase(p, folio, dir, items, pago) {
     const L = TTCobros.limpio, id = /^[\w-]+$/.test(p.id) ? p.id : '', fase = _fase(p), pagada = p.estadoPago === 'Pagado', mapa = _mapaDe(p, dir), gps = TTUbi.gps(p);
-    const tel = String(p.telefono || '').replace(/[^\d+]/g, ''), u = p.ubicacionCliente || {}, m = '$' + TTCobros.monto(p).toFixed(2);
+    const tel = String(p.telefono || '').replace(/[^\d+]/g, ''), u = p.ubicacionCliente || {}, m = '$' + TTCobros.porCobrar(p).toFixed(2);
     const boton = (t, f, c) => '<button type="button" class="fa-b ' + (c || '') + '" onclick="' + f + '(\'' + id + '\',this)">' + t + '</button>';
     const llamar = tel ? '<a class="fa-b" href="tel:' + tel + '">Llamar</a>' : '';
     const pedir = boton('Pedir ubicación al cliente', 'rutaPedirUbi', 'btn-pedir-ubi' + (mapa ? '' : ' fa-si'));
@@ -1053,12 +1053,15 @@ window.anotarWA = id => updateDoc(doc(db, 'pedidos', id), TTComprobante.marca(mi
 
 window.cobrarEntrega = async function(metodo) {
     if (!_pedidoAbierto) return;
+    const _ord = _pedidoAbierto, extra = await TTCobros.alCobrar(_ord, metodo); if (!extra) return;
+    const cuanto = '$' + (extra.totalNum || TTCobros.monto(_ord)).toFixed(2);
     const confirmar = window.ttConfirm
-        ? await window.ttConfirm('¿Confirmar cobro de ' + (_pedidoAbierto.total||'') + ' con ' + metodo + '?')
+        ? await window.ttConfirm('¿Confirmar cobro de ' + cuanto + ' con ' + metodo + '?')
         : confirm('¿Confirmar cobro con ' + metodo + '?');
     if (!confirmar) return;
     try {
-        await updateDoc(doc(db, 'pedidos', _pedidoAbierto.id), {
+        await updateDoc(doc(db, 'pedidos', _ord.id), {
+            ...extra,
             estadoPago: 'Pagado',
             metodoPagoReal: metodo,
             cobradoPor: miNombre || miId,
@@ -1066,7 +1069,7 @@ window.cobrarEntrega = async function(metodo) {
             cobradoEn: new Date().toISOString()
         });
         // El onSnapshot refrescará la zona de cobro automáticamente
-        const p = _pedidoAbierto || {}, id = p.id;
+        const p = TTCobros.conCambios(_ord, extra), id = p.id;
         if (!TTComprobante.ofrecer({ ...p, estadoPago: 'Pagado', metodoPagoReal: metodo }, () => anotarWA(id)) && window.ttAlert) window.ttAlert('✅ Cobro registrado: ' + metodo);
     } catch(err) {
         alert('Error al registrar el cobro. Revisa tu conexión.');

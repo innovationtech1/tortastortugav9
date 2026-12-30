@@ -27,7 +27,7 @@ function datosComprobante(o){
   const fh = fechaHora(new Date(Date.parse(p.cobradoEn || '') || Date.now()));
   return {negocio:'Tortas Tortuga', lugar:'San Antonio, TX', tel:'210-867-8210', orden:txt(o.ticket, 12), codigo:String(o.id).slice(-4).toUpperCase(), fecha:fh.fecha, hora:fh.hora,
     cliente:txt(p.cliente, 60), servicio:txt(p.tipoServicio, 24) || ETIQUETA[o.serv] || '', renglones:[...g.values()],
-    subtotal:num(des.subtotal), descuento:num(des.descuento), impuesto:num(des.impuesto), tasa:num(Number(des.impuestoTasa) * 100), propina:num(des.propina), cargo:num(p.cargoServicio),
+    subtotal:num(des.subtotal), descuento:num(des.descuento), impuesto:num(des.impuesto), tasa:num(Number(des.impuestoTasa) * 100), propina:num(des.propina), cargo:num(p.cargoServicio), cargoTarjeta:num(des.cargoTarjeta),
     total:num(p.totalNum) || num(String(p.total || '').replace(/[^0-9.]/g, '')), metodo,
     // «Prueba» solo si se cobró con tarjeta Y esta orden abrió la liga de prueba: un cobro en efectivo es un cobro real.
     prueba:conTarjeta && (pt.prueba === true || o.usoPrueba === true), ref:conTarjeta ? txt(pt.ref || (o.abrio ? o.ref : ''), 60).replace(/[^A-Za-z0-9_-]/g, '') : ''};
@@ -104,6 +104,7 @@ async function dibujarComprobante(d){
   if (d.impuesto) fila('Impuesto' + (d.tasa ? ' (' + d.tasa + '%)' : ''), money(d.impuesto));
   if (d.propina) fila('Propina', money(d.propina));
   if (d.cargo) fila('Cargo de servicio', money(d.cargo));
+  if (d.cargoTarjeta) fila('Cargo por tarjeta de crédito', money(d.cargoTarjeta));
   y += 6; fila('Total', money(d.total), {px:42, peso:800});
   raya();
   fila('Forma de pago', d.metodo); if (d.ref) fila('Referencia', d.ref);
