@@ -2079,6 +2079,9 @@ html { -webkit-text-size-adjust: 100%; }
                 <div id="dsg-row-impuesto" style="display:flex;justify-content:space-between;padding:.15rem 0;color:#aaa;">
                     <span id="dsg-impuesto-label">Sales Tax</span><span id="dsg-impuesto">$0.00</span>
                 </div>
+                <div id="dsg-row-envio" style="display:none;justify-content:space-between;padding:.15rem 0;color:#aaa;">
+                    <span>Envío a domicilio</span><span id="dsg-envio">$0.00</span>
+                </div>
                 <div id="dsg-row-propina" style="display:none;justify-content:space-between;padding:.15rem 0;color:#25D366;">
                     <span id="dsg-propina-label">Propina</span><span id="dsg-propina">$0.00</span>
                 </div>
@@ -2319,7 +2322,7 @@ html { -webkit-text-size-adjust: 100%; }
     </div>
 </div>
 
-<script type="module" src="js/app.js?v=1799400000"></script>
+<script type="module" src="js/app.js?v=1799500000"></script>
 <script>
 function editarItemCuenta(idx) {
     var cs = window._cuentasSys;
@@ -4612,6 +4615,7 @@ window.enviarTicketPOS = function() {
 <script src="js/comprobante-img.js?v=1" defer></script>
 <script src="js/comprobante-wa.js?v=2" defer></script>
 <script src="js/nova-ayuda.js?v=3" defer></script>
-<script src="js/nova-ordenar.js?v=27" defer></script>
+<script src="js/camara.js?v=1" defer></script>
+<script src="js/nova-ordenar.js?v=28" defer></script>
 </body>
 </html>
