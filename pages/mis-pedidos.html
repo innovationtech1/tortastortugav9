@@ -124,9 +124,9 @@ html { -webkit-text-size-adjust: 100%; }
 <script src="../js/salir.js?v=1"></script>
 <script src="../js/perfil-barra.js?v=1799700000"></script>
 <script src="../js/estados.js?v=1788145000"></script>
-<script src="../js/cobros.js?v=11"></script>
+<script src="../js/cobros.js?v=12"></script>
 <script src="../js/cancelar.js?v=1"></script>
-<script src="../js/comprobante-img.js?v=1"></script>
+<script src="../js/comprobante-img.js?v=2"></script>
 <script src="../js/comprobante-wa.js?v=2"></script>
 <script type="module">
 import { db } from '../js/firebase-config.js';
@@ -334,15 +334,17 @@ window.anotarWA = id => updateDoc(doc(db, 'pedidos', id), TTComprobante.marca(mi
 
 window.confirmarCobro = async function(metodo) {
     if (!_cobroId) return;
+    const orden = _pedidos.find(x => x.id === _cobroId), extra = await TTCobros.alCobrar(orden, metodo); if (!extra || !_cobroId) return;
     try {
         await updateDoc(doc(db, 'pedidos', _cobroId), {
+            ...extra,
             estadoPago: 'Pagado',
             metodoPagoReal: metodo,
             cobradoPor: miNombre || miId,
             cobradoPorId: miId,
             cobradoEn: new Date().toISOString()
         });
-        const id = _cobroId, p = _pedidos.find(x => x.id === id);
+        const id = _cobroId, p = orden && TTCobros.conCambios(orden, extra);
         cerrarCobro();
         if (!(p && TTComprobante.ofrecer({ ...p, estadoPago: 'Pagado', metodoPagoReal: metodo }, () => anotarWA(id))) && window.ttAlert) window.ttAlert('✅ Cobrado con ' + metodo);
     } catch(e) { alert('Error al cobrar.'); }

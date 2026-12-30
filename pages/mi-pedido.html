@@ -235,6 +235,7 @@ function _desgloseCobro(p) {
         filas += fila('Impuesto' + tasa, impuesto);
     }
     if (propina) filas += fila('Propina', propina);
+    if (Number(d.cargoTarjeta)) filas += fila('Cargo por tarjeta de crédito', Number(d.cargoTarjeta));
 
     return '<div style="background:rgba(255,255,255,.03);border:1px solid rgba(255,255,255,.08);border-radius:10px;padding:.7rem .8rem;margin-top:.4rem;">' +
         filas +

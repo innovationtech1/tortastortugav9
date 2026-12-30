@@ -59,7 +59,7 @@
   function hora(v) { var d = aFecha(v); return d ? d.toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit' }) : ''; }
   function textoAviso(p) { var h = hora(p.pagoAvisado); return 'El cliente dice que ya pagó con ' + metodo(p) + (h ? ' a las ' + h.replace(/\.$/, '') : '') + '. Falta confirmar.'; }
   function buscaPago(p) {
-    var d = '$' + monto(p).toFixed(2);
+    var d = '$' + porCobrar(p).toFixed(2);
     return metodo(p) === 'Tarjeta' ? 'Busca ' + d + ' en Stripe.' : 'Busca ' + d + ' en tu ' + metodo(p) + ', con la nota «orden ' + folio(p) + '».';
   }
   // La nota para las tarjetas de pedido; '' si no hay aviso. Con «botones», ahí mismo se confirma el pago.
@@ -77,11 +77,12 @@
   function avisar(t) { return window.ttAlert ? window.ttAlert(t) : alert(t); }
   async function siLlego(p, quien, boton, guardar) {
     var m = metodo(p);
-    if (!await preguntar('¿Ya viste $' + monto(p).toFixed(2) + ' en ' + (m === 'Tarjeta' ? 'Stripe' : m) + '? La orden ' + folio(p) + ' quedará pagada.')) return;
+    if (!await preguntar('¿Ya viste $' + porCobrar(p).toFixed(2) + ' en ' + (m === 'Tarjeta' ? 'Stripe' : m) + '? La orden ' + folio(p) + ' quedará pagada.')) return;
+    var extra = await alCobrar(p, m); if (!extra) return;
     boton.disabled = true;
-    var cambio = { estadoPago: 'Pagado', metodoPagoReal: m, cobradoPor: quien, cobradoPorId: miId(), cobradoEn: new Date().toISOString() };
+    var cambio = Object.assign(extra, { estadoPago: 'Pagado', metodoPagoReal: m, cobradoPor: quien, cobradoPorId: miId(), cobradoEn: new Date().toISOString() });
     try { await guardar(cambio); } catch (e) { boton.disabled = false; avisar('No se pudo guardar. Revisa tu conexión e intenta otra vez.'); return; }
-    if (!TTComprobante.ofrecer(Object.assign({}, p, cambio), function () { return guardar(TTComprobante.marca(quien)).catch(function () {}); })) avisar('Pago confirmado. Al cliente ya le salió su comprobante.');
+    if (!TTComprobante.ofrecer(conCambios(p, cambio), function () { return guardar(TTComprobante.marca(quien)).catch(function () {}); })) avisar('Pago confirmado. Al cliente ya le salió su comprobante.');
   }
   async function noLlego(p, boton, guardar) {
     if (!await preguntar('¿Avisarle a ' + (p.cliente || 'este cliente') + ' que su pago no ha llegado?')) return;
@@ -95,8 +96,39 @@
     if (p.estadoPago === 'Pagado' || p.esSolicitudUnidad) return '';
     if (avisado(p)) return notaAviso(p, botones);
     var m = metodo(p), sabe = ICONOS[m];
-    return '<div class="tt-como-paga" style="margin:.5rem 0;padding:.6rem .75rem;border-radius:10px;font-size:.95rem;font-weight:700;line-height:1.35;text-align:left;' + (sabe ? 'background:#3A2E10;color:#FFD166;' : 'background:rgba(255,255,255,.06);color:#ccc;') + '">' + (sabe ? 'El cliente dijo que va a pagar con ' + limpio(m) : 'El cliente no ha dicho cómo va a pagar') + '</div>';
+    return '<div class="tt-como-paga" style="margin:.5rem 0;padding:.6rem .75rem;border-radius:10px;font-size:.95rem;font-weight:700;line-height:1.35;text-align:left;' + (sabe ? 'background:#3A2E10;color:#FFD166;' : 'background:rgba(255,255,255,.06);color:#ccc;') + '">' + (sabe ? 'El cliente dijo que va a pagar con ' + limpio(m) + (esCredito(p) ? ' de crédito: $' + porCobrar(p).toFixed(2) + ', con el cargo de ' + CARGO.pct + ' %' : esDebito(p) ? ' de débito' : '') : 'El cliente no ha dicho cómo va a pagar') + '</div>';
   }
+  // ── Cargo por pagar con tarjeta de crédito ──
+  // 3 % y solo en crédito: Visa no deja pasar de ahí, y a las de débito no se les puede cobrar. HOY SOLO EN MODO DE PRUEBA
+  // (los aparatos donde se abrió Ordenar con ?pago=prueba). Para cobrarlo a todos: activo:true, cuando el contador lo confirme.
+  var CARGO = { pct: 3, activo: false };
+  function cargoActivo() { try { return CARGO.activo || localStorage.getItem('tt_nova_pago') === 'prueba'; } catch (e) { return CARGO.activo; } }
+  function esCredito(p) { return metodo({ metodoPago: p.metodoPago }) === 'Tarjeta' && /cr[eé]dito/i.test(p.metodoPago || ''); }
+  function esDebito(p) { return metodo({ metodoPago: p.metodoPago }) === 'Tarjeta' && /d[eé]bito/i.test(p.metodoPago || ''); }
+  function cargoDe(total) { return Math.round(total * CARGO.pct) / 100; }
+  function porCobrar(p) { var t = monto(p); return p.estadoPago !== 'Pagado' && esCredito(p) ? Math.round((t + cargoDe(t)) * 100) / 100 : t; }
+  function preguntarTarjeta(p) {
+    return new Promise(function (ok) {
+      var t = monto(p), v = document.createElement('div'), b = 'min-height:54px;width:100%;border-radius:12px;font:inherit;font-size:1.05rem;font-weight:800;cursor:pointer;margin-top:.6rem;';
+      v.id = 'tt-tarjeta'; v.setAttribute('role', 'dialog'); v.setAttribute('aria-modal', 'true'); v.setAttribute('aria-label', 'Crédito o débito');
+      v.style.cssText = 'position:fixed;inset:0;z-index:2147482500;background:rgba(0,0,0,.75);display:flex;align-items:center;justify-content:center;padding:1rem;font-family:inherit;';
+      v.innerHTML = '<div style="background:#1a1a1a;color:#fff;border:1px solid rgba(255,90,0,.4);border-radius:18px;max-width:380px;width:100%;padding:1.2rem;"><div style="font-size:1.2rem;font-weight:800;">¿La tarjeta es de crédito o de débito?</div><div style="color:#bbb;margin:.4rem 0 .3rem;font-size:.95rem;">Con crédito se suma un cargo de ' + CARGO.pct + ' %. Con débito no hay cargo.' + (CARGO.activo ? '' : ' Modo de prueba.') + '</div>' +
+        '<button type="button" data-t="debito" style="' + b + 'border:0;background:#FF5A00;color:#1a0a00;">Débito, $' + t.toFixed(2) + '</button><button type="button" data-t="credito" style="' + b + 'border:0;background:#FF5A00;color:#1a0a00;">Crédito, $' + (t + cargoDe(t)).toFixed(2) + '</button><button type="button" data-t="" style="' + b + 'border:1px solid rgba(255,255,255,.3);background:transparent;color:#ddd;">Regresar</button></div>';
+      v.addEventListener('click', function (e) { var x = e.target.closest('button'); if (x) { v.remove(); ok(x.dataset.t || null); } });
+      document.body.appendChild(v); v.querySelector('button').focus();
+    });
+  }
+  // Lo que se agrega al cobrar «p» con «m». null: se arrepintió. El cargo entra al total y queda anotado aparte.
+  async function alCobrar(p, m) {
+    if (m !== 'Tarjeta' || !p || p.estadoPago === 'Pagado') return {};
+    var tipo = esCredito(p) ? 'credito' : esDebito(p) ? 'debito' : cargoActivo() ? await preguntarTarjeta(p) : 'no';
+    if (tipo === null) return null;
+    if (tipo !== 'credito') return tipo === 'debito' ? { tipoTarjeta: 'debito' } : {};
+    var t = monto(p), c = cargoDe(t), n = Math.round((t + c) * 100) / 100;
+    return { tipoTarjeta: 'credito', totalNum: n, total: '$' + n.toFixed(2), 'desglose.cargoTarjeta': c, 'desglose.total': n };
+  }
+  // La orden como queda después de guardar esos cambios (para el comprobante, sin esperar a la base).
+  function conCambios(p, c) { var o = Object.assign({}, p, { desglose: Object.assign({}, p.desglose) }); Object.keys(c).forEach(function (k) { if (k.indexOf('desglose.') === 0) o.desglose[k.slice(9)] = c[k]; else o[k] = c[k]; }); return o; }
   function estadoCorto(p) {
     var m = p.metodoPagoReal || p.metodoPago ? ' con ' + metodo(p) : '';
     if (p.estadoPago === 'Pagado') return { clase: 'pagada', texto: 'Pagada' + m };
@@ -134,5 +166,5 @@
     var gas = gastos(t); c -= dev.c + Math.round(gas.total * 100);
     return { mios: r, otros: o, efectivo: ef, esperado: Math.round(((Number(t.fondoInicial) || 0) * 100) + c) / 100, devuelto: { n: dev.n, total: dev.c / 100 }, gastos: gas };
   }
-  window.TTCobros = { miId: miId, gastos: gastos, turno: turno, estadoCorto: estadoCorto, chapaPago: chapaPago, preguntaEntrega: preguntaEntrega, avisado: avisado, textoAviso: textoAviso, notaAviso: notaAviso, comoPaga: comoPaga, buscaPago: buscaPago, siLlego: siLlego, noLlego: noLlego, hora: hora, ICONOS: ICONOS, monto: monto, metodo: metodo, fecha: fecha, cobrada: cobrada, esPrueba: esPrueba, folio: folio, juntar: juntar, resumen: resumen, limpio: limpio, icono: function (m) { return ICONOS[m] || '💰'; } };
+  window.TTCobros = { CARGO: CARGO, cargoActivo: cargoActivo, cargoDe: cargoDe, porCobrar: porCobrar, alCobrar: alCobrar, conCambios: conCambios, esCredito: esCredito, esDebito: esDebito, miId: miId, gastos: gastos, turno: turno, estadoCorto: estadoCorto, chapaPago: chapaPago, preguntaEntrega: preguntaEntrega, avisado: avisado, textoAviso: textoAviso, notaAviso: notaAviso, comoPaga: comoPaga, buscaPago: buscaPago, siLlego: siLlego, noLlego: noLlego, hora: hora, ICONOS: ICONOS, monto: monto, metodo: metodo, fecha: fecha, cobrada: cobrada, esPrueba: esPrueba, folio: folio, juntar: juntar, resumen: resumen, limpio: limpio, icono: function (m) { return ICONOS[m] || '💰'; } };
 })();

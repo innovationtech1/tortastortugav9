@@ -591,7 +591,7 @@ const pagoDichoEn = t => /\b(?:cobr\w*|pag\w*)\s+(?:despues|luego|al\s+final|mas
   : /\bcash\s*app\b/.test(t) ? 'Cash App' : /\bz(?:elle|ell?|eli)\b/.test(t) ? 'Zelle' : /\b[vb]e[nm]+o\b/.test(t) ? 'Venmo' : /\b(?:tarjeta|card|credito|debito)\b/.test(t) ? 'Tarjeta' : /\b(?:efectivo|cash)\b/.test(t) ? 'Efectivo' : '';
 const enMostrador = () => hayStaff() && !esCliente();
 const preguntaPago = () => (enMostrador() ? '¿Cómo te va a pagar' : '¿Cómo vas a pagar') + ': efectivo, tarjeta, Cash App, Zelle o Venmo?';
-const porCobrarYa = () => M.serv === 'aqui' && enMostrador() && !!M.pago && M.pago !== DESPUES;
+const porCobrarYa = () => M.serv === 'aqui' && enMostrador() && !!M.pago && M.pago !== DESPUES && !(M.pago === 'Tarjeta' && cargoAqui());
 function cerrar(antes){
   M.meta = 0;
   antes = antes || ''; M.cobrado = 0;
@@ -901,7 +901,7 @@ const CLAVE_SIGO = 'tt_nova_pedido', HORAS_SIGO = 6;
 function recordar(){
   try {
     if (!sigo || sigo.estado === 'CANCELADO') return localStorage.removeItem(CLAVE_SIGO);
-    localStorage.setItem(CLAVE_SIGO, JSON.stringify({id:sigo.id, ticket:sigo.ticket, serv:sigo.serv, deCliente:!!sigo.deCliente, tarjeta:sigo.tarjeta, forma:sigo.forma, envio:!!sigo.envio, ref:sigo.ref, abrio:sigo.abrio, usoPrueba:sigo.usoPrueba, chica:!!sigo.chica, t:sigo.t}));
+    localStorage.setItem(CLAVE_SIGO, JSON.stringify({id:sigo.id, ticket:sigo.ticket, serv:sigo.serv, deCliente:!!sigo.deCliente, tarjeta:sigo.tarjeta, forma:sigo.forma, tipoT:sigo.tipoT || '', envio:!!sigo.envio, ref:sigo.ref, abrio:sigo.abrio, usoPrueba:sigo.usoPrueba, chica:!!sigo.chica, t:sigo.t}));
   } catch (e) {}
 }
 // «retoma» trae lo guardado en el aparato: en ese caso NOVA no saluda ni abre el panel (salvo a medio pago).
@@ -964,7 +964,7 @@ function retomar(){
   const edad = g ? Date.now() - Number(g.t) : NaN;
   if (!g || typeof g.id !== 'string' || !/^[A-Za-z0-9_-]{3,40}$/.test(g.id) || !(edad >= 0 && edad < HORAS_SIGO * 3600e3)){ try { localStorage.removeItem(CLAVE_SIGO); } catch (e) {} return; }
   seguir({id:g.id, ticket:String(g.ticket || '').replace(/[^A-Za-z0-9]/g, '').slice(0, 12), serv:['aqui', 'llevar', 'domicilio'].includes(g.serv) ? g.serv : 'llevar'},
-    {tarjeta:['guia', 'abierto', 'espera', 'no'].includes(g.tarjeta) ? g.tarjeta : '', forma:[...METODOS, AL_RECOGER].includes(g.forma) ? g.forma : '', envio:g.envio === true, deCliente:g.deCliente === true, ref:String(g.ref || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60), abrio:g.abrio === true, usoPrueba:g.usoPrueba === true, chica:g.chica === true, t:Number(g.t)});
+    {tarjeta:['guia', 'abierto', 'espera', 'no'].includes(g.tarjeta) ? g.tarjeta : '', forma:[...METODOS, AL_RECOGER].includes(g.forma) ? g.forma : '', tipoT:['credito', 'debito'].includes(g.tipoT) ? g.tipoT : '', envio:g.envio === true, deCliente:g.deCliente === true, ref:String(g.ref || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 60), abrio:g.abrio === true, usoPrueba:g.usoPrueba === true, chica:g.chica === true, t:Number(g.t)});
 }
 window.addEventListener('tt:pedido-enviado', e => {
   const d = (e && e.detail) || {}, serv = M.serv || (d.tipo === 'domicilio' ? 'domicilio' : d.tipoServicio === 'Comer aquí' ? 'aqui' : 'llevar'), tot = M.total, metodo = M.pago === DESPUES ? '' : M.pago, cobrada = M.cobrado > 0 && M.cobrado === M.total;
@@ -1065,7 +1065,8 @@ const faltaEnvio = o => o.serv === 'domicilio' && !!o.doc && !o.doc.repartidorId
 const anotarPago = (o, datos) => conBase().then(({db, F}) => F.updateDoc(F.doc(db, 'pedidos', o.id), datos)).catch(() => {});
 function elegirForma(m){
   const o = sigo; if (!puedePagar(o)) return;
-  o.envio = o.copiado = o.abrioApp = false; o.forma = m;
+  o.envio = o.copiado = o.abrioApp = false; o.forma = m; o.tipoT = '';
+  if (m === 'Tarjeta' && cargoAqui()) return preguntaTipo(o);
   if (m === 'Tarjeta' && pagoAqui) return elegirTarjeta();
   o.pregunta = false; o.tarjeta = 'no'; recordar(); abierta = true;
   anotarPago(o, {metodoPago:m, pagoAvisado:null});
@@ -1096,7 +1097,22 @@ function copiarDato(texto){
 const porPagar = o => !!o && !o.pagada && o.estado !== 'CANCELADO';
 const puedeTarjeta = o => pagoAqui && porPagar(o) && !o.fallo;
 const guiando = o => puedeTarjeta(o) && (o.tarjeta === 'guia' || o.tarjeta === 'abierto' || o.tarjeta === 'espera');
-const totalDe = o => { const n = Number(o.doc && o.doc.totalNum); return isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 0; };
+// El total de la orden; con tarjeta de crédito, más su cargo (la cuenta es la de cobros.js). Ya pagada, el total lo trae.
+const C$ = () => window.TTCobros, cargoAqui = () => !!(C$() && C$().cargoActivo());
+const baseDe = o => { const n = Number(o.doc && o.doc.totalNum); return isFinite(n) && n > 0 ? Math.round(n * 100) / 100 : 0; };
+const totalDe = o => { const n = baseDe(o); return n && !o.pagada && o.forma === 'Tarjeta' && o.tipoT === 'credito' && C$() ? Math.round((n + C$().cargoDe(n)) * 100) / 100 : n; };
+const faltaTipo = o => cargoAqui() && o.forma === 'Tarjeta' && !o.tipoT && porPagar(o);
+function preguntaTipo(o){
+  o.forma = 'Tarjeta'; o.tipoT = ''; o.tarjeta = 'no'; o.pregunta = true; o.envio = false; recordar(); abierta = true;
+  const n = baseDe(o);
+  decirNova('¿Tu tarjeta es de crédito o de débito? Con crédito se suma un cargo de ' + C$().CARGO.pct + ' por ciento' + (n ? ', ' + money(C$().cargoDe(n)) : '') + '. Con débito no hay cargo.');
+}
+function ponerTipo(o, k){
+  o.tipoT = k; o.pregunta = false; recordar();
+  anotarPago(o, {metodoPago:'Tarjeta de ' + (k === 'credito' ? 'crédito' : 'débito'), pagoAvisado:null});
+  if (pagoAqui) return elegirTarjeta();
+  decirNova('Va, con tarjeta de ' + (k === 'credito' ? 'crédito' : 'débito') + '. Pagas ' + money(totalDe(o)) + ' al recibir tu orden.');
+}
 // La referencia con la que el pago queda etiquetado en Stripe: fecha y número de la orden. No lleva datos del
 // cliente ni el id del pedido (ese id es la llave para leerlo; no se manda a ningún lado).
 function refDe(o){
@@ -1113,6 +1129,7 @@ function ligaDe(o){
 }
 function elegirTarjeta(){
   const o = sigo; if (!puedeTarjeta(o)) return;
+  if (cargoAqui() && !o.tipoT) return preguntaTipo(o);
   o.pregunta = false; if (!o.ref) o.ref = refDe(o);
   o.tarjeta = 'guia'; o.forma = 'Tarjeta'; recordar(); abierta = true;
   const t = totalDe(o);
@@ -1128,7 +1145,7 @@ function abrioPago(){
     if (sigo !== o) return;
     if (!primera) return pintar();
     // Para el personal: en su panel el pedido dice «Pide: Tarjeta». Es solo un aviso; cobrar sigue siendo cosa suya.
-    conBase().then(({db, F}) => F.updateDoc(F.doc(db, 'pedidos', o.id), {metodoPago:PAGO.prueba ? 'Tarjeta (prueba)' : 'Tarjeta', pagoTarjeta:{ref:o.ref, prueba:!!PAGO.prueba, abiertoEn:new Date().toISOString()}})).catch(() => {});
+    conBase().then(({db, F}) => F.updateDoc(F.doc(db, 'pedidos', o.id), {metodoPago:'Tarjeta' + (o.tipoT ? ' de ' + (o.tipoT === 'credito' ? 'crédito' : 'débito') : '') + (PAGO.prueba ? ' (prueba)' : ''), pagoTarjeta:{ref:o.ref, prueba:!!PAGO.prueba, abiertoEn:new Date().toISOString()}})).catch(() => {});
     decirNova('Paso 2: en la página de Stripe escribe tu correo y tu tarjeta, y toca «Pagar». Al terminar regresas aquí. Si no regresa sola, vuelve a esta pantalla y toca «Ya pagué».');
   }, 60);
 }
@@ -1213,6 +1230,8 @@ function pagoDicho(texto){
   if (pagoAqui && o.fallo && porPagar(o) && (CON_TARJETA.test(t) || YA_PAGUE.test(t) || (preguntaba && ES_SI.test(t)))){ decirNova('No pude conectarme para seguir tu pago desde aquí. Paga al recibir tu orden, con el personal.'); return true; }
   if (!puedePagar(o)) return false;
   // Con otra orden a medio armar, «efectivo» o «con zelle» contestan a esa, no a la que ya salió.
+  // «De crédito», «con débito»: contesta qué tarjeta es (o la cambia).
+  if (cargoAqui() && (faltaTipo(o) || guiando(o) || preguntaba)){ const k = /\bcredito\b/.test(t) ? 'credito' : /\bdebito\b/.test(t) ? 'debito' : ''; if (k && t.split(' ').length <= 9 && !/\bno\b/.test(t)){ o.forma = 'Tarjeta'; o.chica = false; ponerTipo(o, k); return true; } }
   const deEsta = preguntaba || guiando(o) || (!cuenta().items.length && !M.pide);
   // Lo que sigue trata del pago de esa orden: si su tarjeta estaba encogida se abre, porque ahí están los pasos.
   if (YA_PAGUE.test(t) && CUENTAS[o.forma] && !guiando(o) && deEsta){
@@ -1936,6 +1955,10 @@ function formaEl(o, yo){
 function pagoEl(o){
   if (!puedePagar(o) || !o.doc) return null;
   const yo = (t, f) => () => { chat.push({q:'yo', t}); f(); };
+  if (faltaTipo(o)){ const n = baseDe(o), c = C$().cargoDe(n);
+    return el('div', {class:'nvo-pago', role:'group', 'aria-label':'Crédito o débito'}, el('div', {class:'nvo-pago-t'}, el('b', {}, '¿Crédito o débito?')), el('span', {class:'nvo-pago-d'}, 'Con crédito se suma un cargo de ' + C$().CARGO.pct + ' %' + (n ? ' (' + money(c) + ')' : '') + '. Con débito no hay cargo.'),
+      el('div', {class:'nvo-formas'}, [['debito', 'Débito', n], ['credito', 'Crédito', n + c]].map(x => el('button', {type:'button', class:'nvo-forma', onclick:yo(x[1], () => ponerTipo(o, x[0]))}, el('span', {}, el('b', {}, x[1]), n ? el('small', {}, money(x[2])) : null)))),
+      el('button', {type:'button', class:'nvo-liga', onclick:yo('Cambiar forma de pago', cambiarForma)}, 'Cambiar forma de pago')); }
   if (!guiando(o)) return o.forma ? formaEl(o, yo) : el('div', {class:'nvo-pago', role:'group', 'aria-label':'Cómo quieres pagar tu orden'},
     el('div', {class:'nvo-pago-t'}, el('b', {}, '¿Cómo quieres pagar?'), totalDe(o) ? el('span', {class:'nvo-pago-m'}, money(totalDe(o))) : null),
     el('div', {class:'nvo-formas'}, METODOS.map(m => el('button', {type:'button', class:'nvo-forma', onclick:yo(m, () => elegirForma(m))},

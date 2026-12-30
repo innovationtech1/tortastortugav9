@@ -614,9 +614,9 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
 </script>
 
 <script src="../js/estados.js?v=1788145000"></script>
-<script src="../js/cobros.js?v=11"></script>
+<script src="../js/cobros.js?v=12"></script>
 <script src="../js/cancelar.js?v=1"></script>
-<script src="../js/comprobante-img.js?v=1"></script>
+<script src="../js/comprobante-img.js?v=2"></script>
 <script src="../js/comprobante-wa.js?v=2"></script>
 <script type="module">
     import { db } from '../js/firebase-config.js';
@@ -1191,10 +1191,10 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
     window.anotarWA = id => { let q = ''; try { q = sessionStorage.getItem('tt_cajero_nombre') || ''; } catch(e) {} return updateDoc(doc(db, 'pedidos', id), TTComprobante.marca(q || 'admin')).catch(() => {}); };
     window.procesarPago = async (metodoReal) => {
         if(!currentOrderId) return;
-        try { var cobrador='admin';try{var cn=sessionStorage.getItem('tt_cajero_nombre');if(cn)cobrador=cn;}catch(e){} const _p = pedidosDB.find(x => x.id === currentOrderId);
+        try { var cobrador='admin';try{var cn=sessionStorage.getItem('tt_cajero_nombre');if(cn)cobrador=cn;}catch(e){} const _p0 = pedidosDB.find(x => x.id === currentOrderId), _ex = await TTCobros.alCobrar(_p0, metodoReal); if (!_ex || !currentOrderId) return; const _p = _p0 && TTCobros.conCambios(_p0, _ex);
             // Cobrar manda la orden a cocina solo si todavía no pasaba: una Lista o Entregada se queda como va.
             const _aCocina = !_p || TTEstados.es(_p.estado, 'NUEVO') ? { estado: TTEstados.ESTADOS.EN_COCINA.etiqueta } : {};
-            await updateDoc(doc(db, 'pedidos', currentOrderId), { estadoPago: 'Pagado', metodoPagoReal: metodoReal, ..._aCocina, cobradoPor: cobrador, cobradoPorId: TTCobros.miId(), cobradoEn: new Date().toISOString() }); const _id = currentOrderId; cerrarCaja();
+            await updateDoc(doc(db, 'pedidos', currentOrderId), { ..._ex, estadoPago: 'Pagado', metodoPagoReal: metodoReal, ..._aCocina, cobradoPor: cobrador, cobradoPorId: TTCobros.miId(), cobradoEn: new Date().toISOString() }); const _id = currentOrderId; cerrarCaja();
             if (_p) TTComprobante.ofrecer({ ..._p, estadoPago: 'Pagado', metodoPagoReal: metodoReal }, () => anotarWA(_id)); } catch(e) { alert('Error procesando cobro.'); }
     };
 
