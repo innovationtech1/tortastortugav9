@@ -113,8 +113,8 @@ function render() {
 
     var icon = L.divIcon({ html:'📍', className:'tt-emoji-icon', iconSize:[28,28], iconAnchor:[14,28] });
     var m = L.marker([u.lat, u.lng], { icon: icon }).addTo(map);
-    // Destino según el tipo de orden: si aún es solicitud, ir a Disponibles; si no, a Mis Rutas
-    var destino = p.esSolicitudUnidad ? 'disponibles.html' : 'mi-ruta.html';
+    // Tanto las nuevas como las asignadas están en Entregas
+    var destino = 'mi-ruta.html';
     var popupHtml = '<div style="min-width:160px;">' +
         '<b>' + (p.cliente||'Cliente') + '</b><br>' +
         '<span style="color:#666;">' + (p.folioStr||'') + '</span><br>' +

@@ -5,7 +5,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
-<title>Mi Ruta — Tortas Tortuga</title>
+<title>Entregas — Tortas Tortuga</title>
 <link rel="stylesheet" href="../css/style.css?v=1">
 <link rel="stylesheet" href="../css/leaflet/leaflet.css" />
 <script src="../js/leaflet/leaflet.js"></script>
@@ -145,6 +145,95 @@
   .fa-det { margin-top: .6rem; } .fa-det summary { display: flex; align-items: center; justify-content: center; gap: .4rem; min-height: 46px; font-size: 1rem; font-weight: 700; color: #bbb; cursor: pointer; list-style: none; } .fa-det summary::-webkit-details-marker { display: none; }
   .fa-det summary::after { content: ''; width: .5rem; height: .5rem; border: solid #bbb; border-width: 0 2px 2px 0; transform: rotate(45deg) translateY(-2px); } .fa-det[open] summary::after { transform: rotate(225deg); }
   .fa .pc-reg { font-size: 1rem; }
+  .estado-linea {
+    display:flex; align-items:center; justify-content:center; gap:.5rem;
+    padding:.5rem; font-size:.8rem; font-weight:700;
+    background:rgba(37,211,102,.12); color:#25D366; border-bottom:1px solid rgba(37,211,102,.2);
+  }
+  .estado-linea.offline { background:rgba(255,255,255,.05); color:#888; }
+  .pulso { width:9px; height:9px; border-radius:50%; background:#25D366; animation:pulso 1.4s infinite; }
+  @keyframes pulso { 0%{opacity:1;transform:scale(1);} 50%{opacity:.4;transform:scale(1.4);} 100%{opacity:1;transform:scale(1);} }
+  /* Mapa en vivo de la tortumóvil y los clientes */
+  #mapa-disp { width:100%; height:280px; background:#222; border-radius:0; }
+  .mapa-estado {
+    display:flex; align-items:center; justify-content:center; gap:.4rem;
+    padding:.45rem; font-size:.74rem; font-weight:700;
+    background:rgba(255,90,0,.1); color:#FF5A00; border-bottom:1px solid rgba(255,90,0,.2);
+  }
+  .mapa-estado.ok { background:rgba(37,211,102,.1); color:#25D366; border-color:rgba(37,211,102,.2); }
+  .pn-distancia {
+    display:inline-block; background:rgba(91,155,255,.15); color:#5B9BFF;
+    border:1px solid rgba(91,155,255,.35); border-radius:8px; padding:.15rem .55rem;
+    font-size:.72rem; font-weight:700; margin-left:.4rem;
+  }
+  /* El menú de navegación debe quedar por encima de los controles del mapa
+     (Leaflet usa z-index ~1000 en sus botones de zoom). */
+  #nav-menu-overlay { z-index: 4000 !important; }
+  /* Cuando el menú está abierto, ocultar los controles del mapa para que
+     no se traspasen sobre el menú. */
+  body.menu-abierto .leaflet-control-container { visibility: hidden; }
+  .controles {
+    display:flex; gap:.5rem; margin-bottom:1rem;
+  }
+  .ctrl-btn {
+    flex:1; background:var(--surface); border:1px solid rgba(255,255,255,.1);
+    border-radius:12px; padding:.7rem .5rem; text-align:center; cursor:pointer;
+    font-family:inherit; color:#fff; font-size:.72rem; font-weight:700;
+    display:flex; flex-direction:column; align-items:center; gap:.25rem;
+  }
+  .ctrl-btn.activo { border-color:rgba(37,211,102,.5); background:rgba(37,211,102,.1); color:#25D366; }
+  .ctrl-btn .ico { font-size:1.3rem; }
+  .pedido-nuevo {
+    background:var(--surface); border:2px solid rgba(255,90,0,.5);
+    border-radius:16px; padding:1.1rem; margin-bottom:.9rem;
+    animation:entra .3s ease;
+  }
+  @keyframes entra { from{transform:translateY(-10px);opacity:0;} to{transform:translateY(0);opacity:1;} }
+  .pn-top { display:flex; justify-content:space-between; align-items:flex-start; margin-bottom:.5rem; }
+  .pn-zona {
+    display:inline-block; background:rgba(255,90,0,.15); color:#FF5A00;
+    border:1px solid rgba(255,90,0,.4); border-radius:8px; padding:.2rem .7rem;
+    font-size:.78rem; font-weight:800; margin-bottom:.4rem;
+  }
+  .pn-cliente { font-size:1.05rem; font-weight:800; }
+  .pn-total { font-size:1.2rem; font-weight:900; color:#25D366; }
+  .pn-linea { font-size:.84rem; color:#ccc; margin:.25rem 0; }
+  .pn-linea a { color:#5B9BFF; }
+  .btn-aceptar {
+    width:100%; margin-top:.7rem; padding:.85rem; border-radius:12px; border:none;
+    background:linear-gradient(135deg,#25D366,#1DA851); color:#fff;
+    font-family:inherit; font-size:1rem; font-weight:800; cursor:pointer;
+  }
+  .btn-aceptar:active { transform:scale(.98); }
+  .btn-descartar {
+    width:100%; margin-top:.4rem; padding:.55rem; border-radius:10px;
+    background:transparent; border:1px solid rgba(255,255,255,.12); color:#888;
+    font-family:inherit; font-size:.78rem; cursor:pointer;
+  }
+  /* ── Entregas: nuevas y mapa arriba, repartidores abajo ── */
+  .ruta-header { position: static !important; }
+  html, body { overflow-x: clip !important; overflow-y: visible !important; height: auto !important; }
+  .estado-linea { position: sticky; top: 0; z-index: 20; width: 100%; border: 0; font: inherit; font-size: .92rem; font-weight: 700; min-height: 44px; background: #10261a; }
+  .estado-linea.hay { background: #FF5A00; color: #1a0a00; cursor: pointer; font-size: 1rem; } .estado-linea.hay .pulso { background: #1a0a00; }
+  .estado-linea:focus-visible { outline: 3px solid #FFD166; outline-offset: -3px; }
+  #en-arriba { display: flex; flex-direction: column; gap: .8rem; max-width: 640px; margin: 0 auto; padding: .8rem 1rem 0; } #en-arriba.hay #lista-disp { order: -1; } #en-arriba:not(.hay) #lista-disp { display: none; }
+  #mapa-disp { height: 240px; border-radius: 0 0 14px 14px; z-index: 0; } .mapa-estado { border-radius: 14px 14px 0 0; }
+  .pn-cliente { font-size: 1.25rem; } .pn-linea { font-size: .95rem; } .btn-aceptar { min-height: 52px; color: #06210f; } .btn-descartar { min-height: 46px; font-size: .95rem; color: #bbb; }
+  .pn-asig { display: grid; grid-template-columns: repeat(auto-fill, minmax(9rem, 1fr)); gap: .5rem; margin-top: .8rem; } .pn-asig > div { grid-column: 1/-1; font-size: .95rem; font-weight: 700; color: #bbb; }
+  .pn-asig button { display: flex; align-items: center; gap: .5rem; min-height: 48px; padding: .3rem .8rem; border-radius: 12px; border: 1px solid rgba(255,255,255,.25); background: rgba(255,255,255,.05); color: #fff; font: inherit; font-size: 1rem; font-weight: 700; cursor: pointer; } .pn-asig button b { margin-left: auto; color: #bbb; } .pn-asig button:disabled { opacity: .6; }
+  .pn-asig i, .en-col h2 i, .en-tab i { width: .8rem; height: .8rem; border-radius: 50%; flex-shrink: 0; }
+  .en-tabs { display: flex; gap: .5rem; overflow-x: auto; padding: .2rem 0 .7rem; scrollbar-width: none; }
+  .en-tab { display: flex; align-items: center; gap: .45rem; flex-shrink: 0; min-height: 46px; padding: 0 .9rem; border-radius: 12px; border: 1px solid rgba(255,255,255,.18); background: #1C1C1C; color: #ccc; font: inherit; font-size: 1rem; font-weight: 700; cursor: pointer; } .en-tab b { color: #999; }
+  .en-tab[aria-selected=true] { border-color: #FF5A00; background: rgba(255,90,0,.16); color: #fff; } .en-tab[aria-selected=true] b { color: #FF7A33; } .en-tab:focus-visible, .pn-asig button:focus-visible { outline: 3px solid #FFD166; outline-offset: 2px; }
+  .en-col { display: none; min-width: 0; } .en-col.sel { display: block; } .en-col h2 { display: flex; align-items: center; gap: .5rem; margin: 0 0 .7rem; font-size: 1.15rem; font-weight: 800; color: #fff; } .en-col h2 b { margin-left: auto; min-width: 1.9rem; text-align: center; border-radius: 8px; background: rgba(255,255,255,.1); padding: .1rem .5rem; }
+  .en-nada { padding: 1.1rem; border: 1px dashed rgba(255,255,255,.2); border-radius: 14px; color: #aaa; text-align: center; font-size: .98rem; margin-bottom: .8rem; }
+  .en-ent summary { min-height: 46px; display: flex; align-items: center; color: #bbb; font-weight: 700; font-size: 1rem; cursor: pointer; }
+  @media (min-width: 900px) {
+    .ruta-cont, #en-arriba { max-width: 1500px; } .en-tabs { display: none; }
+    #en-arriba { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); align-items: start; } #en-arriba:not(.hay) { grid-template-columns: minmax(0, 1fr); } #en-arriba.hay #lista-disp { order: 0; max-height: 470px; overflow-y: auto; } #mapa-disp { height: 380px; }
+    .en-cols { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(300px, 1fr); gap: 1rem; overflow-x: auto; align-items: start; padding-bottom: .5rem; } .en-col { display: block; background: rgba(255,255,255,.03); border-radius: 16px; padding: .9rem; }
+    .en-solo .en-col { max-width: 640px; margin: 0 auto; width: 100%; }
+  }
   .pc-cerrada { opacity: 1 !important; }
   .pc-reg { display: flex; justify-content: space-between; gap: 1rem; font-size: .9rem; padding: .3rem 0; color: #ccc; border-top: 1px solid rgba(255,255,255,.07); }
   .pc-reg span:first-child { color: #999; flex-shrink: 0; } .pc-reg span:last-child { text-align: right; overflow-wrap: anywhere; min-width: 0; }
@@ -172,11 +261,20 @@ html { -webkit-text-size-adjust: 100%; }
 
 <div class="ruta-header">
   
-  <h1 style="flex:1;">🛵 Mi Ruta</h1>
+  <h1 style="flex:1;">🛵 Entregas</h1>
   <div style="text-align:right;">
     <div class="rep-nombre" id="rep-nombre">—</div>
     <a href="bienvenida.html" style="color:#fff;font-size:.7rem;text-decoration:underline;opacity:.9;">Salir</a>
   </div>
+</div>
+
+<button type="button" class="estado-linea" id="estado-linea" onclick="irANuevas()" aria-live="polite"><span class="pulso"></span><span id="estado-txt">Buscando órdenes nuevas…</span></button>
+<div id="en-arriba">
+  <div>
+    <div class="mapa-estado" id="mapa-estado">Preparando el mapa…</div>
+    <div id="mapa-disp"></div>
+  </div>
+  <div id="lista-disp"></div>
 </div>
 
 <div class="ruta-cont">
@@ -187,22 +285,27 @@ html { -webkit-text-size-adjust: 100%; }
   </div>
 
   <!-- Filtro por repartidor (solo gerente/supervisor) -->
-  <div id="filtro-rep-wrap" style="display:none;margin-bottom:.9rem;">
-    <label style="display:block;font-size:.75rem;color:#888;text-transform:uppercase;letter-spacing:.04em;font-weight:700;margin-bottom:.4rem;">🛵 Ver órdenes de:</label>
-    <select id="filtro-rep" onchange="aplicarFiltroRep()" style="width:100%;padding:.7rem;border-radius:12px;border:1px solid rgba(255,90,0,.3);background:#1a1a1a;color:#fff;font-family:inherit;font-size:16px;font-weight:700;">
-      <option value="__mias__">Mis órdenes</option>
-      <option value="__todas__">Todas las órdenes</option>
-    </select>
+  <div class="en-tabs" id="en-tabs" role="tablist" aria-label="Repartidores"></div>
+  <div id="lista-ruta">
+    <div class="cargando">Cargando las órdenes…</div>
   </div>
-
   <!-- Interruptor de compartir ubicación en tiempo real -->
   <div id="ubi-toggle-cont" style="background:#1a1a1a;border:1px solid rgba(37,211,102,.3);border-radius:12px;padding:.8rem 1rem;margin-bottom:1rem;">
     <div style="color:#888;font-size:.85rem;">Cargando estado de ubicación…</div>
   </div>
 
-  <div id="lista-ruta">
-    <div class="cargando">Cargando tu ruta…</div>
+  <div class="controles">
+    <button class="ctrl-btn activo" id="ctrl-sonido" onclick="toggleSonido()">
+      <span class="ico">🔊</span><span id="lbl-sonido">Sonido ON</span>
+    </button>
+    <button class="ctrl-btn activo" id="ctrl-vibrar" onclick="toggleVibrar()">
+      <span class="ico">📳</span><span id="lbl-vibrar">Vibrar ON</span>
+    </button>
+    <button class="ctrl-btn" id="ctrl-silenciar" onclick="silenciarAhora()">
+      <span class="ico">🔕</span><span>Silenciar ya</span>
+    </button>
   </div>
+
 </div>
 
 <!-- VISTA DE ENTREGA: mapa + orden + cobro -->
@@ -439,34 +542,6 @@ if (miId) {
     setTimeout(_actualizarInterruptorUbi, 500);
 }
 
-// ── Menú de navegación ──
-window.toggleNavMenu = function() {
-    const ov = document.getElementById('nav-menu-overlay');
-    const abierto = ov.style.display === 'block';
-    if (!abierto) construirNavMenu();
-    ov.style.display = abierto ? 'none' : 'block';
-};
-function construirNavMenu() {
-    const esGerente = /gerente|supervisor|admin|dueñ/.test(miRol);
-    const items = [
-        ['🏪','Tienda (Ordenar)','../ordenar.html', false],
-        ['🍳','Cocina','cocina.html', false],
-        ['🛵','Mi Ruta','mi-ruta.html', false],
-        ['🔔','Pedidos Disponibles','disponibles.html', false],
-        ['📊','Reportes','reportes.html', true],
-        ['⚙️','Panel Admin','admin.html', true],
-        ['🧑‍💼','Panel Empleado','empleados.html', false],
-    ];
-    var _navCont = document.getElementById('nav-menu-items');
-    if (!_navCont) return; // menú propio removido, ahora usa barra compartida
-    _navCont.innerHTML = items.map(function(it){
-        if (it[3] && !esGerente) return '';
-        return '<a href="'+it[2]+'" style="display:flex;align-items:center;gap:.8rem;padding:.9rem 1.1rem;'+
-            'color:#eee;text-decoration:none;font-size:.92rem;font-weight:600;border-bottom:1px solid rgba(255,255,255,.05);">'+
-            '<span style="font-size:1.2rem;width:26px;text-align:center;">'+it[0]+'</span>'+it[1]+'</a>';
-    }).join('');
-}
-
 // Si no hay sesión de empleado, mandar a entrar
 if (!miId && !miNombre) {
     document.getElementById('lista-ruta').innerHTML =
@@ -474,7 +549,8 @@ if (!miId && !miNombre) {
         '<br><br><a href="bienvenida.html" style="color:#FF5A00;font-weight:700;">Ir a entrar</a></div>';
 } else {
     document.getElementById('rep-nombre').textContent = miNombre || miId;
-    escucharRuta();
+    // (al final del archivo, cuando ya está todo listo)
+    setTimeout(() => { _escucharEmpleados(); escucharRuta(); }, 0);
 }
 
 // ¿Este pedido es de este repartidor?
@@ -496,70 +572,50 @@ function esMiPedido(p) {
     return false;
 }
 
-// ── FILTRO POR REPARTIDOR ──
-var _filtroRepActual = '__mias__';
-function _esJefeRuta() {
-    var r = (miRol || '').toLowerCase();
-    return r.indexOf('gerente') >= 0 || r.indexOf('supervisor') >= 0;
-}
-function _filtrarPedidosRuta(todos) {
-    // Si no es jefe, siempre solo las suyas
-    if (!_esJefeRuta()) return todos.filter(esMiPedido);
-    if (_filtroRepActual === '__todas__') return todos.slice();
-    if (_filtroRepActual === '__mias__') return todos.filter(esMiPedido);
-    // Filtrar por un repartidor específico (por NOMBRE normalizado)
-    var objetivo = String(_filtroRepActual || '').trim().toLowerCase();
-    return todos.filter(function(p){
-        var nom = (p.repartidorNombre || p.repartidorId || '').trim().toLowerCase();
-        return nom === objetivo;
+// ── REPARTIDORES: una columna para cada uno (pestañas en el teléfono) ──
+// El gerente y el supervisor ven a todos; los demás, solo lo suyo.
+function _esJefeRuta() { return /gerente|supervisor|admin|dueñ/.test(miRol || ''); }
+function _filtrarPedidosRuta(todos) { return _esJefeRuta() ? todos.filter(p => p.repartidorId || p.repartidorNombre) : todos.filter(esMiPedido); }
+let _empleados = [], _columnas = [], _repVisto = '', _entAbiertas = {};
+const _clave = t => String(t || '').trim().toLowerCase(), _COLORES = ['#FF9F45', '#5BB0FF', '#4FD58A', '#E58BFF', '#FFD84D', '#FF7F8E', '#5FE0DC', '#B9A2FF'];
+function _armarColumnas(pedidos) {
+    const cols = [], nueva = (id, nombre, ids) => { const c = { id, nombre, ids, activas: [], hechas: [] }; cols.push(c); return c; };
+    if (_esJefeRuta()) _empleados.forEach(e => nueva(String(e.empleadoId || e._docId), String(e.nombre || e.empleadoId || ''), [e.empleadoId, e._docId].filter(Boolean).map(String)));
+    let yo = cols.find(c => c.ids.includes(miId)) || cols.find(c => _clave(c.nombre) === _clave(miNombre)) || nueva(miId, miNombre || miId, [miId]);
+    pedidos.forEach(p => {
+        const id = String(p.repartidorId || ''), n = _clave(p.repartidorNombre || id);
+        const c = _esJefeRuta() ? cols.find(c => id && c.ids.includes(id)) || cols.find(c => _clave(c.nombre) === n) || nueva(id || n, String(p.repartidorNombre || id), id ? [id] : []) : yo;
+        (_cerrada(p) ? c.hechas : c.activas).push(p); // una entregada sin cobrar sigue a la vista
     });
+    // El color va con la persona: no cambia al entrar o salir órdenes.
+    [...cols].sort((a, b) => a.nombre.localeCompare(b.nombre)).forEach((c, i) => { c.color = _COLORES[i % _COLORES.length]; });
+    const llego = p => +new Date(p.repartidorAsignadoEn || 0) || 0, salio = p => (p.tiempos && Number(p.tiempos.entregada)) || 0;
+    cols.forEach(c => { c.activas.sort((a, b) => llego(a) - llego(b) || (a.folio || 0) - (b.folio || 0)); c.hechas.sort((a, b) => salio(b) - salio(a) || (b.folio || 0) - (a.folio || 0)); });
+    // A quien es de cocina no se le reparte, salvo que ya traiga una orden.
+    return cols.filter(c => c === yo || c.activas.length || c.hechas.length || !_empleados.some(e => c.ids.includes(String(e.empleadoId || e._docId)) && /cocin|chef/i.test(e.rol || '')))
+        .sort((a, b) => (b === yo) - (a === yo) || a.nombre.localeCompare(b.nombre));
 }
-var _filtroOpcionesFirma = '';
-function _poblarFiltroRepartidores() {
-    var wrap = document.getElementById('filtro-rep-wrap');
-    var sel = document.getElementById('filtro-rep');
-    if (!wrap || !sel) return;
-    // Mostrar el filtro solo para gerente/supervisor
-    if (!_esJefeRuta()) { wrap.style.display = 'none'; return; }
-    wrap.style.display = 'block';
-    // Obtener repartidores únicos POR NOMBRE (evita duplicados si el mismo
-    // repartidor tiene IDs distintos en diferentes órdenes).
-    var vistos = {};
-    var reps = [];
-    (window._todosPedidosRuta || []).forEach(function(p){
-        var nom = (p.repartidorNombre || '').trim();
-        if (!nom && p.repartidorId) nom = String(p.repartidorId).trim();
-        if (!nom) return;
-        var clave = nom.toLowerCase();
-        if (!vistos[clave]) {
-            vistos[clave] = true;
-            reps.push({ id: nom, nombre: nom });  // filtramos por nombre
-        }
-    });
-    reps.sort(function(a,b){ return a.nombre.localeCompare(b.nombre); });
-    // Firma de las opciones actuales — solo reconstruir el <select> si CAMBIÓ.
-    // Así no interferimos con la selección del usuario en cada snapshot.
-    var firma = reps.map(function(r){ return r.id + ':' + r.nombre; }).join('|');
-    if (firma === _filtroOpcionesFirma) return; // sin cambios, no tocar el select
-    _filtroOpcionesFirma = firma;
-    var html = '<option value="__mias__">Mis órdenes</option><option value="__todas__">Todas las órdenes</option>';
-    reps.forEach(function(r){
-        html += '<option value="' + r.id + '">🛵 ' + r.nombre + '</option>';
-    });
-    sel.innerHTML = html;
-    // Conservar la selección actual del filtro (variable, no el DOM)
-    sel.value = _filtroRepActual || '__mias__';
-    if (!sel.value) sel.value = '__mias__';
+// Lo usan las órdenes nuevas (botones «Asignar a») y el mapa (color de cada quien).
+window.ttReps = () => _esJefeRuta() ? _columnas.map((c, i) => ({ i, id: c.id, nombre: c.nombre, color: c.color, n: c.activas.length })) : [];
+window.ttColorRep = n => (_columnas.find(c => _clave(c.nombre) === _clave(n)) || {}).color || '#ccc';
+function _escucharEmpleados() {
+    if (!_esJefeRuta()) return;
+    onSnapshot(collection(db, 'empleados'), s => {
+        _empleados = s.docs.map(d => ({ _docId: d.id, ...d.data() })).filter(e => !/inactiv|baja|suspend/i.test(String(e.estado || '')) && e.activo !== false);
+        if (window._todosPedidosRuta) _pinta();
+    }, e => console.warn('Empleados:', e));
 }
-window.aplicarFiltroRep = function() {
-    var sel = document.getElementById('filtro-rep');
-    _filtroRepActual = sel ? sel.value : '__mias__';
-    var lista = _filtrarPedidosRuta(window._todosPedidosRuta || []);
-    _pedidosActuales = lista;
-    render(lista);
-    // Refrescar el resumen (contadores) si existe la función
-    try { if (typeof actualizarResumen === 'function') actualizarResumen(lista); } catch(e){}
-};
+window.verRepartidor = id => { _repVisto = id; _marcarVisto(); };
+function _marcarVisto() {
+    if (!_columnas.some(c => c.id === _repVisto)) _repVisto = _columnas.length ? _columnas[0].id : '';
+    document.querySelectorAll('.en-tab, .en-col').forEach(e => { const si = e.dataset.rep === _repVisto; if (e.classList.contains('en-tab')) e.setAttribute('aria-selected', si); else e.classList.toggle('sel', si); });
+}
+document.getElementById('en-tabs').addEventListener('click', e => { const b = e.target.closest('.en-tab'); if (b) verRepartidor(b.dataset.rep); });
+document.getElementById('lista-ruta').addEventListener('toggle', e => {
+    if (!e.target.classList.contains('en-ent')) return;
+    const id = e.target.closest('.en-col').dataset.rep, c = _columnas.find(c => c.id === id);
+    _entAbiertas[id] = e.target.open; e.target.querySelector('div').innerHTML = e.target.open && c ? c.hechas.map(_tarjeta).join('') : '';
+}, true);
 
 function metodoPagoInfo(p) {
     const m = (p.metodoPagoReal || p.metodoPago || '').toLowerCase();
@@ -660,37 +716,7 @@ window.rutaCobrar = async (id, metodo) => { const p = _buscaRuta(id); if (!p || 
 window.rutaPedirUbi = id => { const p = _buscaRuta(id); if (p) pedirUbicacionRuta(id, p.telefono || '', p.cliente || ''); };
 window.rutaCambiarRep = id => { const p = _buscaRuta(id); if (p) cambiarRepartidorRuta(id, p.cliente || p.nombre || ''); };
 
-function render(pedidos) {
-    const cont = document.getElementById('lista-ruta');
-    const resumen = document.getElementById('resumen');
-
-    if (!pedidos.length) {
-        resumen.style.display = 'none';
-        cont.innerHTML = '<div class="vacio"><div class="emo">✅</div>No tienes pedidos asignados por ahora.<br>Cuando el admin te asigne entregas, aparecerán aquí.</div>';
-        return;
-    }
-
-    // Pendientes primero, entregados al final
-    pedidos.sort((a,b) => {
-        const ea = a.entregado ? 1 : 0, eb = b.entregado ? 1 : 0;
-        if (ea !== eb) return ea - eb;
-        return (a.folio||0) - (b.folio||0);
-    });
-
-    let pend = 0, hechas = 0, efectivo = 0;
-    pedidos.forEach(p => {
-        if (p.entregado) hechas++; else pend++;
-        const m = (p.metodoPagoReal || p.metodoPago || '').toLowerCase();
-        if (!p.entregado && m.includes('efectivo') && p.estadoPago !== 'Pagado') {
-            efectivo += Number(p.totalNum) || parseFloat(String(p.total).replace(/[^0-9.]/g,'')) || 0;
-        }
-    });
-    document.getElementById('r-pend').textContent = pend;
-    document.getElementById('r-hechas').textContent = hechas;
-    document.getElementById('r-efectivo').textContent = '$' + efectivo.toFixed(0);
-    resumen.style.display = 'flex';
-
-    cont.innerHTML = pedidos.map(p => {
+function _tarjeta(p) {
         const pago = metodoPagoInfo(p);
         const folio = p.codigoOrden || (p.id ? p.id.slice(-4).toUpperCase() : (p.folioStr||''));
         const dir = dirDe(p);
@@ -709,7 +735,32 @@ function render(pedidos) {
 
         if (_yaEntregada(p)) return _tarjetaCerrada(p, folio, dir, itemsTxt, pago);
         return _tarjetaFase(p, folio, dir, itemsTxt, pago);
-    }).join('');
+}
+function render(pedidos) {
+    const cont = document.getElementById('lista-ruta'), resumen = document.getElementById('resumen'), tabs = document.getElementById('en-tabs'), L = TTCobros.limpio;
+    _columnas = _armarColumnas(pedidos);
+    let pend = 0, hechas = 0, efectivo = 0;
+    pedidos.forEach(p => {
+        if (_yaEntregada(p)) { hechas++; return; }
+        pend++;
+        if (/efectivo/i.test(p.metodoPagoReal || p.metodoPago || '') && p.estadoPago !== 'Pagado') efectivo += TTCobros.monto(p);
+    });
+    document.getElementById('r-pend').textContent = pend;
+    document.getElementById('r-hechas').textContent = hechas;
+    document.getElementById('r-efectivo').textContent = '$' + efectivo.toFixed(0);
+    resumen.style.display = pedidos.length ? 'flex' : 'none';
+
+    const jefe = _esJefeRuta(), punto = c => '<i style="background:' + c.color + '"></i>', atras = [tabs.scrollLeft, (cont.querySelector('.en-cols') || {}).scrollLeft || 0];
+    tabs.innerHTML = jefe ? _columnas.map(c => '<button type="button" class="en-tab" role="tab" data-rep="' + L(c.id) + '">' + punto(c) + L(c.nombre) + ' <b>' + c.activas.length + '</b></button>').join('') : '';
+    tabs.hidden = !jefe;
+    cont.innerHTML = '<div class="en-cols' + (jefe ? '' : ' en-solo') + '">' + _columnas.map(c => '<section class="en-col" data-rep="' + L(c.id) + '">' +
+        '<h2>' + punto(c) + (jefe ? L(c.nombre) : 'Mi ruta') + ' <b>' + c.activas.length + '</b></h2>' +
+        (c.activas.length ? c.activas.map(_tarjeta).join('') : '<div class="en-nada">' + (jefe ? 'Sin órdenes. Le puedes asignar la siguiente.' : 'No tienes órdenes por entregar.') + '</div>') +
+        (c.hechas.length ? '<details class="en-ent"' + (_entAbiertas[c.id] ? ' open' : '') + '><summary>Entregadas (' + c.hechas.length + ')</summary><div>' + (_entAbiertas[c.id] ? c.hechas.map(_tarjeta).join('') : '') + '</div></details>' : '') +
+        '</section>').join('') + '</div>';
+    tabs.scrollLeft = atras[0]; cont.firstChild.scrollLeft = atras[1];
+    _marcarVisto();
+    if (window.ttNuevasPinta) window.ttNuevasPinta();
 }
 
 
@@ -786,9 +837,6 @@ function escucharRuta() {
       try {
         const todos = snap.docs.map(d => ({ id:d.id, ...d.data() }));
         window._todosPedidosRuta = todos.filter(p => p.archivado !== true && !/cancel/i.test(String(p.estado || '')));
-        // Poblar el filtro de repartidores (solo gerente/supervisor)
-        _poblarFiltroRepartidores();
-        // Aplicar el filtro seleccionado
         const mios = _filtrarPedidosRuta(window._todosPedidosRuta);
         _pedidosActuales = mios;
         render(mios);
@@ -1206,8 +1254,20 @@ window.marcarEntregado = async function() {
 };
 </script>
 <script src="../js/salir.js?v=1"></script>
-<script src="../js/perfil-barra.js?v=1799200000"></script>
+<script src="../js/perfil-barra.js?v=1799700000"></script>
+<script type="module" src="../js/entregas-nuevas.js?v=1"></script>
 <script type="module" src="../js/contador-disponibles.js?v=1799300000"></script>
+
+<!-- Modal asignar repartidor -->
+<div id="rep-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:99999;align-items:center;justify-content:center;padding:1rem;">
+  <div style="background:#1a1a1a;border-radius:16px;max-width:400px;width:100%;padding:1.3rem;box-shadow:0 10px 40px rgba(0,0,0,.6);border:1px solid rgba(255,255,255,.1);">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:1rem;">
+      <div style="font-size:1.05rem;font-weight:800;color:#fff;">🛵 Asignar repartidor <span id="rep-ticket" style="color:#FF7A33;"></span></div>
+      <button onclick="document.getElementById('rep-modal').style.display='none'" style="background:none;border:none;color:#888;font-size:1.4rem;cursor:pointer;">✕</button>
+    </div>
+    <div id="rep-lista" style="display:flex;flex-direction:column;gap:.5rem;max-height:50vh;overflow-y:auto;"></div>
+  </div>
+</div>
 
 <!-- Modal de selección de repartidor (estilo Tortas Tortuga) -->
 <div id="rep-modal-tt" style="display:none;position:fixed;inset:0;z-index:10000;background:rgba(0,0,0,.7);backdrop-filter:blur(3px);align-items:center;justify-content:center;padding:1rem;">

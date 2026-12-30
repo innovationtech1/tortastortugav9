@@ -28,7 +28,10 @@ const MOCK = (vozReal) => {
       setTimeout(() => { this.onstart && this.onstart(); }, 5);
       this._t = setTimeout(() => {
         if (V.hablando) V.errores.push('micrófono abierto mientras NOVA habla');
-        const f = V.cola.length ? V.cola.shift() : null;
+        // Tras oír algo, el cliente espera la respuesta de NOVA; «+frase» es que siguió hablando después de una pausa.
+        const sigueHablando = typeof V.cola[0] === 'string' && V.cola[0][0] === '+', espera = V.yaDijo === V.dichos.length && !sigueHablando;
+        let f = V.cola.length && !espera ? V.cola.shift() : null; if (sigueHablando) f = f.slice(1);
+        if (typeof f === 'string') V.yaDijo = V.dichos.length;
         if (f == null){ this.onerror && this.onerror({error:'no-speech'}); }
         else if (typeof f === 'object' && f.error){ this.onerror && this.onerror({error:f.error}); }
         else { try { this.onresult && this.onresult({results:[[{transcript:f}]]}); } catch (e) { V.errores.push('onresult: ' + e.message); } }

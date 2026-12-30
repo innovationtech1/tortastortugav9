@@ -394,9 +394,9 @@ body:has(#tt-navbar) #barra-archivar { bottom: calc(55px + env(safe-area-inset-b
                     <span class="acc-card-ico" style="background:rgba(167,139,250,.15);color:#A78BFA;">👥</span>
                     <span class="acc-card-txt">Empleados</span>
                 </button>
-                <button class="acc-card" onclick="abrirReportes()">
-                    <span class="acc-card-ico" style="background:rgba(251,191,36,.15);color:#FBB724;">📈</span>
-                    <span class="acc-card-txt">Reportes</span>
+                <button class="acc-card" onclick="location.href='dashboard.html'">
+                    <span class="acc-card-ico" style="background:rgba(251,191,36,.15);color:#FBB724;">📊</span>
+                    <span class="acc-card-txt">Dashboard</span>
                 </button>
                 <button class="acc-card" onclick="abrirColasEntrega()">
                     <span class="acc-card-ico" style="background:rgba(167,139,250,.15);color:#A78BFA;">🚚</span>
@@ -3551,7 +3551,7 @@ window.enviarUbicacionConTelefono = async function(pedidoId, nombre, ticket) {
 
 <script src="../js/tt-alert.js"></script>
 <script src="../js/salir.js?v=1"></script>
-<script src="../js/perfil-barra.js?v=1799200000"></script>
+<script src="../js/perfil-barra.js?v=1799700000"></script>
 <!-- ═══ GESTIÓN DE COLAS DE ENTREGA (panel gerente) ═══ -->
 <script type="module">
 import { CONFIG_COLAS, consultarDisponibilidad, fechasDisponibles, fijarBloqueoSlot, horaBonita } from '../js/colas-entrega.js';
