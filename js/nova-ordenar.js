@@ -385,7 +385,7 @@ const SI_MANDA = new RegExp('^(?:no\\s+(?=' + TODO_P + '\\s))?(?:(?:' + SI_P + '
 const NO_MANDES = /(?:^|\s)no\s+(?:(?:(?:la|lo|las|los|me|se|te)\s+){1,2}(?:mand|envi)[a-z]*|(?:mandes|mande|mandar|mandarl[ao]s?|envies|envie|enviar|enviarl[ao]s?))\b|^(?:(?:espera|pero|ay|oh|no)\s+)*(?:todavia|aun)\s+no\b/;
 const YA_SALIO = new RegExp('^(?:(?:' + SI_P + '|' + TODO_P + ')\\s+)*(?:' + MANDA_P + '|' + TODO_P + ')' + COLA_P + '$');
 const ES_NO = /^(?:no+|nop|nel|incorrecto|esta mal|falta algo|me falto algo|espera|wait)\b/;
-const OTRA_DIR = /\b(?:otra\s+direccion|cambia(?:r|me|le)?\s+(?:la|de)\s+direccion|(?:la|mi)\s+direccion\s+(?:es|esta\s+mal|no\s+es)|no\s+es\s+(?:esa|mi|la)\s+direccion|esa\s+no\s+es\s+mi\s+direccion|no\s+estoy\s+ahi)\b/;
+const OTRA_DIR = /\b(?:otra\s+direccion|cambia(?:r|me|le)?\s+(?:la|de)\s+direccion|(?:la|mi)\s+direccion\s+(?:es|esta\s+mal|no\s+es)|no\s+es\s+(?:esa|mi|la)\s+direccion|esa\s+no\s+es\s+(?:mi|la)\s+(?:direccion|calle)|(?:la\s+calle|la\s+direccion)\s+(?:esta|quedo|es)\s+(?:mal|incorrecta|equivocada)|no\s+estoy\s+ahi)\b/;
 const SIN_NOMBRE = /^\s*(?:no|nop|nel|sin nombre|as[ií]( nom[aá]s)?( est[aá] bien)?|no gracias|ninguno|nadie|no importa|no name|none|skip)\s*[.!]*\s*$/i;
 function nombreDicho(t){
   const n = t.replace(/[.,;:!¡?¿]+/g, ' ').replace(/^\s*(?:(?:est[aá]\s+)?a\s+nombre\s+de|pon(?:la|le|lo)?\s+a\s+nombre\s+de|mi\s+nombre\s+es|me\s+llamo|yo\s+soy|soy|es\s+para|para|(?:el\s+client[ea]\s+)?se\s+llama|ser[ií]a|es|my\s+name\s+is|it'?s\s+for|i\s+am|i'?m)\s+/i, '').replace(/[<>&"']/g, ' ').replace(/\s+/g, ' ').trim();
@@ -397,9 +397,17 @@ function telefonoDicho(t){
   if (d.length < 7) return '';
   return d.length === 11 && d[0] === '1' ? d.slice(1) : d;
 }
-const direccionDicha = t => t.trim().replace(/^(?:es\s+|a\s+|en\s+)?(?:mi\s+direcci[oó]n\s+es|la\s+direcci[oó]n\s+es|es\s+en|vivo\s+en|a\s+la|en\s+la|en\s+el|al?)\s+/i, '').replace(/[<>]/g, ' ').replace(/[.\s]+$/, '').slice(0, 120);
+// De «te confirmo, la dirección es 9019 Vía Hermosa, código postal 78245, por favor» solo queda «9019 Vía Hermosa, 78245».
+function direccionDicha(t){
+  t = String(t).trim().replace(/^.*\bdirecci[oó]n(?:\s+(?:nuevamente|otra\s+vez|de\s+nuevo|correcta|completa|de\s+entrega|del\s+cliente))*\s*(?:es|ser[ií]a|:|,)?\s+(?=(?:en\s+|el\s+|la\s+)?\S*\d)/i, '');
+  // Lo que se dice antes del número y no es parte de la dirección.
+  t = t.replace(/^(?:(?:s[ií]|no|ok|okay|bueno|pues|mira|oye|perd[oó]n|disculpa|es|ser[ií]a|que|te|le|lo|la|mi|su|confirmo|repito|digo|direcci[oó]n|n[uú]mero|calle|nuevamente|otra|vez|correcto|est[aá]|bien|a|al|en|el|vivo|anota|nova)[\s,.:;]+)+(?=\d+\s*[a-záéíóúñ])/i, '');
+  t = t.replace(/^(?:es\s+|a\s+|en\s+)?(?:mi\s+direcci[oó]n\s+es|la\s+direcci[oó]n\s+es|es\s+en|vivo\s+en|a\s+la|en\s+la|en\s+el|al?)\s+/i, '');
+  t = t.replace(/[\s,.]*(?:(?:con|el|y)\s+)*(?:c[oó]digo\s+postal|zip(?:\s+code)?)(?:\s+(?:es|el))*[\s:]*(?=\d{5})/gi, ', ').replace(/[\s,.]*\b(?:por\s+favor|porfa|gracias|nova)\b[\s,.]*$/i, '');
+  return t.replace(/[<>]/g, ' ').replace(/\s+/g, ' ').replace(/[.,\s]+$/, '').slice(0, 120);
+}
 // Lo que NOVA lleva anotado del cierre de ESTA orden. Vive solo en la memoria de la página y se limpia al enviar.
-const nuevoM = () => ({serv:'', ubic:null, dir:'', pide:'', ubicando:false, gpsFallo:false, otraDir:false, turno:0, sinNombre:false, sinTel:false, dirVez:0, telVez:0, enviando:false, total:0, prop:false, propVez:0, pago:'', cobrado:0, soloNombre:false, foto:'', fotoVista:false, otroTel:false, todoVez:0});
+const nuevoM = () => ({serv:'', ubic:null, dir:'', pide:'', ubicando:false, gpsFallo:false, otraDir:false, turno:0, sinNombre:false, sinTel:false, dirVez:0, telVez:0, enviando:false, total:0, prop:false, propVez:0, pago:'', cobrado:0, soloNombre:false, foto:'', fotoVista:false, otroTel:false, todoVez:0, dirProp:null, dirNo:''});
 let M = nuevoM();
 // Lo que la página ya sabe de la entrega: el empleado o el visitante lo eligió en la pantalla de inicio («Ordenar en
 // Tortumóvil» o «Domicilio»). Para el cliente con sesión la página solo SUPONE domicilio, así que NOVA sí pregunta.
@@ -632,29 +640,59 @@ async function ubicTarde(o){
   fin('Listo, el repartidor ya tiene tu ubicación exacta.');
 }
 // Una dirección dictada o escrita: se busca en el mapa (el mismo servicio que usa la app) para darle su punto al repartidor.
-async function conDireccion(d){
-  M.pide = ''; M.dir = d; const m = M;
-  // Con el número; si no está en el mapa, la calle sola (punto aproximado); y si la calle se oyó pegada o distinta
-  // («Villahermosa» por «Villa Hermosa»), un segundo buscador que tolera eso.
-  const calle = d.replace(/^\s*\d+[a-z]?\s+/i, ''), pide = async u => { const c = new AbortController(), t = setTimeout(() => c.abort(), 5000); try { return await (await fetch(u, {signal:c.signal})).json(); } catch (e) { return null; } finally { clearTimeout(t); } };
+const parecido = (a, b) => { // 0 = iguales, 1 = nada que ver
+  a = norm(a).replace(/[^a-z0-9]/g, ''); b = norm(b).replace(/[^a-z0-9]/g, ''); if (!a || !b) return 1;
+  let p = Array.from({length:b.length + 1}, (_, k) => k);
+  for (let i = 1; i <= a.length; i++){ const q = [i]; for (let k = 1; k <= b.length; k++) q[k] = Math.min(p[k] + 1, q[k - 1] + 1, p[k - 1] + (a[i - 1] === b[k - 1] ? 0 : 1)); p = q; }
+  return p[b.length] / Math.max(a.length, b.length);
+};
+// Busca la dirección dictada en los mapas libres. Regresa {punto} si está; {propone} si esa casa existe en una calle que
+// suena casi igual («9019 Villahermosa» → «9019 Via Hermosa»); o el punto aproximado de la calle.
+async function buscarDireccion(d){
+  const pide = async u => { const c = new AbortController(), t = setTimeout(() => c.abort(), 5000); try { return await (await fetch(u, {signal:c.signal})).json(); } catch (e) { return null; } finally { clearTimeout(t); } };
   const cerca = (lat, lng) => lat > 28.6 && lat < 30.3 && lng > -99.4 && lng < -97.6;
+  const [, num = '', resto = d] = d.match(/^\s*(\d+)[a-z]?\s+(.+)$/i) || [], zip = (resto.match(/\b78\d{3}\b/) || [''])[0], calle = resto.replace(/,.*$/, '').replace(/\s+(?:apt|apto|departamento|depa|unit|suite|unidad)\b.*$/i, '').replace(/\b78\d{3}\b/, '').trim();
+  const nomi = q => pide('https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&limit=1&countrycodes=us&q=' + encodeURIComponent(/san antonio|\btx\b|texas|\b78\d{3}\b/i.test(q) ? q : q + ', San Antonio, TX'));
+  const foton = async q => (((await pide('https://photon.komoot.io/api?limit=5&lat=29.42&lon=-98.49&bbox=-99.4,28.6,-97.6,30.3&q=' + encodeURIComponent(q))) || {}).features || []).map(f => ({...(f.properties || {}), lng:f.geometry.coordinates[0], lat:f.geometry.coordinates[1]})).filter(f => cerca(f.lat, f.lng));
   let punto = null, contesto = false;
-  for (const q of [...new Set([d, calle])]){
-    const j = await pide('https://nominatim.openstreetmap.org/search?format=json&limit=1&countrycodes=us&q=' + encodeURIComponent(/san antonio|\btx\b|texas|\b78\d{3}\b/i.test(q) ? q : q + ', San Antonio, TX'));
-    if (Array.isArray(j)) contesto = true;
-    const lat = j && j[0] && parseFloat(j[0].lat), lng = j && j[0] && parseFloat(j[0].lon);
-    if (cerca(lat, lng)){ punto = {lat, lng, ...(q !== d ? {aprox:true} : {})}; break; }
+  const mira = async q => {
+    const j = await nomi(q); if (Array.isArray(j)) contesto = true;
+    const x = j && j[0], lat = x && parseFloat(x.lat), lng = x && parseFloat(x.lon);
+    return cerca(lat, lng) ? {lat, lng, a:x.address} : null;
+  };
+  const x = await mira(num && calle ? num + ' ' + calle + (zip ? ', ' + zip : '') : d);
+  if (x && (!x.a || (x.a.house_number === num && parecido(x.a.road, calle) < .5))) return {contesto:true, punto:{lat:x.lat, lng:x.lng}, zip:x.a && x.a.postcode};
+  if (x) punto = {lat:x.lat, lng:x.lng, aprox:true};
+  if (num && calle){
+    const casa = l => l.filter(f => f.housenumber === num && f.street && parecido(f.street, calle) <= .4).sort((a, b) => (b.postcode === zip) - (a.postcode === zip) || parecido(a.street, calle) - parecido(b.street, calle))[0];
+    let c = casa(await foton(num + ' ' + calle + (zip ? ' ' + zip : '')));
+    if (!c){ // la calle se oyó pegada: primero se buscan las que suenan igual y luego el número en cada una
+      const calles = [...new Set((await foton(calle)).map(f => f.street || f.name).filter(n => n && parecido(n, calle) <= .4))].slice(0, 3);
+      for (const n of calles){ c = casa(await foton(num + ' ' + n)); if (c) break; }
+      if (!punto && calles.length){ const f = (await foton(calles[0]))[0]; if (f) punto = {lat:f.lat, lng:f.lng, aprox:true}; }
+    }
+    if (c) return {contesto:true, propone:{lat:c.lat, lng:c.lng, calle:c.street, texto:num + ' ' + c.street + (c.postcode ? ', ' + c.postcode : '')}, punto};
+    if (!punto){ const y = await mira(calle); if (y) punto = {lat:y.lat, lng:y.lng, aprox:true}; }
   }
-  if (!punto){
-    const junto = t => norm(t || '').replace(/[^a-z0-9]/g, ''), j = await pide('https://photon.komoot.io/api?limit=5&lat=29.42&lon=-98.49&bbox=-99.4,28.6,-97.6,30.3&q=' + encodeURIComponent(calle + ' San Antonio'));
-    const f = ((j && j.features) || []).find(f => { const n = junto((f.properties || {}).street || (f.properties || {}).name); return n.length > 3 && junto(calle).includes(n); });
-    if (f){ const [lng, lat] = f.geometry.coordinates; if (cerca(lat, lng)) punto = {lat, lng, aprox:true}; }
-  }
-  if (M === m && !punto && contesto && !M.dirRepite && M.serv === 'domicilio'){ M.dirRepite = true; M.pide = 'dir'; M.dir = ''; return decirNova('No encontré esa dirección en el mapa. ¿Me la repites, con número y calle?'); }
-  if (M !== m || M.serv !== 'domicilio') return;
-  M.ubic = {...(punto || {}), direccion:d, tipo:'direccion', compartidaEn:new Date().toISOString()};
+  return {contesto, punto};
+}
+function ponerDireccion(d, punto){
+  M.pide = ''; M.dir = d; M.ubic = {...(punto || {}), direccion:d, tipo:'direccion', compartidaEn:new Date().toISOString()};
   cerrar('Anotado. ');
 }
+async function conDireccion(d){
+  M.pide = ''; M.dir = d; const m = M, b = await buscarDireccion(d);
+  if (M !== m || M.serv !== 'domicilio') return;
+  if (b.propone && parecido(b.propone.calle, d.replace(/^\s*\d+\s+/, '').replace(/,.*$/, '')) === 0) return ponerDireccion(b.propone.texto, {lat:b.propone.lat, lng:b.propone.lng});
+  if (b.propone && M.dirNo !== norm(d)){
+    M.dirProp = {dijo:norm(d), ...b.propone, texto:b.propone.texto + (d.match(/[\s,]+((?:apt|apto|departamento|depa|unit|suite|unidad)\b.*)$/i) ? ', ' + RegExp.$1 : '')};
+    M.pide = 'dirsi'; M.dir = ''; return decirNova('¿Es ' + M.dirProp.texto + '?');
+  }
+  if (!b.punto && b.contesto && !M.dirRepite){ M.dirRepite = true; M.pide = 'dir'; M.dir = ''; return decirNova('No encontré esa dirección en el mapa. ¿Me la repites, con número y calle?'); }
+  ponerDireccion(d + (b.zip && !/\b78\d{3}\b/.test(d) ? ', ' + b.zip : ''), b.punto);
+}
+function direccionSi(){ const p = M.dirProp; if (p) ponerDireccion(p.texto, {lat:p.lat, lng:p.lng}); }
+function direccionNo(){ M.dirNo = (M.dirProp || {}).dijo; M.dirProp = null; M.pide = 'dir'; decirNova('Va. Dímela otra vez, con número y calle.'); }
 async function calleDe(lat, lng){
   try {
     const c = new AbortController(), t = setTimeout(() => c.abort(), 5000);
@@ -1014,7 +1052,7 @@ function abrioPago(){
     if (!primera) return pintar();
     // Para el personal: en su panel el pedido dice «Pide: Tarjeta». Es solo un aviso; cobrar sigue siendo cosa suya.
     conBase().then(({db, F}) => F.updateDoc(F.doc(db, 'pedidos', o.id), {metodoPago:PAGO.prueba ? 'Tarjeta (prueba)' : 'Tarjeta', pagoTarjeta:{ref:o.ref, prueba:!!PAGO.prueba, abiertoEn:new Date().toISOString()}})).catch(() => {});
-    decirNova('Paso 2: en la página de Stripe escribe tu correo y tu tarjeta, y toca «Pagar». Al terminar regresa aquí y toca «Ya pagué».');
+    decirNova('Paso 2: en la página de Stripe escribe tu correo y tu tarjeta, y toca «Pagar». Al terminar regresas aquí. Si no regresa sola, vuelve a esta pantalla y toca «Ya pagué».');
   }, 60);
 }
 function yaPague(){
@@ -1229,7 +1267,7 @@ function procesar_(texto){
   if (sigo && terminado(sigo.estado)) dejarDeSeguir();
   // Dudas y problemas de la app («¿cómo hago el corte?», «no me sale mi comprobante»): NOVA contesta y la orden sigue
   // donde iba. Mientras pide un nombre o una dirección no, porque ahí todo es la respuesta.
-  if (window.TTAyuda && !M.ubicando && !['nombre', 'dir', 'tel'].includes(M.pide)){
+  if (window.TTAyuda && !M.ubicando && !['nombre', 'dir', 'dirsi', 'tel'].includes(M.pide)){
     const quien = !enMostrador() ? 'c' : hayGerente() ? 'g' : 'e', deProducto = catalogo().some(p => p.kw.test(limpio(texto)));
     const a = deProducto ? '' : window.TTAyuda.responder(texto, quien) || window.TTAyuda.noSabe(texto, quien);
     if (a){ tropiezos = 0; return decirNova(a); }
@@ -1260,7 +1298,7 @@ function procesar_(texto){
   const CAT = catalogo(); let tn = norm(texto);
   // ── El cierre: lo que NOVA preguntó y el cliente contesta ──
   // «Mejor para llevar»: si NOVA estaba con lo de la entrega a domicilio, el cambio se respeta.
-  if (M.ubicando || M.pide === 'dir' || M.pide === 'tel' || M.pide === 'datos'){
+  if (M.ubicando || M.pide === 'dir' || M.pide === 'dirsi' || M.pide === 'tel' || M.pide === 'datos'){
     const k = servicioDicho(limpio(texto));
     if (k && (k !== 'domicilio' || M.pide === 'datos')){ ponerServicio(k); return cerrar('Claro. '); }
   }
@@ -1326,6 +1364,14 @@ function procesar_(texto){
     if (duda) return decirNova(duda.replace(/ ¿Algo más, o es todo\?$/, '') + ' ' + preguntaServicio());
     if (!CAT.some(p => p.kw.test(tn)) && !notaDicha(texto).nota) return decirNova('Disculpa, no alcancé. ' + preguntaServicio());
     M.pide = '';
+  }
+  // NOVA propuso la dirección que sí existe: «sí», «no», o la dicta otra vez.
+  if (M.pide === 'dirsi'){
+    const t = limpio(texto), d = direccionDicha(texto);
+    if (/\d/.test(d) && /[a-z]{3}/i.test(d)){ if (norm(d) === M.dirProp.dijo) M.dirNo = M.dirProp.dijo; else if (parecido(d, M.dirProp.texto) < .12) return direccionSi(); decirNova('Un momento, busco esa dirección.'); return conDireccion(d); }
+    if (ES_SI.test(t) || /\b(?:esa|correct[ao]|exacto|si)\b/.test(t) && !/\bno\b/.test(t)) return direccionSi();
+    if (ES_NO.test(t)) return direccionNo();
+    return decirNova('¿Es ' + M.dirProp.texto + '? Di «sí», o dime la dirección otra vez.');
   }
   if (M.pide === 'dir'){
     if (puedeGps() && !/\d/.test(texto) && (ES_SI.test(limpio(texto)) || /\b(?:gps|(?:mi|la|tu)\s+(?:ubicacion|localizacion)|aqui\s+(?:mismo|estoy|donde\s+estoy)|donde\s+estoy)\b/.test(limpio(texto)))) return usarGps();
@@ -1905,6 +1951,7 @@ function pintar(){
       M.pide === 'datos' && datosEl(),
       M.pide === 'servicio' && el('div', {class:'nvo-preg', role:'group', 'aria-label':'Cómo va a ser tu orden'},
         (elegidoEnPagina() === 'pickup' ? ['aqui', 'llevar'] : ['aqui', 'llevar', 'domicilio']).map(k => el('button', {type:'button', class:'nvo-op', onclick:() => { chat.push({q:'yo', t:ETIQUETA[k]}); ponerServicio(k); cerrar(''); }}, ETIQUETA[k]))),
+      M.pide === 'dirsi' && el('div', {class:'nvo-preg', role:'group', 'aria-label':'Confirma la dirección'}, el('button', {type:'button', class:'nvo-op nvo-si', onclick:() => { chat.push({q:'yo', t:'Sí, es esa'}); direccionSi(); }}, 'Sí, es esa'), el('button', {type:'button', class:'nvo-op', onclick:() => { chat.push({q:'yo', t:'Es otra'}); direccionNo(); }}, 'Es otra')),
       M.pide === 'dir' && puedeGps() && el('div', {class:'nvo-preg'}, el('button', {type:'button', class:'nvo-op nvo-si nvo-gps', onclick:() => { chat.push({q:'yo', t:'Mandar mi ubicación'}); usarGps(); }}, 'Mandar mi ubicación')),
       M.ubicando && el('div', {class:'nvo-preg', role:'status'}, el('span', {class:'nvo-nota'}, 'Tomando tu ubicación… Solo se usa para llevarte esta orden.'),
         el('button', {type:'button', class:'nvo-op', onclick:() => { M.ubicando = false; M.gpsFallo = true; M.pide = 'dir'; decirNova('¿A qué dirección la llevamos?'); }}, 'Mejor digo la dirección')),
@@ -2127,6 +2174,11 @@ function iniciar(){
   document.body.append(raiz);
   pintar();
   retomar();
+  // Stripe la manda aquí al terminar (?pago=listo). Es como tocar «Ya pagué»: el personal lo confirma antes de darla por pagada.
+  if (/[?&]pago=listo(?:&|$)/.test(location.search)){
+    try { const u = new URL(location.href); u.searchParams.delete('pago'); history.replaceState(null, '', u.pathname + u.search + u.hash); } catch (e) {}
+    if (sigo && sigo.abrio && sigo.tarjeta === 'abierto') yaPague();
+  }
   if (FRENTE) mostrar(true);
   // El envío de la página lo define otro archivo: se espera a que exista para pegarle lo que NOVA sabe de la entrega.
   // La barra de perfil sube y baja con la página: al desplazar o girar el teléfono se vuelve a medir el hueco del panel.
