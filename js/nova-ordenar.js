@@ -95,13 +95,15 @@ function notaDicha(texto){
 const NEGOCIO = {
   horario:'Abrimos de lunes a sábado, de 10 de la mañana a 6 de la tarde.',
   telefono:'Nuestro teléfono es 210-TORTA-10, o sea 210-867-8210.',
-  zona:'Atendemos en el área de San Antonio, Texas.',
+  zona:'Por el momento no tenemos una sucursal física. Solamente damos servicio a domicilio de tortas en el área de San Antonio: nuestros carritos son móviles y van a donde nos llamen. Todas las tortas se preparan al momento.',
+  frescas:'Sí, todas las tortas se preparan al momento, cuando las pides.',
+  facebook:'Sí, estamos en Facebook como Tortas Tortuga. Toca el botón para abrir nuestra página.',
   catering:'Sí, hacemos catering en el área de San Antonio. Para pedidos de 10 tortas o más, llámanos con anticipación al 210-867-8210 para programarlo.',
   envio:'Sí, entregamos a domicilio en el área de San Antonio. Para órdenes agendadas el mínimo es de 30 dólares con 5 de envío, y el envío es gratis desde 60 dólares.',
   combos:'Sí. Todos los combos de torta incluyen soda en lata y chips, y La Special Double T trae 2 sodas. La torta sola, sin combo, cuesta un dólar menos.',
   extras:'De extras hay: pan de torta $3.50, 6 camarones $5.00, 1 camarón $1.00, una rebanada extra de carne $1.00, chips $2.00 y salsa o jalapeño extra $0.50. Por ahora los extras los agrega y cobra el personal en mostrador.',
   promos:'Por ahora no tengo promociones registradas; eso te lo confirma el personal. Lo que sí: la torta sola, sin combo, cuesta un dólar menos.',
-  pagos:'Puedes pagar con efectivo, tarjeta, Cash App o Zelle. Escoges cómo en cuanto mandas tu orden.',
+  pagos:'Puedes pagar con efectivo, tarjeta, Cash App, Zelle o Venmo. Escoges cómo en cuanto mandas tu orden.',
 };
 // Qué lleva cada torta.
 const LLEVA = {
@@ -118,7 +120,9 @@ const INFO = [
   [/\b(?:incluyen?|traen?|vienen?\s+con|llevan?)\b.*\b(?:soda|refresco|bebida|chips|papas)\b|\bcombos?\s+(?:incluyen?|traen?)\b/, () => NEGOCIO.combos],
   [/\b(?:horarios?|a\s+que\s+hora|hasta\s+que\s+hora|que\s+dias?\s+abren|cuando\s+abren|estan\s+abiertos|abren\s+(?:hoy|manana|los)|a\s+que\s+horas?\s+cierran|what\s+time|hours)\b/, () => NEGOCIO.horario],
   [/\b(?:(?:cual\s+es\s+(?:el|su)|tienen|me\s+das\s+(?:el|su)|su)\s+(?:telefono|numero)|a\s+(?:donde|que\s+numero)\s+(?:llamo|marco|hablo)|phone\s+number)\b/, () => NEGOCIO.telefono],
-  [/\b(?:donde\s+(?:estan|quedan|se\s+ubican|los\s+encuentro|es)|(?:su|la)\s+ubicacion|where\s+are\s+you)\b/, () => NEGOCIO.zona + ' ' + NEGOCIO.telefono],
+  [/\b(?:donde\s+(?:estan|esta(?:\s+el)?\s+(?:carrito|tortumovil)|quedan|andan|se\s+ubican|los\s+encuentro|es)|(?:su|la)\s+ubicacion|(?:tienen|hay|cual\s+es)\s+(?:(?:un|una|algun|alguna|su|la)\s+)?(?:local|sucursal(?:es)?|restaurante|direccion)|(?:pueden|podrian)\s+venir|(?:vienen|van|llegan)\s+(?:a|hasta)\s+(?:mi|la|el)\b|carritos?\s+(?:son|es)\s+movil(?:es)?|que\s+(?:es|son)\s+(?:un|el|los)?\s*(?:tortumovil(?:es)?|carritos?)|where\s+are\s+you)\b/, () => NEGOCIO.zona],
+  [/\b(?:recien\s+hech[ao]s?|fresc[ao]s?|(?:hacen|preparan|hechas?)\s+al\s+momento)\b(?!.*\bqueso\b)/, () => NEGOCIO.frescas],
+  [/\b(?:facebook|feisbuk|face\s?book|redes\s+sociales|instagram|tiktok)\b/, () => { M.fb = true; return NEGOCIO.facebook; }],
   [/\b(?:catering|cater|banquetes?|para\s+(?:un|una|mi)\s+(?:evento|fiesta|reunion|boda|cumpleanos))\b/, () => NEGOCIO.catering],
   [/\b(?:hacen|tienen|hay|manejan|cuanto\s+(?:cuesta|cobran|sale)|costo\s+del?|precio\s+del?)\s+(?:(?:el|de|por|por\s+el)\s+)?(?:envios?|entregas?|delivery|servicio\s+a\s+domicilio|domicilio)\b|\b(?:entregan|llevan|reparten)\s+a\s+domicilio\b/, () => NEGOCIO.envio + ' Si la quieres a domicilio, dime «a domicilio».'],
   [/\b(?:que|cuales)\s+extras\b|\bextras\s+(?:tienen|hay|manejan)\b|\b(?:tienen|hay)\s+extras\b/, () => NEGOCIO.extras],
@@ -336,6 +340,7 @@ const APERTURAS = [
   b => '¡' + b + '! Qué gusto atenderte. Soy NOVA, dime tu orden con calma.',
 ];
 let chat = [], pendientes = [], ultimos = [], pideNota = false, ofrecio = false, ofreciendo = false, saludado = false, ofrecida = null;
+const CARRITO_VACIO = 'No tienes nada en el carrito. Agrega un producto del menú, o dime qué te preparo.';
 const tortasVan = () => cuenta().items.filter(esTorta).length;
 // Dijo «van a ser tres tortas» y lleva dos: NOVA pregunta por la que falta, no si ya es todo.
 const faltaTortas = () => { const n = M.meta && !pendientes.length ? M.meta - tortasVan() : 0; return n > 0 && tortasVan() ? ' Llevo ' + tortasVan() + ' de ' + M.meta + ' tortas. ' + (n > 1 ? '¿De qué van a ser las que faltan?' : '¿De qué va a ser la que falta?') : ''; };
@@ -367,7 +372,7 @@ function charla(texto, CAT){
   if (QUE_LLEVO.test(t)){
     if (cuenta().items.length) return 'Llevas ' + loQueLleva() + '. Van ' + money(total()) + '.' + sigue();
     if (sigo && !terminado(sigo.estado)) return 'Tu orden número ' + numero(sigo) + ' ya salió a cocina. ' + fraseDe(sigo) + (sigo.pagada ? ' Ya está pagada.' : '');
-    return 'Todavía no llevas nada en tu orden.' + sigue();
+    return CARRITO_VACIO;
   }
   if (EL_TOTAL.test(t) && !CAT.some(p => p.kw.test(t))){
     if (cuenta().items.length) return 'Tu orden va en ' + money(total()) + (totalFinal() !== total() ? '; con impuesto son ' + money(totalFinal()) : '') + '.' + sigue();
@@ -413,13 +418,19 @@ const esCliente = () => !!window._clienteActivo && !window._cajeroActivo; // la 
 const SERVICIO = {aqui:'Comer aquí', llevar:'Para llevar', domicilio:'Domicilio'};
 const A_DOMICILIO = /\b(?:a\s+domicilio|entrega\s+a\s+domicilio|para\s+entrega|que\s+(?:me\s+)?l[ao]s?\s+(?:lleven|traigan|manden|envien)|me\s+l[ao]s?\s+(?:llevan|traen|mandan|envian)|delivery)\b/;
 const A_LLEVAR = /\b(?:para\s+recoger|paso\s+por\s+(?:ella|el|ellas|ellos)|yo\s+l[ao]s?\s+recojo|pick\s?up|para\s+llevar|aqui\s+l[ao]s?\s+(?:espero|recojo))\b/;
-const PARA_AQUI = /\b(?:(?:para\s+)?(?:comer|comerl[ao]s?|consumir)\s+(?:aqui|aca)|para\s+(?:aqui|aca)|aqui\s+(?:mismo|me\s+l[ao]s?\s+como)|me\s+l[ao]s?\s+como\s+aqui|en\s+(?:el\s+local|la\s+mesa|el\s+restaurante)|(?:for|eat(?:ing)?)\s+here|dine\s?in)\b/;
+const PARA_AQUI = /\b(?:(?:para\s+)?(?:comer|comerl[ao]s?|consumir|comerm[eo]sl[ao]s?|comerme(?:l[ao]s?)?)\s+(?:aqui|aca)|para\s+(?:aqui|aca)|aqui\s+(?:mismo|me\s+l[ao]s?\s+como)|me\s+l[ao]s?\s+como\s+aqui|en\s+(?:el\s+local|la\s+mesa|el\s+restaurante)|(?:for|eat(?:ing)?)\s+here|dine\s?in)\b/;
 const limpio = t => norm(t).replace(/[,.;]+/g, ' ').replace(/\s+/g, ' ').trim();
 function servicioDicho(tn){
-  tn = tn.replace(/\b(?:por favor|porfa|gracias|please|mejor|pues|creo que)\b/g, ' ').replace(/\s+/g, ' ').trim();
+  tn = tn.replace(/\b(?:por favor|porfa|gracias|please|mejor|pues|yo creo que|creo que)\b/g, ' ').replace(/\bno\s+(?:es\s+|seria\s+)?(?:a\s+domicilio|para\s+(?:domicilio|llevar|comer\s+aqui))\b/g, ' ').replace(/\s+/g, ' ').trim();
   if (A_DOMICILIO.test(tn) || /^(?:(?:es\s+)?(?:a|al|en|para)\s+)?(?:domicilio|mi\s+casa|la\s+casa|casa|mi\s+trabajo|la\s+oficina)$/.test(tn)) return 'domicilio';
   if (A_LLEVAR.test(tn) || /^(?:(?:es\s+)?para\s+)?(?:llevar|recoger|to\s+go|take\s?out)$/.test(tn)) return 'llevar';
   if (PARA_AQUI.test(tn) || /^(?:(?:es\s+)?para\s+)?(?:aqui|aca|comer|here)(?:\s+mismo)?$/.test(tn)) return 'aqui';
+  // Dicho de otra forma: «sería para domicilio», «tráemela a la obra», «yo la recojo», «aquí nos la comemos».
+  if (/\d/.test(tn) || tn.split(' ').length > 9) return '';
+  const t = tn;
+  if (/\b(?:a?domicilios?|delivery|envio|entrega(?:rl[ao]s?|nmel[ao]s?)?|tra(?:e|igan?|emel[ao]s?|iganmel[ao]s?|iganosl[ao]s?)|mand(?:amel[ao]s?|enmel[ao]s?|en)|envi(?:amel[ao]s?|enmel[ao]s?)|(?:a|en|hasta)\s+(?:mi|la|el)\s+(?:casa|trabajo|obra|oficina|construccion)|al\s+trabajo)\b/.test(t)) return 'domicilio';
+  if (/\b(?:llevar(?:mel[ao]s?)?|recog(?:er(?:l[ao]s?)?|emos)|recojo|paso\s+por)\b/.test(t)) return 'llevar';
+  if (/\b(?:aqui|aca)\b/.test(t) && /\b(?:com\w+|mismo|quedo|quedamos|para)\b/.test(t)) return 'aqui';
   return '';
 }
 const ES_SI = /^(?:(?:oh|ay|(?:es|esta|todo)\s+correct[ao]|correct[ao](?:\s+(?:la|mi)\s+orden)?|(?:esta\s+)?bien\s+(?:la|mi)\s+orden|la\s+orden|si+|sip|simon|claro que si|claro|(?:es|esta) correct[ao]|correct[ao]|esta bien|todo bien|todo correcto|asi es|asi esta bien|exacto|perfecto|okay|ok|va|sale|de acuerdo|adelante|confirmo|confirmado|mandala|enviala|yes|yep|yeah|correct|right)(?:\s+|$))+(?:(?:gracias|por favor)\s*)?$/;
@@ -431,7 +442,7 @@ const MANDA_P = '(?:(?:ya|pues|entonces|ahora|nova|por favor)\\s+)*(?:(?:me\\s+)
 const COLA_P = '(?:\\s+(?:por favor|porfa|gracias|nova))*';
 // «Ok, sería todo», «no, es todo por ahora, gracias», «ya terminé mi orden»: terminó de pedir. Toda la frase tiene que
 // ser eso; si trae un producto («una vegana y sería todo»), sigue el camino de siempre.
-const TERMINE = new RegExp('^(?:(?:' + SI_P + '|no+|bueno|listo|pues|entonces|ya|y|creo que|gracias)\\s+)*(?:(?:(?:con\\s+)?eso\\s+)?(?:es|seria|sera|son|serian)\\s+(?:todo|todos|todas)(?:\\s+lo\\s+que\\s+(?:quiero|queria|necesito|pido|ordeno|(?:voy|vamos)\\s+a\\s+(?:ordenar|pedir|querer|llevar)))?|nada\\s+mas(?:\\s+eso)?|(?:solo|nomas|solamente)\\s+eso|con\\s+eso(?:\\s+(?:esta\\s+bien|es\\s+suficiente|basta|ya))?|(?:ya\\s+)?termine(?:\\s+(?:(?:con\\s+)?(?:mi|la)\\s+(?:orden|pedido)|de\\s+(?:ordenar|pedir)))?|that\\s+(?:s|is|will\\s+be|would\\s+be)\\s+(?:all|it))(?:\\s+(?:por favor|porfa|muchas gracias|gracias|nova|por (?:el momento|ahora|hoy)))*$');
+const TERMINE = new RegExp('^(?:(?:' + SI_P + '|no+|bueno|listo|pues|entonces|ya|y|yo|creo que|gracias)\\s+)*(?:(?:(?:con\\s+)?eso\\s+)?(?:es|seria|sera|son|serian)\\s+(?:todo|todos|todas)(?:\\s+lo\\s+que\\s+(?:quiero|queria|necesito|pido|ordeno|(?:voy|vamos)\\s+a\\s+(?:ordenar|pedir|querer|llevar)))?|nada\\s+mas(?:\\s+eso)?|(?:solo|nomas|solamente)\\s+eso|con\\s+eso(?:\\s+(?:esta\\s+bien|es\\s+suficiente|basta|ya))?|(?:ya\\s+)?termine(?:\\s+(?:(?:con\\s+)?(?:mi|la)\\s+(?:orden|pedido)|de\\s+(?:ordenar|pedir)))?|that\\s+(?:s|is|will\\s+be|would\\s+be)\\s+(?:all|it))(?:\\s+(?:por favor|porfa|muchas gracias|gracias|nova|por (?:el momento|ahora|hoy)))*$');
 // Lo que el teléfono escribe cuando oye mal «es todo». Solo vale si NOVA no está preguntando otra cosa
 // («¿la quieres con todo?» → «todo» es la respuesta, no el cierre).
 const MAL_OIDO = /^(?:(?:hola|ok|no|pues|bueno|y|he|eh|a|este|esta|ese|ya|todo|vamos a)\s+)*(?:estodo|esto\s+(?:do|todo)|esta\s+todo|es\s+to(?:dos?)?|s\s+todo|todo|ya\s+esta|ya\s+estuvo)(?:\s+(?:es\s+todo|por favor|porfa|gracias|nova))*$/;
@@ -489,7 +500,8 @@ function elegidoEnPagina(){
   const tp = leer('tt_tipo_pedido') || (window._entregaCarrito && window._entregaCarrito.tipoPedido) || '';
   return tp === 'domicilio' || tp === 'pickup' ? tp : '';
 }
-const preguntaServicio = () => elegidoEnPagina() === 'pickup' ? '¿Es para comer aquí o para llevar?' : '¿Es para comer aquí, para llevar o a domicilio?';
+// «Para llevar» ya no se ofrece (casi no se usa); si alguien lo dice, se respeta.
+const preguntaServicio = () => '¿Es para comer aquí o a domicilio?';
 function ponerServicio(k){
   M.serv = k; if (M.pide === 'servicio') M.pide = '';
   if (k !== 'aqui' && !(invitado() && k === 'llevar')){ M.pago = ''; if (M.pide === 'pago') M.pide = ''; }
@@ -573,12 +585,12 @@ const corta$ = n => money(n).replace(/\.00$/, '');
 // El cierre. Cada llamada hace una sola pregunta; al contestarla se vuelve a llamar y sigue con lo que falte.
 // Cómo se paga (solo en «comer aquí»). En el mostrador, el empleado cobra y con eso sale la orden, ya pagada. En el
 // teléfono del cliente solo se anota con qué va a pagar: marcarla pagada es cosa del personal.
-const METODOS = ['Efectivo', 'Tarjeta', 'Cash App', 'Zelle'], DESPUES = 'Después', AL_RECOGER = 'Al recibir';
+const METODOS = ['Efectivo', 'Tarjeta', 'Cash App', 'Zelle', 'Venmo'], DESPUES = 'Después', AL_RECOGER = 'Al recibir';
 const YA_COBRE = /\b(?:ya\s+(?:lo\s+|la\s+)?(?:cobre|pago|pagaron|pague|esta\s+(?:cobrad[ao]|pagad[ao]))|cobrad[ao]|pagad[ao])\b/;
 const pagoDichoEn = t => /\b(?:cobr\w*|pag\w*)\s+(?:despues|luego|al\s+final|mas\s+tarde)\b|^(?:despues|luego|al\s+final)$/.test(t) ? DESPUES
-  : /\bcash\s*app\b/.test(t) ? 'Cash App' : /\bz(?:elle|ell?|eli)\b/.test(t) ? 'Zelle' : /\b(?:tarjeta|card|credito|debito)\b/.test(t) ? 'Tarjeta' : /\b(?:efectivo|cash)\b/.test(t) ? 'Efectivo' : '';
+  : /\bcash\s*app\b/.test(t) ? 'Cash App' : /\bz(?:elle|ell?|eli)\b/.test(t) ? 'Zelle' : /\b[vb]e[nm]+o\b/.test(t) ? 'Venmo' : /\b(?:tarjeta|card|credito|debito)\b/.test(t) ? 'Tarjeta' : /\b(?:efectivo|cash)\b/.test(t) ? 'Efectivo' : '';
 const enMostrador = () => hayStaff() && !esCliente();
-const preguntaPago = () => (enMostrador() ? '¿Cómo te va a pagar' : '¿Cómo vas a pagar') + ': efectivo, tarjeta, Cash App o Zelle?';
+const preguntaPago = () => (enMostrador() ? '¿Cómo te va a pagar' : '¿Cómo vas a pagar') + ': efectivo, tarjeta, Cash App, Zelle o Venmo?';
 const porCobrarYa = () => M.serv === 'aqui' && enMostrador() && !!M.pago && M.pago !== DESPUES;
 function cerrar(antes){
   M.meta = 0;
@@ -586,7 +598,7 @@ function cerrar(antes){
   const items = cuenta().items;
   M.pide = '';
   if (pendientes.length) return decirNova('Antes de cerrar me falta un dato. ' + preguntaOpcion() + ' Si ya no la quieres, di «ninguna».');
-  if (!items.length) return decirNova('Todavía no llevas nada en el carrito. Dime qué te preparo.');
+  if (!items.length) return decirNova(CARRITO_VACIO);
   if (window.ttPedidoGrande && window.ttPedidoGrande()) return esGrande('');
   if (!ofrecio){ const g = sugerir(items); ofrecio = true; if (g){ ofreciendo = true; decirNova(g.t); ofrecida = g.p; return; } }
   ofreciendo = false;
@@ -1037,15 +1049,16 @@ function nuevaOrden(dicho){
 window.addEventListener('tt:nueva-orden', () => nuevaOrden(false));
 
 // ───────── Cómo se paga la orden que ya salió ─────────
-// Al cliente se le muestran todas las formas por igual. Cash App y Zelle se envían desde su propia app: aquí se le dan
+// Al cliente se le muestran todas las formas por igual. Cash App, Zelle y Venmo se envían desde su propia app: aquí se le dan
 // los datos y el total, y él avisa que ya lo envió. Avisar NO la marca pagada: eso lo confirma el personal, en Caja,
 // cuando ve llegar el dinero. Son los mismos datos de «infoContent» en app.js: si cambian, se cambian en los dos.
-const PREGUNTA_FORMA = '¿Cómo quieres pagarla: efectivo, tarjeta, Cash App o Zelle?';
+const PREGUNTA_FORMA = '¿Cómo quieres pagarla: efectivo, tarjeta, Cash App, Zelle o Venmo?';
 const CUENTAS = {
   'Cash App':{dato:'$danielgomez1983', copia:'$danielgomez1983', liga:n => 'https://cash.app/$danielgomez1983/' + n.toFixed(2)},
   Zelle:{dato:'210-771-3679', copia:'2107713679', dueno:'Daniel Mata'},
+  Venmo:{dato:'@danielgomez1983', copia:'@danielgomez1983', liga:(n, o) => 'https://venmo.com/danielgomez1983?txn=pay&amount=' + n.toFixed(2) + '&note=' + encodeURIComponent('orden ' + o.ticket)},
 };
-const FORMA_SUB = {Efectivo:'Al recibir', Tarjeta:'', 'Cash App':'En tu app', Zelle:'En tu banco'};
+const FORMA_SUB = {Efectivo:'Al recibir', Tarjeta:'', 'Cash App':'En tu app', Zelle:'En tu banco', Venmo:'En tu app'};
 const puedePagar = o => porPagar(o) && !o.fallo && (pagoAqui || !enMostrador());
 // A domicilio el envío se suma cuando un repartidor toma la orden: antes de eso el total todavía no es el final.
 const faltaEnvio = o => o.serv === 'domicilio' && !!o.doc && !o.doc.repartidorId && !(Number(o.doc.cargoServicio) > 0); // las órdenes nuevas ya lo traen
@@ -1142,7 +1155,7 @@ document.addEventListener('visibilitychange', () => {
 });
 // Lo que la persona dice sobre el pago de la orden que NOVA sigue. Regresa true si era eso (y ya se atendió).
 const CON_TARJETA = /^(?:(?:si|ok|va|mejor|quiero|voy a|la|lo|pues|entonces|ahora|ya)\s+)*(?:(?:pagar?(?:la|lo)?|pago|cobra(?:me|r)?(?:la|lo)?)\s+)?(?:con\s+)?(?:la\s+|mi\s+|una\s+)?tarjeta(?:\s+de\s+(?:credito|debito))?(?:\s+(?:por favor|porfa|gracias))?$/;
-const CON_FORMA = /^(?:(?:si|ok|va|mejor|quiero|voy a|la|lo|pues|entonces|ahora|ya)\s+)*(?:(?:pagar?(?:la|lo)?|pago|cobra(?:me|r)?(?:la|lo)?)\s+)?(?:(?:con|en|por)\s+)?(?:el\s+|mi\s+)?(?:efectivo|cash|cash\s*app|zell?e?|tarjeta)(?:\s+(?:por favor|porfa|gracias))?$/;
+const CON_FORMA = /^(?:(?:si|ok|va|mejor|quiero|voy a|la|lo|pues|entonces|ahora|ya)\s+)*(?:(?:pagar?(?:la|lo)?|pago|cobra(?:me|r)?(?:la|lo)?)\s+)?(?:(?:con|en|por)\s+)?(?:el\s+|mi\s+)?(?:efectivo|cash|cash\s*app|zell?e?|[vb]e[nm]+o|tarjeta)(?:\s+(?:por favor|porfa|gracias))?$/;
 const YA_PAGUE = /\b(?:ya\s+(?:pague|page|l[ao]\s+pague|quedo(?:\s+el\s+pago)?|hice\s+el\s+pago|(?:l[ao]\s+)?(?:envie|mande)(?:\s+el\s+(?:pago|dinero))?|esta\s+pagad[ao])|pago\s+(?:hecho|listo|realizado)|listo\s+el\s+pago|i\s+paid|already\s+paid)\b/;
 const AL_RECIBIR = /^(?:(?:no|mejor|pues|prefiero|yo|la|lo)\s+)*(?:(?:pago|pagar|pagare)\s+)?(?:al\s+recibir(?:l[ao])?|al\s+recoger(?:l[ao])?|en\s+efectivo|efectivo|cash|alla|ahi|en\s+caja|al\s+repartidor|cuando\s+(?:llegue|me\s+l[ao]\s+entreguen)|despues|luego)(?:\s+(?:por favor|porfa|gracias))?$/;
 const MI_COMPROBANTE = /\b(?:comprobante|recibo|ticket|receipt)\b/;
@@ -1208,7 +1221,7 @@ function pagoDicho(texto){
   if (YA_PAGUE.test(t) && pagoAqui && (preguntaba || guiando(o))){ o.chica = false; yaPague(); return true; }
   if (pagoAqui && CON_TARJETA.test(t) && (deEsta || !M.pide)){ o.chica = false; elegirTarjeta(); return true; }
   if (deEsta && (CON_FORMA.test(t) || (preguntaba && t.split(' ').length <= 6 && METODOS.includes(pagoDichoEn(t))))){ o.chica = false; elegirForma(pagoDichoEn(t)); return true; }
-  if (preguntaba && ES_SI.test(t)){ o.pregunta = true; decirNova('¿Con cuál: efectivo, tarjeta, Cash App o Zelle?'); return true; }
+  if (preguntaba && ES_SI.test(t)){ o.pregunta = true; decirNova('¿Con cuál: efectivo, tarjeta, Cash App, Zelle o Venmo?'); return true; }
   if ((preguntaba || guiando(o)) && (AL_RECIBIR.test(t) || (preguntaba && ES_NO.test(t) && t.split(' ').length <= 3))){ o.chica = false; pagoAlRecibir(); return true; }
   return false;
 }
@@ -1306,7 +1319,7 @@ const CAT_DICE = t => catalogo().some(p => p.kw.test(t)) || /\btortas?\b/.test(t
 const FOTO_SI = /^(?!.*\b(?:sin|no)\b)(?=.*\b(?:foto|fotografia|imagen)\b).*\b(?:quiero|agreg\w*|mand\w*|envi\w*|pon\w*|tom\w*|sub\w*|si)\b/;
 function procesar_(texto){
   texto = String(texto || '').trim(); if (!texto) return;
-  chat.push({q:'yo', t:texto}); silencios = 0; M.grande = false;
+  chat.push({q:'yo', t:texto}); silencios = 0; M.grande = M.fb = false;
   if (M.enviando) return pintar();
   envolver();
   { const m = limpio(texto).match(YA_NO_LA); if (m && CAT_DICE(m[1])) texto = 'quita ' + m[1]; }
@@ -1315,6 +1328,12 @@ function procesar_(texto){
   if (FOTO_SI.test(limpio(texto))){
     if (M.serv === 'domicilio' && FRENTE && cuenta().items.length){ M.fotoVista = false; M.pide = 'foto'; return decirNova('Claro. Toca «Tomar foto» o «Elegir foto».'); }
     if (sigo && faltaFoto(sigo)){ sigo.chica = false; return decirNova('Claro. Toca «Agregar foto de tu entrada», en tu orden.'); }
+  }
+  // «Agregué dos doble T» o «confírmame la orden»: habla de lo que ya puso en el carrito. Se le confirma, no se agrega otra vez.
+  if (!M.pide || M.pide === 'confirma'){
+    const l = limpio(texto), dice = yaPuso(texto), vacio = !cuenta().items.length;
+    if (vacio && !pendientes.length && (dice || PIDE_CONFIRMAR.test(l) && !CAT_DICE(l)) && !(sigo && !terminado(sigo.estado) && !dice)){ saludado = true; return decirNova(CARRITO_VACIO); }
+    if (dice && !vacio && !pendientes.length) return confirmarPuestas(texto);
   }
   const enCierre = M.pide === 'confirma', of = ofrecida; ofrecida = null;
   // «Nueva orden», con el carrito vacío: la orden anterior se hace a un lado y NOVA pregunta qué se prepara.
@@ -1643,9 +1662,31 @@ function esGrande(antes){
   const n = tortasVan();
   decirNova((antes || '') + 'Para pedidos grandes, de 10 tortas o más, llámanos por favor con anticipación al 210-867-8210 para programar tu pedido.' + (n ? ' Por aquí ' + (n < GRANDE() ? 'llevas ' + n + (n > 1 ? ' tortas. ¿Las dejamos así?' : ' torta. ¿La dejamos así?') : 'puedo tomarte hasta ' + (GRANDE() - 1) + '.') : ' Gracias.'));
 }
+const PIDE_CONFIRMAR = /\b(?:confirm\w*|revis\w*|verific\w*|checa\w*)\b.*\b(?:orden|pedido|carrito|cuenta)\b/;
+const YA_PUSO = /(?:^|\s)(?:ya\s+(?:(?:te|le|l[ao]s?)\s+)*(?:agregue|agregamos|puse|pusimos|meti|anadi|escogi|seleccione|marque|toque|pedi|ordene)|(?:acabo|acabamos)\s+de\s+(?:agregar|poner|pedir|escoger|seleccionar|meter)|puse|pusimos|meti|anadi|escogi|agregamos|(?:ya\s+)?(?:tengo|hay)\b.*\ben\s+(?:el|mi)\s+carrito)(?=\s|$)/;
+// «Agregué» (ya lo hizo) y «agregue» (hágalo usted) solo se distinguen por el acento; si el micrófono no lo puso, cuenta
+// como hecho cuando lo último fue tocar justo eso en el menú.
+function yaPuso(texto){
+  const l = limpio(texto), con = String(texto).toLowerCase().normalize('NFC');
+  if (/\b(?:no|quiero|quisiera|dame|ponme|agrega|agregame|agregale|otr[ao]s?|falta\w*|quita\w*)\b/.test(l)) return false;
+  return YA_PUSO.test(l) || /agregué|añadí|seleccioné|escogí/.test(con) || (/(?:^|\s)agregue\s/.test(l) && M.delMenu && cuenta().items.length > 0);
+}
+function confirmarPuestas(texto){
+  const items = cuenta().items, todo = interpretar(texto, catalogo()), dichos = todo.filter(x => x.p);
+  const suyas = x => items.filter(i => x.p.suelto ? i.variante === x.p.v[0].label : i.id === x.p.id || norm(sinNumero(i.nombre)) === norm(x.p.n));
+  const cuadra = dichos.every(x => suyas(x).length >= x.qty) && !todo.some(x => x.falta) && todo.anuncia <= tortasVan();
+  saludado = true;
+  if (!cuadra){ const t = 'En tu carrito llevas ' + loQueLleva() + '. Si falta algo, di «agrega» y qué es. '; return M.pide ? cerrar(t) : decirNova(t.trim()); }
+  dichos.forEach(x => { if (x.nota) ponerNota(suyas(x).filter(esTorta).slice(0, x.qty), x.nota); });
+  if (M.pide) return cerrar('Sí, eso es lo que llevas. ');
+  if (PIDE_CONFIRMAR.test(limpio(texto))) return cerrar('Sí, llevas ' + loQueLleva() + '. ');
+  ultimos = items.filter(esTorta); const conNota = ultimos.some(i => (i.modificaciones || []).length);
+  decirNova('Sí, llevas ' + loQueLleva() + '. ' + despues(conNota));
+}
 // Mete al carrito lo pedido (o lo deja pendiente si falta decir la opción) y contesta.
 function anotar(pedido, nota, antes, noHay, fin){
   if (pedido.some(x => x.p.c === 'Tortas') && tortasVan() + [...pendientes, ...pedido].filter(x => x.p.c === 'Tortas').reduce((n, x) => n + x.qty, 0) >= GRANDE()) return esGrande(antes);
+  M.delMenu = false;
   const hechos = [], vacio = !cuenta().items.length, varias = pedido.length > 1; let conNota = '', algunaNota = false; ultimos = [];
   const antesPend = pendientes.slice();
   for (const x of pedido){
@@ -1670,6 +1711,7 @@ function anotar(pedido, nota, antes, noHay, fin){
 // Lo que la persona tocó en el menú: ya está en el carrito, y NOVA lo cuenta como si se lo hubieran dicho.
 function delMenu(items){
   if (apagada || !items || !items.length || M.enviando) return;
+  M.delMenu = true;
   const i = items[0], n = sinNumero(i.nombre), que = items.length + ' ' + (i.variante && (i.variantesDisp || []).length > 1 ? conOpcion(n, i.variante) : n);
   // Si justo estaba preguntando la opción de ese producto, ya quedó contestada.
   if (pendientes.length && pendientes[0].p.kw.test(norm(n))) pendientes.shift();
@@ -1874,8 +1916,8 @@ function mostrar(si, toque){
   if (si) setTimeout(() => { const c = raiz.querySelector('.nvo-chat'); if (c) c.scrollTop = c.scrollHeight; }, 0);
 }
 const ETIQUETA = {aqui:'Comer aquí', llevar:'Para llevar', domicilio:'A domicilio'};
-const FORMA_ICONO = {Efectivo:'💵', Tarjeta:'💳', 'Cash App':'$', Zelle:'Z'}, FORMA_CLASE = {Efectivo:'fe', Tarjeta:'ft', 'Cash App':'fc', Zelle:'fz'};
-// Ya escogió: qué sigue. Con Cash App y Zelle, a dónde enviar y cuánto.
+const FORMA_ICONO = {Efectivo:'💵', Tarjeta:'💳', 'Cash App':'$', Zelle:'Z', Venmo:'V'}, FORMA_CLASE = {Efectivo:'fe', Tarjeta:'ft', 'Cash App':'fc', Zelle:'fz', Venmo:'fv'};
+// Ya escogió: qué sigue. Con Cash App, Zelle y Venmo, a dónde enviar y cuánto.
 function formaEl(o, yo){
   const c = CUENTAS[o.forma], t = totalDe(o), cambiar = el('button', {type:'button', class:'nvo-liga', onclick:yo('Cambiar forma de pago', cambiarForma)}, 'Cambiar forma de pago');
   if (!c) return el('div', {class:'nvo-pago'}, el('span', {class:'nvo-pago-d'}, o.forma === AL_RECOGER ? 'Pagas al recibir tu orden.' : 'Pagas' + (t ? ' ' + money(t) : '') + (o.forma === 'Efectivo' ? ' en efectivo' : ' con tarjeta') + ' al recibir tu orden.'), cambiar);
@@ -1886,7 +1928,7 @@ function formaEl(o, yo){
     el('div', {class:'nvo-dato'}, el('span', {}, el('b', {}, c.dato), c.dueno && el('small', {}, 'A nombre de ' + c.dueno)), el('button', {type:'button', class:'nvo-op', onclick:() => copiarDato(c.copia)}, o.copiado ? 'Copiado' : 'Copiar')),
     el('span', {class:'nvo-pago-d nvo-pago-n'}, 'Envía ' + (t ? money(t) : 'el total') + ' y pon en la nota: orden #' + o.ticket + '.'),
     // Al abrir la app, la cuenta queda copiada: a veces Cash App abre en su inicio, sin decir a quién pagar.
-    c.liga && t ? el('a', {class:'nvo-op', href:c.liga(t), target:'_blank', rel:'noopener noreferrer', onclick:() => { o.abrioApp = true; copiarDato(c.copia); }}, 'Abrir ' + o.forma) : null,
+    c.liga && t ? el('a', {class:'nvo-op', href:c.liga(t, o), target:'_blank', rel:'noopener noreferrer', onclick:() => { o.abrioApp = true; copiarDato(c.copia); }}, 'Abrir ' + o.forma) : null,
     c.liga && t && o.abrioApp ? el('div', {class:'nvo-pago-d nvo-sin-datos'}, el('b', {}, '¿No te salió a quién pagar?'), el('ol', {}, el('li', {}, 'En ' + o.forma + ' escribe ' + money(t) + ' y toca «Pay» o «Pagar».'), el('li', {}, 'En «To» o «Para» pega ' + c.dato + ' (ya está copiado).'), el('li', {}, 'Revisa el nombre y envía.'))) : null,
     el('button', {type:'button', class:'nvo-op nvo-si', onclick:yo('Ya envié el pago', yaEnvie)}, 'Ya envié el pago'), cambiar);
 }
@@ -2075,9 +2117,10 @@ function pintar(){
         pendientes[0].p.v.map((v, i) => el('button', {type:'button', class:'nvo-op', onclick:() => { const x = pendientes.shift(); if (!x) return; chat.push({q:'yo', t:corto(v.label)}); ultimos = agregar(x.p, i, x.qty); if (x.nota) ponerNota(ultimos, x.nota); decirNova('Agregué ' + x.qty + ' ' + conOpcion(x.p.n, v.label) + '. ' + despues(x.nota)); }}, corto(v.label) + ' ', el('b', {}, corta$(v.precio)))),
         el('button', {type:'button', class:'nvo-op', onclick:() => procesar('ya no')}, 'Ya no la quiero')),
       M.grande && el('div', {class:'nvo-preg'}, el('a', {class:'nvo-op nvo-si nvo-llamar', href:'tel:+12108678210', style:'text-align:center;text-decoration:none'}, 'Llamar al 210-867-8210')),
+      M.fb && el('div', {class:'nvo-preg'}, el('a', {class:'nvo-op nvo-si nvo-fb', href:'https://www.facebook.com/TortasTortugaDelivery/', target:'_blank', rel:'noopener noreferrer', style:'text-align:center;text-decoration:none'}, 'Abrir Facebook')),
       M.pide === 'datos' && datosEl(),
       M.pide === 'servicio' && el('div', {class:'nvo-preg', role:'group', 'aria-label':'Cómo va a ser tu orden'},
-        (elegidoEnPagina() === 'pickup' ? ['aqui', 'llevar'] : ['aqui', 'llevar', 'domicilio']).map(k => el('button', {type:'button', class:'nvo-op', onclick:() => { chat.push({q:'yo', t:ETIQUETA[k]}); ponerServicio(k); cerrar(''); }}, ETIQUETA[k]))),
+        ['aqui', 'domicilio'].map(k => el('button', {type:'button', class:'nvo-op', onclick:() => { chat.push({q:'yo', t:ETIQUETA[k]}); ponerServicio(k); cerrar(''); }}, ETIQUETA[k]))),
       M.pide === 'dirsi' && el('div', {class:'nvo-preg', role:'group', 'aria-label':'Confirma la dirección'}, el('button', {type:'button', class:'nvo-op nvo-si', onclick:() => { chat.push({q:'yo', t:'Sí, es esa'}); direccionSi(); }}, 'Sí, es esa'), el('button', {type:'button', class:'nvo-op', onclick:() => { chat.push({q:'yo', t:'Es otra'}); direccionNo(); }}, 'Es otra')),
       M.pide === 'dir' && puedeGps() && el('div', {class:'nvo-preg'}, el('button', {type:'button', class:'nvo-op nvo-si nvo-gps', onclick:() => { chat.push({q:'yo', t:'Mandar mi ubicación'}); usarGps(); }}, 'Mandar mi ubicación')),
       M.ubicando && el('div', {class:'nvo-preg', role:'status'}, el('span', {class:'nvo-nota'}, 'Tomando tu ubicación… Solo se usa para llevarte esta orden.'),
@@ -2235,7 +2278,7 @@ button.nvo-sello .nvo-sello-o:not(:empty){margin-left:.1rem;padding:.08rem .4rem
 .nvo-forma b,.nvo-dato b{display:block;font-size:.9rem;line-height:1.2;color:#fff}
 .nvo-forma small,.nvo-dato small{display:block;font-size:.74rem;color:#bbb;line-height:1.25}
 .nvo-forma-i{flex:none;width:32px;height:32px;border-radius:9px;display:flex;align-items:center;justify-content:center;font-size:1.05rem;font-weight:900}
-.fe{background:#14532D}.ft{background:#1E3A8A}.fc{background:#00D64F;color:#05230F}.fz{background:#6D1ED4;color:#fff}
+.fe{background:#14532D}.ft{background:#1E3A8A}.fc{background:#00D64F;color:#05230F}.fz{background:#6D1ED4;color:#fff}.fv{background:#008CFF;color:#fff}
 @media (max-width:360px){.nvo-pago .nvo-forma{gap:.35rem;padding:.35rem}.nvo-forma-i{width:26px;height:26px;border-radius:7px;font-size:.9rem}.nvo-forma b{font-size:.82rem}.nvo-forma small{font-size:.7rem}}
 .nvo-dato{flex:1 1 100%;display:flex;align-items:center;justify-content:space-between;gap:.6rem;padding:.5rem .5rem .5rem .75rem;background:#111;border-radius:10px}
 .nvo-pago .nvo-sin-datos{flex:1 1 100%}.nvo-sin-datos b{color:#fff}.nvo-sin-datos ol{margin:.3rem 0 0;padding-left:1.2rem}

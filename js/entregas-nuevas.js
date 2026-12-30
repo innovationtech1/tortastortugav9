@@ -682,7 +682,7 @@ function render(disp) {
     // Evitar reconstruir la lista si no cambió realmente (así no se cierra la foto abierta
     // ni parpadea la tarjeta con cada actualización de Firebase).
     var firma = visibles.map(function(p){
-        return p.id + '|' + (p.estado||'') + '|' + (p.total||'') + '|' + (p.repartidorId||'') + '|' + (p.fotoReferencia?'1':'0') + '|' + (p.pagoAvisado||'') + '|' + (p.estadoPago||'') + '|' + ((p.ubicacionCliente||{}).lat||'') + ((p.ubicacionCliente||{}).compartidaEn||'');
+        return p.id + '|' + (p.estado||'') + '|' + (p.total||'') + '|' + (p.repartidorId||'') + '|' + (p.fotoReferencia?'1':'0') + '|' + (p.pagoAvisado||'') + '|' + (p.estadoPago||'') + (p.metodoPago||'') + '|' + ((p.ubicacionCliente||{}).lat||'') + ((p.ubicacionCliente||{}).compartidaEn||'');
     }).join('~');
     firma += '#' + reps.map(x => x.id + x.nombre + x.n).join();
     if (firma === _firmaRenderAnterior) {
@@ -708,7 +708,7 @@ function render(disp) {
             TTUbi.chip(p) +
             _tarifaLinea(p) +
             _listaProductos(p) +
-            _fotoReferencia(p) + TTCobros.notaAviso(p) +
+            _fotoReferencia(p) + TTCobros.comoPaga(p) +
             ((p.horarioAgendado || p.horarioEntregaEtiqueta) ? '<div class="pn-linea" style="color:#FBB724;font-weight:700;">🕐 Agendado: ' + (p.horarioAgendado || p.horarioEntregaEtiqueta) + '</div>' : '') +
             '<div class="pn-linea" style="color:#888;">Orden #' + folio + '</div>' +
             (_fechaIngreso(p) ? '<div class="pn-linea" style="color:#888;font-size:.75rem;">🕐 Ingresó: ' + _fechaIngreso(p) + '</div>' : '') +

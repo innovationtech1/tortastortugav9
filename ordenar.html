@@ -795,7 +795,7 @@ async function cargarPanelCajero() {
     if (!turno && window._cajaDesde) { try { var desde = await window._cajaDesde(cs.id); cob = await window._cobrosTurno({ cajeroId: cs.id, cajeroNombre: cs.nombre, fondoInicial: 0, desde: desde.toISOString() }); } catch (e) { cob = null; } }
 
     renderResumenCajero(cs, turno, cob);
-    if (tab === 'ordenes') await cargarOrdenesCajero(cs);
+    if (tab === 'ordenes') await cargarOrdenesCajero(cs, turno ? (turno.desde || (turno.inicio && turno.inicio.seconds ? turno.inicio.seconds * 1000 : 0)) : (desde ? desde.getTime() : 0));
     if (tab === 'cortes') await cargarMisCortes(cs);
 }
 
@@ -810,7 +810,7 @@ function renderResumenCajero(cs, turno, cob) {
 
     var fondoInicial = turno ? (turno.fondoInicial || 0) : 0;
     var inicio       = turno && turno.inicio && turno.inicio.seconds ? new Date(turno.inicio.seconds * 1000) : null;
-    var color        = { 'Efectivo': '#25D366', 'Tarjeta': '#A78BFA', 'Cash App': '#00D632', 'Zelle': '#B388FF' };
+    var color        = { 'Efectivo': '#25D366', 'Tarjeta': '#A78BFA', 'Cash App': '#00D632', 'Zelle': '#B388FF', 'Venmo': '#4DB0FF' };
 
     r.innerHTML =
         (turno && !cob ? '<div style="font-size:.8rem;color:#F59E0B;margin-bottom:.6rem;">No se pudo leer lo cobrado. Revisa tu conexión.</div>' : '') +
@@ -1051,7 +1051,7 @@ function verCorte(i) {
     document.getElementById('corte-overlay').style.display = 'flex';
 }
 
-async function cargarOrdenesCajero(cs) {
+async function cargarOrdenesCajero(cs, desde) {
     var cont = document.getElementById('caj-ordenes-content');
     if (!cont) return;
     cont.innerHTML = '<div style="text-align:center;color:#888;padding:1rem;">Cargando órdenes...</div>';
@@ -1062,19 +1062,20 @@ async function cargarOrdenesCajero(cs) {
     }
 
     try {
-        var ordenes = await window._getOrdenesCajero(cs.id);
+        var ordenes = await window._getOrdenesCajero(cs.id, desde);
         if (!ordenes || ordenes.length === 0) {
             cont.innerHTML = '<div style="text-align:center;color:#555;padding:1.5rem;">Sin órdenes en este turno</div>';
             return;
         }
         cont.innerHTML = ordenes.map(function(p) {
-            var tot = parseFloat(p.total || 0);
-            var fecha = p.creado?.seconds ? new Date(p.creado.seconds*1000).toLocaleTimeString('es-MX',{hour:'2-digit',minute:'2-digit'}) : '';
-            return '<div style="background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);border-radius:10px;padding:.65rem .85rem;margin-bottom:.4rem;">' +
-                '<div style="display:flex;justify-content:space-between;align-items:center;">' +
-                '<div><div style="font-size:.82rem;font-weight:700;color:#fff;">' + (p.cliente || p.nombre || 'Cliente') + '</div>' +
-                '<div style="font-size:.7rem;color:#888;">' + fecha + ' · ' + (p.metodoPago || 'pendiente') + '</div></div>' +
-                '<div style="font-size:.9rem;font-weight:800;color:#25D366;">$' + tot.toFixed(2) + '</div>' +
+            var C = window.TTCobros, L = C.limpio, d = C.fecha({ creado: p.creado }) || C.fecha(p);
+            var fecha = d ? d.toLocaleDateString('es-MX', { day: 'numeric', month: 'short' }) + ', ' + d.toLocaleTimeString('es-MX', { hour: 'numeric', minute: '2-digit' }) : '';
+            var pago = C.estadoCorto(p).texto + (p.estadoPago === 'Pagado' && p.cobradoPor && !p._cobre ? ', cobró ' + p.cobradoPor : '');
+            return '<div class="caj-orden" style="background:rgba(255,255,255,.04);border:1px solid rgba(255,255,255,.08);border-radius:10px;padding:.7rem .85rem;margin-bottom:.4rem;">' +
+                '<div style="display:flex;justify-content:space-between;align-items:center;gap:.6rem;">' +
+                '<div style="min-width:0;"><div style="font-size:.95rem;font-weight:700;color:#fff;overflow-wrap:anywhere;">' + L(C.folio(p)) + ' ' + L(p.cliente || p.nombre || 'Cliente') + '</div>' +
+                '<div style="font-size:.82rem;color:#aaa;">' + L(fecha) + '</div><div style="font-size:.85rem;font-weight:700;color:' + (p.estadoPago === 'Pagado' ? '#6BF0A0' : '#FFD166') + ';">' + L(pago) + '</div></div>' +
+                '<div style="font-size:1rem;font-weight:800;color:#25D366;flex-shrink:0;">$' + C.monto(p).toFixed(2) + '</div>' +
                 '</div></div>';
         }).join('');
     } catch(e) {
@@ -2332,7 +2333,7 @@ html { -webkit-text-size-adjust: 100%; }
     </div>
 </div>
 
-<script type="module" src="js/app.js?v=1799700000"></script>
+<script type="module" src="js/app.js?v=1799800000"></script>
 <script>
 function editarItemCuenta(idx) {
     var cs = window._cuentasSys;
@@ -4621,11 +4622,11 @@ window.enviarTicketPOS = function() {
 };
 </script>
 <!-- NOVA toma la orden por voz y la mete en este mismo carrito. Sale para todos; en un aparato se apaga con ?nova=0 -->
-<script src="js/cobros.js?v=10" defer></script>
+<script src="js/cobros.js?v=11" defer></script>
 <script src="js/comprobante-img.js?v=1" defer></script>
 <script src="js/comprobante-wa.js?v=2" defer></script>
-<script src="js/nova-ayuda.js?v=5" defer></script>
+<script src="js/nova-ayuda.js?v=6" defer></script>
 <script src="js/camara.js?v=1" defer></script>
-<script src="js/nova-ordenar.js?v=30" defer></script>
+<script src="js/nova-ordenar.js?v=32" defer></script>
 </body>
 </html>

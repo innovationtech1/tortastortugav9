@@ -90,6 +90,13 @@
     catch (e) { boton.disabled = false; avisar('No se pudo avisar. Revisa tu conexión e intenta otra vez.'); }
   }
   // Lo que Cocina y quien entrega necesitan saber de un vistazo.
+  // Lo que el cliente escogió al pedir, en amarillo: con qué dijo que va a pagar o que ya pagó. Ya cobrada, no hace falta.
+  function comoPaga(p, botones) {
+    if (p.estadoPago === 'Pagado' || p.esSolicitudUnidad) return '';
+    if (avisado(p)) return notaAviso(p, botones);
+    var m = metodo(p), sabe = ICONOS[m];
+    return '<div class="tt-como-paga" style="margin:.5rem 0;padding:.6rem .75rem;border-radius:10px;font-size:.95rem;font-weight:700;line-height:1.35;text-align:left;' + (sabe ? 'background:#3A2E10;color:#FFD166;' : 'background:rgba(255,255,255,.06);color:#ccc;') + '">' + (sabe ? 'El cliente dijo que va a pagar con ' + limpio(m) : 'El cliente no ha dicho cómo va a pagar') + '</div>';
+  }
   function estadoCorto(p) {
     var m = p.metodoPagoReal || p.metodoPago ? ' con ' + metodo(p) : '';
     if (p.estadoPago === 'Pagado') return { clase: 'pagada', texto: 'Pagada' + m };
@@ -127,5 +134,5 @@
     var gas = gastos(t); c -= dev.c + Math.round(gas.total * 100);
     return { mios: r, otros: o, efectivo: ef, esperado: Math.round(((Number(t.fondoInicial) || 0) * 100) + c) / 100, devuelto: { n: dev.n, total: dev.c / 100 }, gastos: gas };
   }
-  window.TTCobros = { miId: miId, gastos: gastos, turno: turno, estadoCorto: estadoCorto, chapaPago: chapaPago, preguntaEntrega: preguntaEntrega, avisado: avisado, textoAviso: textoAviso, notaAviso: notaAviso, buscaPago: buscaPago, siLlego: siLlego, noLlego: noLlego, hora: hora, ICONOS: ICONOS, monto: monto, metodo: metodo, fecha: fecha, cobrada: cobrada, esPrueba: esPrueba, folio: folio, juntar: juntar, resumen: resumen, limpio: limpio, icono: function (m) { return ICONOS[m] || '💰'; } };
+  window.TTCobros = { miId: miId, gastos: gastos, turno: turno, estadoCorto: estadoCorto, chapaPago: chapaPago, preguntaEntrega: preguntaEntrega, avisado: avisado, textoAviso: textoAviso, notaAviso: notaAviso, comoPaga: comoPaga, buscaPago: buscaPago, siLlego: siLlego, noLlego: noLlego, hora: hora, ICONOS: ICONOS, monto: monto, metodo: metodo, fecha: fecha, cobrada: cobrada, esPrueba: esPrueba, folio: folio, juntar: juntar, resumen: resumen, limpio: limpio, icono: function (m) { return ICONOS[m] || '💰'; } };
 })();

@@ -1992,20 +1992,14 @@ window._registrarCobro = async function(turnoId, metodo, monto) {
     });
 };
 
-// Obtener órdenes del cajero de hoy
-// Sin where ni orderBy — todo se filtra en JS para evitar índices compuestos
-window._getOrdenesCajero = async function(cajeroId) {
-    const hoy = new Date();
-    hoy.setHours(0, 0, 0, 0);
-    // Solo traer pedidos — sin filtros de Firestore
-    const snap = await getDocs(collection(db, 'pedidos'));
-    return snap.docs
-        .map(d => ({ id: d.id, ...d.data() }))
-        .filter(p => {
-            const ts = p.creado?.seconds ? new Date(p.creado.seconds * 1000) : null;
-            return ts && ts >= hoy && p.cajeroId === cajeroId;
-        })
-        .sort((a, b) => (b.creado?.seconds || 0) - (a.creado?.seconds || 0));
+// Las órdenes de este empleado en su turno: las que tomó y las que cobró (en cualquier pantalla), no solo las de hoy.
+window._getOrdenesCajero = async function(cajeroId, desde) {
+    const leer = async c => { const l = []; (await getDocs(collection(db, c))).forEach(d => l.push({ id: d.id, ...d.data() })); return l; };
+    const C = window.TTCobros, ini = desde ? +new Date(desde) : new Date().setHours(0, 0, 0, 0), t = v => +(C.fecha({ cobradoEn: v }) || 0);
+    return C.juntar(await leer('pedidos'), await leer('ventas'))
+        .map(p => ({ ...p, _cobre: p.estadoPago === 'Pagado' && p.cobradoPorId === cajeroId && t(p.cobradoEn) >= ini, _t: Math.max(t(p.creado), p.cobradoPorId === cajeroId ? t(p.cobradoEn) : 0) }))
+        .filter(p => p._cobre || (p.cajeroId === cajeroId && t(p.creado) >= ini))
+        .sort((a, b) => b._t - a._t);
 };
 
 
