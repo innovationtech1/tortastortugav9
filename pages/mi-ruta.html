@@ -210,6 +210,7 @@
     background:transparent; border:1px solid rgba(255,255,255,.12); color:#888;
     font-family:inherit; font-size:.78rem; cursor:pointer;
   }
+  .fa-dijo { border-color: #FFD166 !important; color: #FFD166 !important; background: #3A2E10 !important; } .fa-camino { padding: .7rem; border-radius: 12px; background: #0F3D22; color: #6BF0A0; font-weight: 700; text-align: center; margin: .5rem 0; }
   /* ── Entregas: nuevas y mapa arriba, repartidores abajo ── */
   .ruta-header { position: static !important; }
   html, body { overflow-x: clip !important; overflow-y: visible !important; height: auto !important; }
@@ -366,7 +367,7 @@ html { -webkit-text-size-adjust: 100%; }
 
 <script src="../js/tt-alert.js"></script>
 <script src="../js/estados.js?v=1788145000"></script>
-<script src="../js/cobros.js?v=10"></script>
+<script src="../js/cobros.js?v=11"></script>
 <script src="../js/ubicacion-cliente.js?v=1"></script>
 <script src="../js/comprobante-img.js?v=1"></script>
 <script src="../js/comprobante-wa.js?v=2"></script>
@@ -678,14 +679,15 @@ function _tarjetaFase(p, folio, dir, items, pago) {
     let cuerpo;
     if (fase === 'ir') cuerpo =
         (dir || mapa ? '<div class="fa-dir pc-dir">' + (mapa ? '<a href="' + L(mapa) + '" target="_blank" rel="noopener noreferrer" data-punto="' + Number(u.lat) + ',' + Number(u.lng) + '">' : '') + L(dir || 'Ver ubicación en el mapa') + (mapa ? '</a>' : '') + '</div>' : '<div class="fa-dir">Sin dirección todavía</div>') +
-        '<div class="fa-chica tt-ubi">' + [gps ? 'El cliente mandó su ubicación' : dir ? 'Dirección dictada, sin GPS' : '', millas].filter(Boolean).join(' · ') + '</div>' + productos + TTCobros.notaAviso(p, true) +
+        '<div class="fa-chica tt-ubi">' + [gps ? 'El cliente mandó su ubicación' : dir ? 'Dirección dictada, sin GPS' : '', millas].filter(Boolean).join(' · ') + '</div>' + productos + TTCobros.comoPaga(p, true) +
         (mapa ? '<a class="fa-b fa-si" href="' + L(mapa) + '" target="_blank" rel="noopener noreferrer" onclick="rutaSalir(\'' + id + '\')">Cómo llegar</a>' : pedir) +
+        (TTEstados.estaEnCamino(p.estado) ? '<div class="fa-camino">Vas en camino. El cliente ya lo ve.</div>' : boton('Voy en camino', 'rutaEnCamino')) +
         '<div class="fa-dos">' + llamar + boton('Ya llegué', 'rutaLlegue') + '</div>';
     else if (fase === 'cobrar') cuerpo = p.esSolicitudUnidad
         ? '<div class="fa-dir">Todavía no pide</div>' + boton('Tomar la orden', 'tomarOrdenPorCliente', 'fa-si') + llamar
         : _cobrandoId === p.id
-        ? productos + '<div class="fa-dir">¿Con qué te pagó ' + m + '?</div><div class="fa-dos">' + ['Efectivo', 'Tarjeta', 'Zelle', 'Cash App', 'Venmo'].map(x => '<button type="button" class="fa-b" onclick="rutaCobrar(\'' + id + '\',\'' + x + '\',this)">' + x + '</button>').join('') + boton('Regresar', 'rutaNoCobrar', 'fa-no') + '</div>'
-        : '<div class="fa-dir">' + (p.metodoPago && !/cocina|pendiente/i.test(p.metodoPago) ? 'Va a pagar con ' + L(TTCobros.metodo(p)) : 'Falta cobrar') + '</div>' + productos + TTCobros.notaAviso(p, true) + boton('Cobrar ' + m, 'rutaVerCobro', 'fa-si') + llamar;
+        ? productos + TTCobros.comoPaga(p, true) + '<div class="fa-dir">¿Con qué te pagó ' + m + '?</div><div class="fa-dos">' + ['Efectivo', 'Tarjeta', 'Zelle', 'Cash App', 'Venmo'].map(x => '<button type="button" class="fa-b' + (TTCobros.metodo(p) === x ? ' fa-dijo' : '') + '" onclick="rutaCobrar(\'' + id + '\',\'' + x + '\',this)">' + x + '</button>').join('') + boton('Regresar', 'rutaNoCobrar', 'fa-no') + '</div>'
+        : productos + TTCobros.comoPaga(p, true) + boton('Cobrar ' + m, 'rutaVerCobro', 'fa-si') + llamar;
     else cuerpo = productos + boton('Entregada', 'marcarEntregadoDirecto', 'fa-ok') + boton(p.comprobanteWA ? 'Volver a mandar comprobante' : 'Mandar comprobante', 'enviarTicketWA');
     const foto = /^data:image\/[a-z]+;base64,[\w+\/=]*$/.test(p.fotoReferencia || '') ? '<button type="button" class="fa-b" onclick="_toggleFotoRuta(\'' + id + '\')"><span id="fotor-txt-' + id + '">Ver foto de la entrada</span></button><div id="fotor-cont-' + id + '" style="display:none;"><img src="' + p.fotoReferencia + '" alt="Foto de la entrada del cliente" style="width:100%;border-radius:10px;"></div>' : '';
     return '<div class="pedido-card fa fa-' + fase + '">' +
@@ -693,7 +695,7 @@ function _tarjetaFase(p, folio, dir, items, pago) {
         '<div class="fa-top"><div class="pc-cliente">' + L(p.cliente || p.nombre || 'Cliente') + '</div><div class="fa-total' + (pagada ? ' fa-pagada' : '') + '">' + (pagada ? 'Pagada' : L(m)) + '</div></div>' + cuerpo +
         '<details class="fa-det"' + (_detAbiertos[p.id] ? ' open' : '') + ' ontoggle="rutaDetalle(\'' + id + '\',this.open)"><summary>Ver detalles</summary>' +
             fila('Orden', '#' + folio) + fila('Entró', _fechaIngreso(p)) + fila('Entrega', p.horarioEntregaEtiqueta) + fila('Teléfono', p.telefono) + fila('Dirección', dir) + fila('Zona', p.zonaEntregaNombre) + fila('Pago', pagada ? 'Pagada con ' + TTCobros.metodo(p) : 'Por pagar') + fila('Estado', p.estado || 'Pendiente') + fila('Repartidor', p.repartidorNombre) +
-            '<div class="fa-mas">' + foto + (fase === 'ir' && !TTEstados.estaEnCamino(p.estado) ? boton('Avisar que voy en camino', 'rutaEnCamino') : '') + (fase !== 'ir' ? boton('Todavía no llego', 'rutaNoLlego') : '') + (mapa ? boton('Ver el mapa', 'abrirEntrega') : '') + (!gps && mapa ? pedir : '') + boton('Cambiar repartidor', 'rutaCambiarRep') + (fase !== 'entregar' && tel ? boton(pagada ? 'Mandar comprobante' : 'Mandar ticket por WhatsApp', 'enviarTicketWA') : '') + '</div>' +
+            '<div class="fa-mas">' + foto + (fase !== 'ir' ? boton('Todavía no llego', 'rutaNoLlego') : '') + (mapa ? boton('Ver el mapa', 'abrirEntrega') : '') + (!gps && mapa ? pedir : '') + boton('Cambiar repartidor', 'rutaCambiarRep') + (fase !== 'entregar' && tel ? boton(pagada ? 'Mandar comprobante' : 'Mandar ticket por WhatsApp', 'enviarTicketWA') : '') + '</div>' +
         '</details></div>';
 }
 const _pinta = () => render(_filtrarPedidosRuta(window._todosPedidosRuta || []));
@@ -707,7 +709,12 @@ const _enCamino = () => ({ estado: TTEstados.ESTADOS.EN_CAMINO.etiqueta, 'tiempo
 window.rutaDetalle = (id, abierto) => { _detAbiertos[id] = abierto; };
 // Al salir con la orden ya lista, al cliente le aparece «En camino». Si cocina no la ha terminado, no.
 window.rutaSalir = id => { const p = _buscaRuta(id); if (p && TTEstados.estaListo(p.estado)) _cambia(id, _enCamino()); };
-window.rutaEnCamino = (id, b) => _cambia(id, _enCamino(), b);
+// Si cocina no la ha terminado, primero pregunta: al marcarla en camino se quita de la pantalla de Cocina.
+window.rutaEnCamino = async (id, b) => {
+    const p = _buscaRuta(id); if (!p) return;
+    if (TTEstados.enColaCocina(p.estado)) { const q = 'Cocina todavía no la marca lista. Si sigues, se quita de Cocina. ¿Ya la llevas contigo?'; if (!(window.ttConfirm ? await window.ttConfirm(q) : confirm(q))) return; }
+    return _cambia(id, _enCamino(), b);
+};
 window.rutaLlegue = (id, b) => { const p = _buscaRuta(id); return _cambia(id, { ...(p && TTEstados.estaListo(p.estado) ? _enCamino() : {}), 'tiempos.llego': Date.now() }, b); };
 window.rutaNoLlego = (id, b) => _cambia(id, { 'tiempos.llego': null }, b);
 window.rutaVerCobro = id => { _cobrandoId = id; _pinta(); };
@@ -1255,7 +1262,7 @@ window.marcarEntregado = async function() {
 </script>
 <script src="../js/salir.js?v=1"></script>
 <script src="../js/perfil-barra.js?v=1799700000"></script>
-<script type="module" src="../js/entregas-nuevas.js?v=1"></script>
+<script type="module" src="../js/entregas-nuevas.js?v=2"></script>
 <script type="module" src="../js/contador-disponibles.js?v=1799300000"></script>
 
 <!-- Modal asignar repartidor -->

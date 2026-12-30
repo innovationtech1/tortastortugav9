@@ -2,12 +2,6 @@
 <html lang="es">
 <head>
 <script src="js/sesion.js?v=1"></script>
-<script>
-// La primera pantalla del cliente es NOVA. El inicio de siempre queda en index.html?inicio=1, y quien ya entró como
-// empleado también lo ve.
-(function(){ var l=function(k){ try { return sessionStorage.getItem(k)||localStorage.getItem(k); } catch(e){ return null; } };
-  if (!/[?&]inicio=1/.test(location.search) && !l('tt_emp_id') && !l('tt_cajero_nombre')) location.replace('ordenar.html?con=nova'); })();
-</script>
     <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
     <meta http-equiv="Pragma" content="no-cache">
     <meta http-equiv="Expires" content="0">
@@ -265,7 +259,7 @@ html { -webkit-text-size-adjust: 100%; }
             <p style="color: var(--primary); font-weight: bold; margin-bottom: 10px;">San Antonio Area - We Cater! Schedule your order at least 60 minutes in advance.</p>
             <p style="color: var(--text-muted); font-size: 0.9rem;">$30 Minimum purchase for schedule an order w/ $5 delivery fee OR $60 free delivery.</p>
             <p class="pie-lema" style="margin: 14px 0 4px; font-weight: 700;" data-i18n="hero.lema">Te llevamos la torta hasta las puertas de tu casa.</p>
-            <p class="pie-redes" style="color: var(--text-muted); font-size: 0.95rem;"><span data-i18n="pie.facebook">Búscanos en Facebook como</span> <strong style="color:#fff;">Tortas Tortuga</strong></p>
+            <p class="pie-redes"><a class="pie-fb" href="https://www.facebook.com/TortasTortugaDelivery/" target="_blank" rel="noopener noreferrer" style="display:inline-flex;align-items:center;gap:.6rem;min-height:48px;padding:0 1.2rem;border-radius:12px;background:#1877F2;color:#fff;font-weight:700;text-decoration:none;"><span data-i18n="pie.facebook">Síguenos en Facebook</span></a></p>
             <div style="margin-top: 20px;">
                 <a href="ordenar.html?con=nova" class="cta-button" data-i18n="hero.ordenar">Ordenar</a>
             </div>
@@ -400,7 +394,7 @@ window.cerrarMenu = function() {
 // Cerrar con tecla Escape
 document.addEventListener('keydown', function(e){ if (e.key === 'Escape') cerrarMenu(); });
 </script>
-<script src="js/idioma.js?v=1799300000"></script>
+<script src="js/idioma.js?v=1799700000"></script>
 
 <script>
 /* Si hay sesión activa, la barra compartida (perfil-barra.js?v=1787439078) ya da toda la

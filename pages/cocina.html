@@ -280,7 +280,7 @@ html { -webkit-text-size-adjust: 100%; }
 </div>
 
 <script src="../js/estados.js?v=1788145000"></script>
-<script src="../js/cobros.js?v=10"></script>
+<script src="../js/cobros.js?v=11"></script>
 <script type="module">
 import { db } from '../js/firebase-config.js';
 import {
@@ -685,15 +685,15 @@ function renderCard(p) {
     </div>`;
 }
 
+// Lo de hoy, y también lo que entró antes de las 12 de la noche y nadie ha terminado: al cambiar el día no desaparece.
+function _deEsteTurno(p) {
+    const ts = p.creado?.seconds ? p.creado.seconds * 1000 : 0;
+    return !ts || ts >= new Date().setHours(0, 0, 0, 0) || (TTEstados.enColaCocina(p.estado) && ts > Date.now() - 18 * 3600000);
+}
+
 /* ── Render grid ─────────────────────────────────────────────── */
 function renderGrid() {
-    const hoy = new Date(); hoy.setHours(0,0,0,0);
-    const hoyFin = new Date(); hoyFin.setHours(23,59,59,999);
-
-    let pedidos = todos.filter(p => {
-        const ts = p.creado?.seconds ? new Date(p.creado.seconds*1000) : null;
-        return !ts || (ts >= hoy && ts <= hoyFin);
-    });
+    let pedidos = todos.filter(_deEsteTurno);
 
     if (tabActual === 'activas') {
         pedidos = pedidos.filter(p => TTEstados.enColaCocina(p.estado));
@@ -720,10 +720,7 @@ function renderGrid() {
     }
 
     // Contadores totales hoy
-    const todosHoy = todos.filter(p => {
-        const ts = p.creado?.seconds ? new Date(p.creado.seconds*1000) : null;
-        return !ts || (ts >= hoy && ts <= hoyFin);
-    });
+    const todosHoy = todos.filter(_deEsteTurno);
     document.getElementById('cnt-n').textContent = todosHoy.filter(p=>TTEstados.es(p.estado,'NUEVO')).length;
     document.getElementById('cnt-p').textContent = todosHoy.filter(p=>TTEstados.es(p.estado,'EN_COCINA')).length;
     document.getElementById('cnt-l').textContent = todosHoy.filter(p=>TTEstados.es(p.estado,'LISTO')).length;
@@ -1014,11 +1011,7 @@ function iniciarKDS(){
     // empleado + las que aceptó en Pedidos Disponibles). El gerente ve todas.
     todos = (window._ultimaDataCruda || []).filter(_esMiOrden).filter(_pasaFiltroEmpleado);
 
-    const hoy = new Date(); hoy.setHours(0,0,0,0);
-    const nuevas = todos.filter(p => {
-        const ts = p.creado?.seconds ? new Date(p.creado.seconds*1000) : null;
-        return ts && ts >= hoy && TTEstados.es(p.estado,'NUEVO');
-    }).length;
+    const nuevas = todos.filter(p => _deEsteTurno(p) && TTEstados.es(p.estado,'NUEVO')).length;
 
     // En la PRIMERA carga solo fijamos la línea base, sin sonar la campana
     // (si no, sonaría por las órdenes que ya estaban al abrir la pantalla).

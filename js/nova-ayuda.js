@@ -15,14 +15,14 @@
     ['e', /\b(?:corte|cerrar\s+(?:la\s+caja|el\s+turno|turno|caja)|cierro\s+(?:la\s+caja|el\s+turno|turno|caja))\b/, 'Toca «Mi caja» y «Hacer Corte de Caja». Cuenta el efectivo, escríbelo y toca «Comparar»: te dice si cuadra, sobra o falta. Si se te olvidó contarlo, ábrelo después en «Mis cortes».'],
     // ── Equipo: cobros ──
     ['e', /\b(?:cancel\w+|devolver|devuelvo|devolucion|regres\w+\s+(?:el|su)\s+dinero|reembols\w+|anular|anulo)\b/, 'En «Mis Pedidos», en la tarjeta de la orden, toca «Cancelar orden». En Admin está en «Más». Pide el motivo y el número y PIN del gerente. Si ya estaba pagada, la app anota la devolución, pero el dinero lo regresas tú.'],
-    ['e', /^(?=.*\b(?:cash\s?app|zelle|pag(?:o|os|aron)|dinero)\b)(?=.*\b(?:lleg\w+|confirm\w+|valid\w+|avis\w+|revis\w+)\b)/, 'Toca «Pagos». Ahí sale quién dice que ya pagó, cuánto buscar y con qué número de orden. Revisa tu Cash App o Zelle. Si está el dinero, toca «Sí llegó»; si no, «No ha llegado» y al cliente se le avisa.'],
+    ['e', /^(?=.*\b(?:cash\s?app|zelle|venmo|pag(?:o|os|aron)|dinero)\b)(?=.*\b(?:lleg\w+|confirm\w+|valid\w+|avis\w+|revis\w+)\b)/, 'Toca «Pagos». Ahí sale quién dice que ya pagó, cuánto buscar y con qué número de orden. Revisa tu Cash App, Zelle o Venmo. Si está el dinero, toca «Sí llegó»; si no, «No ha llegado» y al cliente se le avisa.'],
     ['e', /\bcomprobantes?\b|\brecibos?\b|\btickets?\b/, 'Sale solo cuando la orden queda pagada. Para mandarlo otra vez, en «Mis Pedidos» toca «Comprobante por WhatsApp» en la tarjeta de la orden. Hace falta el teléfono del cliente.'],
     ['e', /\bpropinas?\b/, 'NOVA se la ofrece al cliente antes de pagar: 10, 15 o 20 por ciento, o sin propina. En el corte sale aparte de la venta.'],
     ['e', /\bdescuentos?\b/, 'En el carrito toca «Descuento» antes de mandar la orden. El gerente también puede en Admin: en la orden, «Más» y «Aplicar descuento».'],
     ['e', /\b(?:cobr\w+|editar\s+(?:el\s+)?cobro|metodo\s+de\s+pago)\b/, 'En «Mis Pedidos» toca «Cobrar» en la tarjeta de la orden y escoge cómo pagó. Si es a domicilio, el repartidor también puede cobrar en «Entregas».'],
     // ── Equipo: cocina y entregas ──
     ['e', /\b(?:asign\w+|acept\w+|tom\w+)\b.*\b(?:repartidor|domicilio|entrega|envio)\b|\brepartidor(?:es)?\b/, 'Las órdenes a domicilio nuevas salen hasta arriba en «Entregas». El repartidor toca «Yo la llevo», o el gerente toca el nombre de quien la va a llevar. La orden pasa sola a la columna de esa persona.'],
-    ['e', /\ben\s+camino\b|\b(?:llegar|direccion|mapa|navegar)\b/, 'En «Entregas», la tarjeta va por pasos. Primero toca «Cómo llegar»: abre el mapa y, si la orden ya está lista, al cliente le sale «En camino». Cuando llegues toca «Ya llegué», y sigue cobrar.'],
+    ['e', /\ben\s+camino\b|\b(?:llegar|direccion|mapa|navegar)\b/, 'En «Entregas», la tarjeta va por pasos. Primero toca «Cómo llegar»: abre el mapa y, si la orden ya está lista, al cliente le sale «En camino»; también lo avisas con «Voy en camino». Cuando llegues toca «Ya llegué», y sigue cobrar.'],
     ['e', /\bentreg\w+\b/, 'Si es a domicilio, en «Entregas» toca «Ya llegué», luego «Cobrar» y al final «Entregada». Las demás, en Cocina: primero «Lista» y después «Entregada». Si falta cobrarla, la app te avisa antes.'],
     ['e', /\b(?:list[ao]s?|preparar|preparacion|cocina)\b/, 'Las órdenes nuevas llegan solas a Cocina. Ahí tocas preparar y luego «Lista», y el cliente lo ve al momento en su teléfono. La tarjeta dice si ya está pagada.'],
     // ── Equipo: cuentas, menú y números ──
@@ -37,6 +37,7 @@
     ['c', /\bpropinas?\b/, 'Es opcional. Antes de pagar te pregunto si quieres dejar 10, 15 o 20 por ciento, o nada. Es para el equipo, y si cambias de idea dime «quita la propina».'],
     ['c', /\b(?:va|sigo|seguir|rastre\w+|esta|cuanto\s+falta|estado)\b.*\b(?:mi\s+)?(?:orden|pedido)\b/, 'Aquí mismo la ves cambiar: recibida, en preparación, lista y entregada. Si cerraste la pantalla, toca «Órdenes tomadas».'],
     ['c', /\b(?:pago|pagar)\b.*\bcash\s?app\b|\bcash\s?app\b/, 'Al mandar tu orden escoge Cash App. Te doy la cuenta y el total exacto. Mándalo, pon tu número de orden en la nota y toca «Ya envié el pago». Queda pagada cuando el personal lo confirma.'],
+    ['c', /\bvenmo\b/, 'Al mandar tu orden escoge Venmo. Te doy la cuenta y el total exacto. Mándalo y toca «Ya envié el pago». Queda pagada cuando el personal lo confirma.'],
     ['c', /\bzelle\b/, 'Al mandar tu orden escoge Zelle. Te doy el teléfono y el total exacto. Mándalo y toca «Ya envié el pago». Queda pagada cuando el personal lo confirma.'],
     ['c', /\b(?:comprobantes?|recibos?|tickets?)\b/, 'Sale aquí en cuanto el personal confirma tu pago, y lo puedes guardar o compartir. Si cerraste la pantalla, toca «Órdenes tomadas».'],
     ['c', /\b(?:instal\w+|descarg\w+|bajar)\b.*\bapp\b/, 'No hace falta descargarla. En el menú de tu navegador escoge «Agregar a la pantalla de inicio» y te queda como una app.'],
