@@ -1956,6 +1956,12 @@ window._turnoAbierto = async function(cajeroId) {
     const l = []; (await getDocs(collection(db, 'turnos_caja'))).forEach(d => l.push({ id: d.id, ...d.data() }));
     return l.filter(t => t.cajeroId === cajeroId && t.estado === 'activo' && t.inicio && Date.now() - t.inicio.seconds * 1000 < 16 * 3600000).sort((a, b) => (b.inicio.seconds || 0) - (a.inicio.seconds || 0))[0] || null;
 };
+// Desde cuándo falta contar lo que cobró sin tener turno abierto: su último corte (de esta semana), o hoy a las 12 de la noche.
+window._cajaDesde = async function(cajeroId) {
+    const fines = []; (await getDocs(collection(db, 'turnos_caja'))).forEach(d => { const t = d.data(); if (t.cajeroId === cajeroId && t.estado === 'cerrado' && t.fin && t.fin.seconds) fines.push(t.fin.seconds * 1000); });
+    const ultimo = Math.max(0, ...fines), hoy = new Date().setHours(0, 0, 0, 0);
+    return new Date(ultimo > Date.now() - 7 * 86400000 ? ultimo : hoy);
+};
 // Los cortes ya cerrados de este empleado, del más nuevo al más viejo.
 window._misCortes = async function(cajeroId) {
     const l = []; (await getDocs(collection(db, 'turnos_caja'))).forEach(d => l.push({ id: d.id, ...d.data() }));
