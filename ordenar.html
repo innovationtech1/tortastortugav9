@@ -783,12 +783,16 @@ async function cargarPanelCajero() {
     var turno   = null;
     if (turnoId && window._getTurnoCaja) {
         turno = await window._getTurnoCaja(turnoId);
+        // El guardado en este aparato puede ser un turno ya cerrado, o el de otro empleado.
+        if (turno && (turno.estado === 'cerrado' || (turno.cajeroId && turno.cajeroId !== cs.id))) { turno = null; sessionStorage.removeItem('tt_turno_caja_id'); }
     }
     if (!turno && window._turnoAbierto) {
         try { turno = await window._turnoAbierto(cs.id); if (turno) sessionStorage.setItem('tt_turno_caja_id', turno.id); } catch (e) {}
     }
     var cob = null;
     if (turno && window._cobrosTurno) { try { cob = await window._cobrosTurno(turno); } catch (e) { console.warn('Cobros del turno:', e); } }
+    // Sin turno abierto también se ve lo que ya cobró; al iniciar el turno entra en su corte.
+    if (!turno && window._cajaDesde) { try { var desde = await window._cajaDesde(cs.id); cob = await window._cobrosTurno({ cajeroId: cs.id, cajeroNombre: cs.nombre, fondoInicial: 0, desde: desde.toISOString() }); } catch (e) { cob = null; } }
 
     renderResumenCajero(cs, turno, cob);
     if (tab === 'ordenes') await cargarOrdenesCajero(cs);
@@ -810,6 +814,7 @@ function renderResumenCajero(cs, turno, cob) {
 
     r.innerHTML =
         (turno && !cob ? '<div style="font-size:.8rem;color:#F59E0B;margin-bottom:.6rem;">No se pudo leer lo cobrado. Revisa tu conexión.</div>' : '') +
+        (!turno && cob && cob.mios.n ? '<div class="caj-sin-turno" style="font-size:.88rem;line-height:1.45;color:#FFD166;background:#3A2E10;border-radius:10px;padding:.7rem .8rem;margin-bottom:.7rem;">No has iniciado turno. Esto es lo que ya cobraste. Al iniciar tu turno, entra en tu corte.</div>' : '') +
         '<div style="display:grid;grid-template-columns:1fr 1fr;gap:.6rem;margin-bottom:.85rem;">' +
             statCard('💵', 'Fondo inicial', '$' + fondoInicial.toFixed(2), '#25D366') +
             statCard('🧾', 'Órdenes cobradas', cob ? cob.mios.n : 0, '#3B82F6') +
@@ -918,6 +923,11 @@ async function confirmarFondo() {
             inicio:        new Date(),
             estado:        'activo'
         };
+        // Lo que cobró antes de iniciar el turno y no está en ningún corte.
+        try {
+            var desde = await window._cajaDesde(cs.id), antes = await window._cobrosTurno({ cajeroId: cs.id, cajeroNombre: cs.nombre, fondoInicial: 0, desde: desde.toISOString() });
+            if (antes.mios.n || antes.devuelto.n) turnoData.desde = desde.toISOString();
+        } catch (e) { console.warn('Cobros antes del turno:', e); }
 
         if (window._crearTurnoCaja) {
             var id = await window._crearTurnoCaja(turnoData);
@@ -2322,7 +2332,7 @@ html { -webkit-text-size-adjust: 100%; }
     </div>
 </div>
 
-<script type="module" src="js/app.js?v=1799500000"></script>
+<script type="module" src="js/app.js?v=1799600000"></script>
 <script>
 function editarItemCuenta(idx) {
     var cs = window._cuentasSys;
@@ -4611,7 +4621,7 @@ window.enviarTicketPOS = function() {
 };
 </script>
 <!-- NOVA toma la orden por voz y la mete en este mismo carrito. Sale para todos; en un aparato se apaga con ?nova=0 -->
-<script src="js/cobros.js?v=9" defer></script>
+<script src="js/cobros.js?v=10" defer></script>
 <script src="js/comprobante-img.js?v=1" defer></script>
 <script src="js/comprobante-wa.js?v=2" defer></script>
 <script src="js/nova-ayuda.js?v=3" defer></script>

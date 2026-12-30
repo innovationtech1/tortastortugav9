@@ -115,7 +115,7 @@
     return { lista: l, total: Math.round(l.reduce(function (s, x) { return s + x.monto * 100; }, 0)) / 100 };
   }
   function turno(t, pedidos, ventas, hasta) {
-    var ini = aFecha(t.inicio), fin = hasta || aFecha(t.fin) || new Date(), yo = String(t.cajeroNombre || '').trim().toLowerCase();
+    var ini = aFecha(t.desde) || aFecha(t.inicio), fin = hasta || aFecha(t.fin) || new Date(), yo = String(t.cajeroNombre || '').trim().toLowerCase();
     var dentro = function (v) { var f = aFecha(v); return !!(f && ini && f >= ini && f <= fin); }, todos = juntar(pedidos, ventas);
     var fuera = function (p) { if (!/cancel/i.test(String(p.estado || ''))) return false; var f = aFecha(p.canceladoEn); return !(f && f > fin); };
     var l = todos.filter(function (p) { return p.estadoPago === 'Pagado' && dentro(p.cobradoEn); });
