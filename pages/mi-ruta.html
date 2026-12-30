@@ -129,6 +129,10 @@
     background:linear-gradient(135deg,#25D366,#1DA851); color:#fff;
     font-family:inherit; font-size:1rem; font-weight:800; cursor:pointer;
   }
+  .pc-cerrada { opacity: 1 !important; }
+  .pc-reg { display: flex; justify-content: space-between; gap: 1rem; font-size: .9rem; padding: .3rem 0; color: #ccc; border-top: 1px solid rgba(255,255,255,.07); }
+  .pc-reg span:first-child { color: #999; flex-shrink: 0; } .pc-reg span:last-child { text-align: right; overflow-wrap: anywhere; min-width: 0; }
+  .pc-sello { margin-top: .6rem; text-align: center; color: #25D366; font-weight: 800; font-size: 1rem; }
 </style>
 
 <style id="ios-compat">
@@ -553,6 +557,23 @@ function metodoPagoInfo(p) {
     return { txt:'✅ Pagado', clase:'pago-digital' };
 }
 
+// Una orden entregada ya no se toca: queda a la vista, como registro. La única excepción es una que se entregó sin
+// cobrar (de antes): esa todavía se puede cobrar.
+function _yaEntregada(p) { return !!p && (p.entregado === true || TTEstados.estaEntregado(p.estado)); }
+function _cerrada(p) { return _yaEntregada(p) && p.estadoPago === 'Pagado'; }
+function _buscaRuta(id) { return (window._todosPedidosRuta || []).find(x => x.id === id) || _pedidosActuales.find(x => x.id === id); }
+function _tarjetaCerrada(p, folio, dir, items, pago) {
+    const L = TTCobros.limpio, h = v => { const t = TTCobros.hora(v); return t ? ', ' + t : ''; }, t = p.tiempos || {};
+    const fila = (a, b) => b ? '<div class="pc-reg"><span>' + a + '</span><span>' + L(b) + '</span></div>' : '';
+    return '<div class="pedido-card entregado pc-cerrada">' +
+        '<div class="pc-top"><div><div class="pc-cliente">' + L(p.cliente || p.nombre || 'Cliente') + '</div><div class="pc-folio">Orden #' + L(folio) + (_fechaIngreso(p) ? ' · ' + _fechaIngreso(p) : '') + '</div></div><div class="pc-total">' + L(p.total || '') + '</div></div>' +
+        fila('Teléfono', p.telefono) + fila('Dirección', dir) + fila('Orden', items.join(', ')) + fila('Repartidor', p.repartidorNombre) +
+        fila('Pago', p.estadoPago === 'Pagado' ? TTCobros.metodo(p) + (p.cobradoPor ? ', cobró ' + p.cobradoPor : '') + h(p.cobradoEn) : 'Falta cobrar') +
+        '<div class="pc-sello">Entregada' + h(t.entregada) + '</div>' +
+        (_cerrada(p) ? '' : '<button class="btn-maps" style="width:100%;margin-top:.6rem;border:none;cursor:pointer;" onclick="abrirEntrega(\'' + p.id + '\')">Cobrar</button>') +
+    '</div>';
+}
+
 function render(pedidos) {
     const cont = document.getElementById('lista-ruta');
     const resumen = document.getElementById('resumen');
@@ -600,6 +621,7 @@ function render(pedidos) {
             itemsTxt = (typeof p.items === 'string' ? p.items : '').split(' | ').filter(Boolean);
         }
 
+        if (_yaEntregada(p)) return _tarjetaCerrada(p, folio, dir, itemsTxt, pago);
         return '<div class="pedido-card '+(p.entregado?'entregado':'')+'">' +
             '<div class="pc-top">' +
               '<div><div class="pc-cliente">'+(p.cliente||p.nombre||'Cliente')+'</div>' +
@@ -688,6 +710,7 @@ function render(pedidos) {
 
 // ── PEDIR UBICACIÓN AL CLIENTE (compartir GPS) ──
 window.pedirUbicacionRuta = function(pedidoId, telefono, nombre) {
+    if (_yaEntregada(_buscaRuta(pedidoId))) return;
     // Link interno de Tortas Tortuga que el cliente abre para compartir su GPS + foto
     var base = window.location.origin + window.location.pathname.replace(/pages\/mi-ruta\.html$/, '');
     var link = base + 'ubicacion.html?pedido=' + pedidoId;
@@ -772,7 +795,8 @@ function escucharRuta() {
         // Si hay una entrega abierta, refrescar su estado de pago en vivo
         if (_pedidoAbierto) {
             const actualizado = _pedidosActuales.find(x => x.id === _pedidoAbierto.id);
-            if (actualizado) { _pedidoAbierto = actualizado; refrescarZonaCobro(actualizado); }
+            if (actualizado && _cerrada(actualizado)) cerrarEntrega(); // ya está cobrada y entregada
+            else if (actualizado) { _pedidoAbierto = actualizado; refrescarZonaCobro(actualizado); }
         }
     }, err => {
         document.getElementById('lista-ruta').innerHTML =
@@ -785,6 +809,7 @@ function escucharRuta() {
 window.enviarTicketWA = function(pedidoId) {
     var p = _pedidosActuales.find(function(x){ return x.id === pedidoId; });
     if (!p) { alert('No se encontró el pedido.'); return; }
+    if (_cerrada(p)) return;
     if (p.estadoPago === 'Pagado' && TTComprobante.sePuede(p)) { TTComprobante.ofrecer(p, () => anotarWA(pedidoId), true); return; }
     var tel = String(p.telefono || '').replace(/[^0-9]/g,'');
     if (!tel) { alert('Este pedido no tiene teléfono del cliente.'); return; }
@@ -820,7 +845,7 @@ window.enviarTicketWA = function(pedidoId) {
 
 window.abrirEntrega = function(pedidoId) {
     const p = _pedidosActuales.find(x => x.id === pedidoId);
-    if (!p) return;
+    if (!p || _cerrada(p)) return;
     _pedidoAbierto = p;
 
     const folio = p.folioStr || (p.id ? p.id.slice(-4).toUpperCase() : '');
@@ -998,6 +1023,7 @@ window.tomarOrdenPorCliente = function(pedidoId) {
 
 // ── CAMBIAR / ASIGNAR repartidor ──
 window.cambiarRepartidorRuta = async function(pedidoId, clienteNombre) {
+    if (_yaEntregada(_buscaRuta(pedidoId))) return;
     var modal = document.getElementById('rep-modal-tt');
     var lista = document.getElementById('rep-modal-lista');
     var cliEl = document.getElementById('rep-modal-cliente');
@@ -1106,7 +1132,7 @@ window._cancelarConfirmRep = function() {
 
 window._confirmarAsignarRep = async function(repId, repNom) {
     var pedidoId = window._repPedidoIdTT;
-    if (!pedidoId) return;
+    if (!pedidoId || _yaEntregada(_buscaRuta(pedidoId))) return;
     var conf = document.getElementById('rep-confirm-tt');
     if (conf) conf.style.display = 'none';
     try {
@@ -1128,9 +1154,16 @@ window._confirmarAsignarRep = async function(repId, repNom) {
     }
 };
 
+// En la calle primero se cobra y luego se entrega.
+function _primeroCobra(p) {
+    const t = TTCobros.avisado(p) ? 'Primero confirma el pago: el cliente dice que ya pagó $' + TTCobros.monto(p).toFixed(2) + ' con ' + TTCobros.metodo(p) + '. Si ya lo viste, toca «Sí llegó».' : 'Primero cobra $' + TTCobros.monto(p).toFixed(2) + '. Luego la marcas entregada.';
+    if (window.ttAlert) window.ttAlert(t); else alert(t);
+}
 window.marcarEntregadoDirecto = async function(pedidoId) {
-    if (!pedidoId) return;
-    const pregunta = TTCobros.preguntaEntrega(_pedidosActuales.find(p => p.id === pedidoId), '¿Marcar esta orden como ENTREGADA?');
+    const p = _buscaRuta(pedidoId);
+    if (!p || _yaEntregada(p)) return;
+    if (p.estadoPago !== 'Pagado') { abrirEntrega(pedidoId); return _primeroCobra(p); }
+    const pregunta = '¿Marcar esta orden como ENTREGADA?';
     const confirmar = window.ttConfirm ? await window.ttConfirm(pregunta) : confirm(pregunta);
     if (!confirmar) return;
     try {
@@ -1147,7 +1180,10 @@ window.marcarEntregadoDirecto = async function(pedidoId) {
 
 window.marcarEntregado = async function() {
     if (!_pedidoAbierto) return;
-    const pregunta = TTCobros.preguntaEntrega(_pedidosActuales.find(p => p.id === _pedidoAbierto.id), '¿Marcar esta orden como ENTREGADA?');
+    const p = _buscaRuta(_pedidoAbierto.id);
+    if (!p || _yaEntregada(p)) return;
+    if (p.estadoPago !== 'Pagado') return _primeroCobra(p);
+    const pregunta = '¿Marcar esta orden como ENTREGADA?';
     const confirmar = window.ttConfirm ? await window.ttConfirm(pregunta) : confirm(pregunta);
     if (!confirmar) return;
     try {
