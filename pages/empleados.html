@@ -889,6 +889,7 @@ async function poblarSelectsREST(){
 
 </script>
 
+<script src="../js/resetear-pin.js?v=1"></script>
 <script type="module">
 // Capturar errores del módulo para debug
 window.addEventListener('error', function(e){ console.error('Error global:', e.message, e.filename, e.lineno); });
@@ -2185,39 +2186,22 @@ window.verDetalle = async function(uid){
              border-radius:10px;font-family:inherit;font-size:.85rem;cursor:pointer;">
       ${e.estado==='activo'?'🚫 Desactivar cuenta':'✅ Activar cuenta'}
     </button>
-    <button onclick="resetearPinEmpleado('${docId}','${(e.nombre||'')} ${(e.apellido||'')}','${e.empleadoId||''}')"
+    ${puedeResetear(e) ? `<button onclick="resetearPinEmpleado('${docId}')"
       style="width:100%;margin-top:.5rem;padding:.7rem;background:rgba(251,183,36,.12);
              border:1px solid rgba(251,183,36,.4);color:#FBB724;
              border-radius:10px;font-family:inherit;font-size:.85rem;font-weight:700;cursor:pointer;">
       🔑 Resetear PIN (olvidó su PIN)
-    </button>
+    </button>` : ''}
   `;
 };
 
-// El GERENTE resetea el PIN de un empleado que lo olvidó.
-window.resetearPinEmpleado = async function(docId, nombre, empId){
-    // Solo gerente/supervisor
-    if (!(nivelActual >= 4 || (rolActual||'').includes('gerente') || (rolActual||'').includes('supervisor'))) {
-        if (window.ttAlert) window.ttAlert('Solo el gerente o supervisor puede resetear PINs.');
-        return;
-    }
-    const nuevoPin = window.prompt('🔑 Nuevo PIN de 6 dígitos para ' + (nombre||'el empleado') + ':', '');
-    if (nuevoPin === null) return; // canceló
-    const pinLimpio = (nuevoPin||'').replace(/\D/g,'');
-    if (pinLimpio.length !== 6) {
-        if (window.ttAlert) window.ttAlert('El PIN debe ser exactamente 6 dígitos.');
-        return;
-    }
-    if (pinFacil(pinLimpio)) { if (window.ttAlert) window.ttAlert('Ese PIN es muy fácil de adivinar. Usa otros 6 números.'); return; }
-    try {
-        await updateDoc(doc(db,'empleados',docId), { pin: pinLimpio });
-        // Intentar sincronizar la contraseña de Firebase Auth si aplica (mismo
-        // esquema empId+PIN). Si falla, el login por PIN sigue funcionando igual.
-        if (window.ttAlert) window.ttAlert('✅ PIN reseteado para ' + (nombre||empId) + '. Nuevo PIN: ' + pinLimpio);
-        cOv('ov-detail');
-    } catch(e) {
-        if (window.ttAlert) window.ttAlert('Error al resetear el PIN: ' + e.message);
-    }
+// El GERENTE le pone un PIN nuevo a quien lo olvidó (js/resetear-pin.js). El suyo se cambia en su perfil.
+function puedeResetear(e){ return rolActual==='gerente' && !!e.empleadoId && e.empleadoId!==localStorage.getItem('tt_emp_id'); }
+window.TTPin.guardar = (id, datos)=> updateDoc(doc(db,'empleados',id), datos);
+window.resetearPinEmpleado = async function(docId){
+  const s = await getDoc(doc(db,'empleados',docId)); if(!s.exists()) return;
+  const e = s.data(); if(!puedeResetear(e)) return;
+  window.TTPin.abrir({ id: docId, nombre: `${e.nombre||''} ${e.apellido||''}`.trim() || e.empleadoId, numero: e.empleadoId });
 };
 
 window.toggleStatus = async function(uid, est){
