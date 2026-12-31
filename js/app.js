@@ -1,5 +1,6 @@
 // app.js v6 — Tortas Tortuga: Carrito + Firebase + POS
 import { db, auth } from './firebase-config.js';
+import { guardarMio } from './mis-pedidos-cliente.js';
 import {
     collection, addDoc, serverTimestamp, query, where, getDocs, orderBy,
     doc, updateDoc, increment, getDoc, setDoc, runTransaction
@@ -358,6 +359,7 @@ async function guardarPedidoFirebase(data, metodoPago) {
             creado: serverTimestamp()
         });
 
+        guardarMio(ref.id);
         const ticketId = formatearFolio(folio);
         console.log('✅ Pedido guardado:', ref.id);
 

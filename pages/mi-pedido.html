@@ -116,6 +116,7 @@ main{max-width:640px;margin:0 auto;padding:1.2rem 1rem 3rem;}
 <script src="../js/estados.js?v=1788145000"></script>
 <script type="module">
 import { db } from '../js/firebase-config.js';
+import { misIds } from '../js/mis-pedidos-cliente.js';
 import { collection, onSnapshot, doc, deleteDoc, addDoc, updateDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 
 function _leer(clave) {
@@ -181,20 +182,6 @@ function renderProgreso(estado, esDomicilio) {
     return html;
 }
 
-function esMio(p) {
-    // Si el pedido ya fue archivado por el admin (procesado/entregado),
-    // deja de mostrarse al cliente en "Mi Pedido".
-    if (p.archivado === true) return false;
-    // Cuenta con email (uid verificable) — coincidencia confiable.
-    if (uid && p.clienteUid && p.clienteUid === uid) return true;
-    // Login rapido por telefono — coincidencia por numero (solo de interfaz,
-    // no blindada a nivel de servidor; ver nota de seguridad en firestore.rules).
-    if (telefono && (p.telefono || '').replace(/\D/g,'') === telefono) return true;
-    // Invitado sin telefono — coincidencia por nombre (respaldo para que
-    // vea el pedido que acaba de hacer). Igual solo de interfaz.
-    if (miNombre && (p.cliente || p.nombre || '').trim().toLowerCase() === miNombre) return true;
-    return false;
-}
 
 // Desglose del cobro para que el cliente vea qué se le cobra
 function _desgloseCobro(p) {
@@ -435,17 +422,23 @@ function activarMapasEnVivo() {
     });
 }
 
-onSnapshot(collection(db, 'pedidos'), snap => {
-    const todos = [];
-    snap.forEach(d => todos.push({ id: d.id, ...d.data() }));
-    const mios = todos.filter(esMio);
+// Cada pedido que se hizo desde este teléfono, en vivo. (La lista de todos los pedidos es solo del personal.)
+const _mios = new Map(), _faltan = new Set(misIds());
+function _pintaMios() {
+    if (_faltan.size) return;
+    const mios = [..._mios.values()].filter(p => p && p.archivado !== true);
     window._ultimosPedidos = mios;  // para la cancelación
     renderPedidos(mios);
+}
+let _fallas = 0; const _cuantos = _faltan.size;
+[..._faltan].forEach(id => onSnapshot(doc(db, 'pedidos', id), d => {
+    _faltan.delete(id); _mios.set(id, d.exists() ? { id, ...d.data() } : null); _pintaMios();
 }, err => {
-    document.getElementById('lista-pedidos').innerHTML =
-        '<div class="vacio">No se pudieron cargar tus pedidos. Intenta de nuevo más tarde.</div>';
-    console.error(err);
-});
+    console.error(err); _faltan.delete(id);
+    if (++_fallas === _cuantos) document.getElementById('lista-pedidos').innerHTML = '<div class="vacio">No se pudieron cargar tus pedidos. Intenta de nuevo más tarde.</div>';
+    else _pintaMios();
+}));
+if (!_cuantos) _pintaMios();
 
 // ── CANCELACIÓN DE PEDIDO (motivo obligatorio + registro + borrado) ──
 let _cancelarPedidoId = null;

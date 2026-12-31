@@ -95,6 +95,7 @@
 <script src="../js/cobros.js?v=13"></script>
 <script type="module">
 // La conexión compartida lleva la sesión del empleado: sin ella la base no entrega las órdenes.
+import { pedidosVivos } from '../js/pedidos-vivos.js';
 import { db } from '../js/firebase-config.js';
 import { collection, onSnapshot } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 
@@ -155,7 +156,7 @@ function totalDe(p) {
 }
 
 // En vivo: cada cobro o cambio se ve al momento, sin perder el periodo ni el filtro escogidos.
-let _peds = null, _vts = [], _desde = null, _hasta = null;
+let _vivos = null, _peds = null, _vts = [], _desde = null, _hasta = null;
 const _lista = snap => { const l = []; snap.forEach(d => l.push({ id: d.id, ...d.data() })); return l; };
 function _junta() {
   if (!_peds) return;
@@ -166,7 +167,7 @@ function _junta() {
 function cargar() {
   setPeriodo('hoy');
   onSnapshot(collection(db, 'ventas'), s => { _vts = _lista(s); _junta(); }, e => console.warn('Ventas cerradas:', e));
-  onSnapshot(collection(db, 'pedidos'), s => { _peds = _lista(s); _junta(); }, () => {
+  _vivos = pedidosVivos(s => { _peds = _lista(s); _junta(); }, () => {
     document.getElementById('contenido').innerHTML = '<div class="loading">No se pudieron leer las ventas. Sal y vuelve a entrar con tu PIN, o revisa tu conexión.</div>';
   });
 }
@@ -176,6 +177,8 @@ window.setPeriodo = function(per) {
   document.querySelectorAll('.filtro-tab[data-per]').forEach(t => t.classList.toggle('activo', t.dataset.per === per));
   const dia = n => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - n); return d; };
   if (per !== 'rango') { _desde = { hoy: dia(0), ayer: dia(1), semana: dia(6), mes: dia(29) }[per] || null; _hasta = per === 'ayer' ? dia(0) : null; }
+  // Un periodo que todavía no se ha bajado: se espera a tenerlo completo, para no enseñar una suma a medias.
+  if (_vivos && _vivos.desde(_desde)) { _peds = null; _metodoVisto = ''; _cuantasVer = 50; _filtrados = []; document.getElementById('cobradas').innerHTML = ''; document.getElementById('contenido').innerHTML = '<div class="loading">Cargando ventas…</div>'; }
   _aplica(false);
 };
 function _aplica(igual) {

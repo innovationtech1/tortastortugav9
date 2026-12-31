@@ -142,6 +142,7 @@ html { -webkit-text-size-adjust: 100%; }
 
 <script type="module">
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-app.js';
+import { misIds } from './js/mis-pedidos-cliente.js';
 import { getFirestore, doc, updateDoc, getDoc, collection, getDocs, onSnapshot } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 
 const app = initializeApp({
@@ -177,7 +178,7 @@ window._pedidoActivoId = pedidoId;
         if (!p) {
             var tel = (localStorage.getItem('tt_cliente_telefono') || sessionStorage.getItem('tt_cliente_telefono') || '').replace(/[^0-9]/g,'');
             if (tel) {
-                var qs = await getDocs(collection(db, 'pedidos'));
+                var qs = (await Promise.all(misIds().map(function(id){ return getDoc(doc(db, 'pedidos', id)).catch(function(){ return null; }); }))).filter(function(d){ return d && d.exists(); });
                 var mios = [];
                 qs.forEach(function(d){
                     var x = d.data(); x.id = d.id;

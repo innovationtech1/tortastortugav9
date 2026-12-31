@@ -2,8 +2,7 @@
 //  Contador en tiempo real de PEDIDOS DISPONIBLES
 //  Actualiza la insignia del botón "Disponibles" en la barra
 // ═══════════════════════════════════════════════════════════
-import { db } from './firebase-config.js';
-import { collection, onSnapshot } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
+import { pedidosVivos } from './pedidos-vivos.js';
 
 // Misma lógica que disponibles.html para contar igual
 function esDisponible(p) {
@@ -34,7 +33,7 @@ function actualizarBadge(n) {
 function iniciar() {
     if (!haySesionEmpleado()) return;
     try {
-        onSnapshot(collection(db, 'pedidos'), function(snap) {
+        pedidosVivos(function(snap) {
             var count = 0, pagos = 0;
             snap.forEach(function(d) {
                 var p = d.data();
