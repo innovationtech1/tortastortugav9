@@ -7,6 +7,10 @@
     if (typeof p.totalNum === 'number') return p.totalNum;
     return parseFloat(String(p.total == null ? '' : p.total).replace(/[^0-9.]/g, '')) || 0;
   }
+  // Lo que cuesta la orden sin el cargo de la tarjeta, aunque ya se le haya sumado en un cobro anterior.
+  function sinCargo(p) { return Math.round((monto(p) - (Number(p.desglose && p.desglose.cargoTarjeta) || 0)) * 100) / 100; }
+  // Al cambiar de método o regresar a «Por pagar» una orden cobrada con crédito, el cargo se quita.
+  function quitarCargo(p) { var n = sinCargo(p); return Number(p.desglose && p.desglose.cargoTarjeta) ? { totalNum: n, total: '$' + n.toFixed(2), 'desglose.cargoTarjeta': 0, 'desglose.total': n, tipoTarjeta: null } : {}; }
   function metodo(p) {
     var t = String(p.metodoPagoReal || p.metodoPago || '').trim(), s = t.toLowerCase();
     if (!s) return 'Sin método';
@@ -106,10 +110,10 @@
   function esCredito(p) { return metodo({ metodoPago: p.metodoPago }) === 'Tarjeta' && /cr[eé]dito/i.test(p.metodoPago || ''); }
   function esDebito(p) { return metodo({ metodoPago: p.metodoPago }) === 'Tarjeta' && /d[eé]bito/i.test(p.metodoPago || ''); }
   function cargoDe(total) { return Math.round(total * CARGO.pct) / 100; }
-  function porCobrar(p) { var t = monto(p); return p.estadoPago !== 'Pagado' && esCredito(p) ? Math.round((t + cargoDe(t)) * 100) / 100 : t; }
+  function porCobrar(p) { var t = sinCargo(p); return p.estadoPago !== 'Pagado' && esCredito(p) ? Math.round((t + cargoDe(t)) * 100) / 100 : t; }
   function preguntarTarjeta(p) {
     return new Promise(function (ok) {
-      var t = monto(p), v = document.createElement('div'), b = 'min-height:54px;width:100%;border-radius:12px;font:inherit;font-size:1.05rem;font-weight:800;cursor:pointer;margin-top:.6rem;';
+      var t = sinCargo(p), v = document.createElement('div'), b = 'min-height:54px;width:100%;border-radius:12px;font:inherit;font-size:1.05rem;font-weight:800;cursor:pointer;margin-top:.6rem;';
       v.id = 'tt-tarjeta'; v.setAttribute('role', 'dialog'); v.setAttribute('aria-modal', 'true'); v.setAttribute('aria-label', 'Crédito o débito');
       v.style.cssText = 'position:fixed;inset:0;z-index:2147482500;background:rgba(0,0,0,.75);display:flex;align-items:center;justify-content:center;padding:1rem;font-family:inherit;';
       v.innerHTML = '<div style="background:#1a1a1a;color:#fff;border:1px solid rgba(255,90,0,.4);border-radius:18px;max-width:380px;width:100%;padding:1.2rem;"><div style="font-size:1.2rem;font-weight:800;">¿La tarjeta es de crédito o de débito?</div><div style="color:#bbb;margin:.4rem 0 .3rem;font-size:.95rem;">Con crédito se suma un cargo de ' + CARGO.pct + ' %. Con débito no hay cargo.' + (CARGO.activo ? '' : ' Modo de prueba.') + '</div>' +
@@ -120,11 +124,12 @@
   }
   // Lo que se agrega al cobrar «p» con «m». null: se arrepintió. El cargo entra al total y queda anotado aparte.
   async function alCobrar(p, m) {
-    if (m !== 'Tarjeta' || !p || p.estadoPago === 'Pagado') return {};
+    if (!p || p.estadoPago === 'Pagado') return {};
+    if (m !== 'Tarjeta') return quitarCargo(p);
     var tipo = esCredito(p) ? 'credito' : esDebito(p) ? 'debito' : cargoActivo() ? await preguntarTarjeta(p) : 'no';
     if (tipo === null) return null;
-    if (tipo !== 'credito') return tipo === 'debito' ? { tipoTarjeta: 'debito' } : {};
-    var t = monto(p), c = cargoDe(t), n = Math.round((t + c) * 100) / 100;
+    if (tipo !== 'credito') return Object.assign(quitarCargo(p), tipo === 'debito' ? { tipoTarjeta: 'debito' } : {});
+    var t = sinCargo(p), c = cargoDe(t), n = Math.round((t + c) * 100) / 100;
     return { tipoTarjeta: 'credito', totalNum: n, total: '$' + n.toFixed(2), 'desglose.cargoTarjeta': c, 'desglose.total': n };
   }
   // La orden como queda después de guardar esos cambios (para el comprobante, sin esperar a la base).
@@ -166,5 +171,5 @@
     var gas = gastos(t); c -= dev.c + Math.round(gas.total * 100);
     return { mios: r, otros: o, efectivo: ef, esperado: Math.round(((Number(t.fondoInicial) || 0) * 100) + c) / 100, devuelto: { n: dev.n, total: dev.c / 100 }, gastos: gas };
   }
-  window.TTCobros = { CARGO: CARGO, cargoActivo: cargoActivo, cargoDe: cargoDe, porCobrar: porCobrar, alCobrar: alCobrar, conCambios: conCambios, esCredito: esCredito, esDebito: esDebito, miId: miId, gastos: gastos, turno: turno, estadoCorto: estadoCorto, chapaPago: chapaPago, preguntaEntrega: preguntaEntrega, avisado: avisado, textoAviso: textoAviso, notaAviso: notaAviso, comoPaga: comoPaga, buscaPago: buscaPago, siLlego: siLlego, noLlego: noLlego, hora: hora, ICONOS: ICONOS, monto: monto, metodo: metodo, fecha: fecha, cobrada: cobrada, esPrueba: esPrueba, folio: folio, juntar: juntar, resumen: resumen, limpio: limpio, icono: function (m) { return ICONOS[m] || '💰'; } };
+  window.TTCobros = { quitarCargo: quitarCargo, CARGO: CARGO, cargoActivo: cargoActivo, cargoDe: cargoDe, porCobrar: porCobrar, alCobrar: alCobrar, conCambios: conCambios, esCredito: esCredito, esDebito: esDebito, miId: miId, gastos: gastos, turno: turno, estadoCorto: estadoCorto, chapaPago: chapaPago, preguntaEntrega: preguntaEntrega, avisado: avisado, textoAviso: textoAviso, notaAviso: notaAviso, comoPaga: comoPaga, buscaPago: buscaPago, siLlego: siLlego, noLlego: noLlego, hora: hora, ICONOS: ICONOS, monto: monto, metodo: metodo, fecha: fecha, cobrada: cobrada, esPrueba: esPrueba, folio: folio, juntar: juntar, resumen: resumen, limpio: limpio, icono: function (m) { return ICONOS[m] || '💰'; } };
 })();
