@@ -55,6 +55,7 @@
 
 <script src="../js/estados.js?v=1788145000"></script>
 <script type="module">
+import { pedidosVivos } from '../js/pedidos-vivos.js';
 import { db } from '../js/firebase-config.js';
 import { collection, onSnapshot } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 
@@ -196,7 +197,7 @@ window.aplicarFiltroMapa = function() {
 _initMap();
 
 // Escuchar pedidos
-onSnapshot(collection(db, 'pedidos'), function(snap){
+pedidosVivos(function(snap){
   _pedidos = [];
   snap.forEach(function(d){ _pedidos.push({ id:d.id, ...d.data() }); });
   _poblarFiltro();
@@ -206,7 +207,10 @@ onSnapshot(collection(db, 'pedidos'), function(snap){
 // Escuchar ubicaciones de repartidores (GPS en vivo)
 onSnapshot(collection(db, 'ubicaciones'), function(snap){
   _ubicaciones = {};
-  snap.forEach(function(d){ _ubicaciones[d.id] = d.data(); });
+  // Un repartidor pudo quedar guardado con dos identificadores: solo vale su punto más nuevo.
+  var deQuien = {};
+  snap.forEach(function(d){ var u = d.data(), k = String(u.repartidorId || d.id), y = deQuien[k]; if (!y || Number(u.actualizado || 0) >= Number(y.u.actualizado || 0)) deQuien[k] = { id: d.id, u: u }; });
+  Object.keys(deQuien).forEach(function(k){ _ubicaciones[deQuien[k].id] = deQuien[k].u; });
   _poblarFiltro();
   render();
 });

@@ -46,8 +46,9 @@
 <script src="../js/cobros.js?v=13"></script>
 <script src="../js/comprobante-img.js?v=2"></script>
 <script src="../js/comprobante-wa.js?v=2"></script>
-<script type="module" src="../js/contador-disponibles.js?v=1799300000"></script>
+<script type="module" src="../js/contador-disponibles.js?v=1799900000"></script>
 <script type="module">
+import { pedidosVivos } from '../js/pedidos-vivos.js';
 import { db } from '../js/firebase-config.js';
 import { collection, onSnapshot, doc, updateDoc } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 const C = window.TTCobros, leer = k => localStorage.getItem(k) || sessionStorage.getItem(k) || '';
@@ -81,7 +82,7 @@ function pintar() {
 }
 const guardar = p => cambio => updateDoc(doc(db, 'pedidos', p.id), cambio);
 const confirmar = (p, boton) => C.siLlego(p, quien, boton, guardar(p)), noLlego = (p, boton) => C.noLlego(p, boton, guardar(p));
-onSnapshot(collection(db, 'pedidos'), s => { const l = []; s.forEach(d => l.push({ id: d.id, ...d.data() })); pedidos = l; pintar(); },
+pedidosVivos(s => { const l = []; s.forEach(d => l.push({ id: d.id, ...d.data() })); pedidos = l; pintar(); },
   () => caja.replaceChildren(nodo('p', 'pg-nada', 'No se pudieron cargar los pagos. Revisa tu conexión, o sal y vuelve a entrar con tu PIN.')));
 </script>
 </body>

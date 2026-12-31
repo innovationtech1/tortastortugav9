@@ -106,7 +106,7 @@
 </div>
 
 <div class="filtros">
-  <div class="dias" role="group" aria-label="Día"><button type="button" data-dia="hoy">Hoy</button><button type="button" data-dia="ayer">Ayer</button><button type="button" data-dia="semana">7 días</button><button type="button" data-dia="todo" aria-pressed="true">Todas</button></div>
+  <div class="dias" role="group" aria-label="Día"><button type="button" data-dia="hoy">Hoy</button><button type="button" data-dia="ayer">Ayer</button><button type="button" data-dia="semana" aria-pressed="true">7 días</button><button type="button" data-dia="todo">Todas</button></div>
   <input type="date" id="f-fecha" aria-label="Un día en especial">
   <select id="f-rep" aria-label="Repartidor"><option value="">Todos los repartidores</option></select>
 </div>
@@ -120,6 +120,7 @@
 <script src="../js/estados.js?v=1788145000"></script>
 <script src="../js/cobros.js?v=13"></script>
 <script type="module">
+import { pedidosVivos } from '../js/pedidos-vivos.js';
 import { db } from '../js/firebase-config.js';
 import { collection, onSnapshot } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 
@@ -170,7 +171,7 @@ function _quienes(p) {
 }
 
 // ── Filtros: por día (cuando entró la orden) y por repartidor ──
-var _dia = 'todo', _rep = '';
+var _dia = 'semana', _rep = '', _vivos = null;
 function _diaDe(n) { var d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - n); return d; }
 function _pasa(p) {
   if (_rep && (_rep === '__sin' ? p.repartidorNombre : String(p.repartidorNombre || '').trim() !== _rep)) return false;
@@ -184,7 +185,10 @@ function _pasa(p) {
 function _ponDia(d) {
   _dia = d; var f = document.getElementById('f-fecha'), esFecha = /^\d/.test(d);
   document.querySelectorAll('[data-dia]').forEach(function (b) { b.setAttribute('aria-pressed', b.dataset.dia === d); });
-  if (!esFecha) f.value = ''; f.classList.toggle('usa', esFecha); render();
+  if (!esFecha) f.value = ''; f.classList.toggle('usa', esFecha);
+  // Si pide un día que todavía no se ha bajado, se espera a tenerlo completo.
+  if (_vivos && _vivos.desde(d === 'todo' ? null : esFecha ? new Date(d + 'T00:00:00') : _diaDe(6))) { document.getElementById('contenido').innerHTML = '<div class="vacio">Cargando…</div>'; return; }
+  render();
 }
 document.querySelectorAll('[data-dia]').forEach(function (b) { b.onclick = function () { _ponDia(b.dataset.dia); }; });
 document.getElementById('f-fecha').onchange = function () { _ponDia(this.value || 'todo'); };
@@ -210,6 +214,7 @@ window.toggleGrupo = function(key) {
 function render() {
   _pintaReps();
   var activas = _pedidos.filter(function (p) { return _esActiva(p) && _pasa(p); });
+  window._cuantasControl = function () { return activas.length; };
   // Resumen global
   var totalGlobal = activas.reduce(function(s,p){ return s + _num(p); }, 0);
   var numGlobal = activas.length;
@@ -285,13 +290,13 @@ function render() {
 }
 
 // Escuchar pedidos en tiempo real
-onSnapshot(collection(db, 'pedidos'), function(snap){
+_vivos = pedidosVivos(function(snap){
   _pedidos = [];
   snap.forEach(function(d){ _pedidos.push({ id: d.id, ...d.data() }); });
   render();
 }, function(err){
   document.getElementById('contenido').innerHTML = '<div class="vacio"><div class="emo">⚠️</div>Error al cargar. Revisa tu conexión.</div>';
-});
+}, { dias: 7 });
 </script>
 <script src="../js/perfil-barra.js"></script>
 </body>

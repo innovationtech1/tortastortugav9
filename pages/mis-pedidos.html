@@ -129,6 +129,7 @@ html { -webkit-text-size-adjust: 100%; }
 <script src="../js/comprobante-img.js?v=2"></script>
 <script src="../js/comprobante-wa.js?v=2"></script>
 <script type="module">
+import { pedidosVivos } from '../js/pedidos-vivos.js';
 import { db } from '../js/firebase-config.js';
 import { collection, onSnapshot, doc, updateDoc, getDocs } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 
@@ -351,7 +352,7 @@ window.confirmarCobro = async function(metodo) {
 };
 
 // Escuchar pedidos en vivo
-onSnapshot(collection(db, 'pedidos'), snap => {
+pedidosVivos(snap => {
     _pedidos = [];
     snap.forEach(d => _pedidos.push({ id: d.id, ...d.data() }));
     window._pedidosMP = _pedidos;
@@ -488,7 +489,7 @@ window.quitarRepartidor = async function() {
     }
 };
 </script>
-<script type="module" src="../js/contador-disponibles.js?v=1799300000"></script>
+<script type="module" src="../js/contador-disponibles.js?v=1799900000"></script>
 
 <!-- Modal mapa ubicación cliente (tiempo real) -->
 <div id="mapa-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.85);z-index:99999;flex-direction:column;padding:1rem;">

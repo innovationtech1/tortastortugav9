@@ -372,6 +372,7 @@ html { -webkit-text-size-adjust: 100%; }
 <script src="../js/comprobante-img.js?v=2"></script>
 <script src="../js/comprobante-wa.js?v=2"></script>
 <script type="module">
+import { pedidosVivos } from '../js/pedidos-vivos.js';
 import { db } from '../js/firebase-config.js';
 import { collection, onSnapshot, doc, updateDoc, setDoc, serverTimestamp, getDocs } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 
@@ -407,6 +408,7 @@ function _distanciaMillasRuta(lat1, lng1, lat2, lng2) {
 // Estado del compartir ubicación (para mostrar al repartidor qué está pasando)
 var _ubiEstado = 'inactivo';  // inactivo | esperando | guardando | error-gps | error-db
 
+var _ultimoPunto = null;
 // Guardar una posición en Firestore
 async function _guardarUbicacion(pos) {
     _miPosActual = { lat: pos.coords.latitude, lng: pos.coords.longitude };
@@ -421,9 +423,11 @@ async function _guardarUbicacion(pos) {
     };
     // IDs bajo los que guardar la ubicación (para que el cliente siempre encuentre al repartidor,
     // sin importar si el pedido guardó el empleadoId o el UID de Firebase)
-    var ids = [String(miId)];
+    // Se guarda una vez, con el identificador que traen sus órdenes abiertas (casi siempre su número de empleado).
     var uid = _leer('tt_emp_docid');
-    if (uid && ids.indexOf(uid) < 0) ids.push(uid);
+    var ids = [String(miId), uid].filter(function(x){ return x && (window._todosPedidosRuta || []).some(function(p){ return String(p.repartidorId || '') === x && !_cerrada(p); }); });
+    if (!ids.length) ids = [String(miId)];
+    _ultimoPunto = _miPosActual;
     try {
         await Promise.all(ids.map(function(id){
             return setDoc(doc(db, 'ubicaciones', id), datos);
@@ -459,6 +463,8 @@ function iniciarCompartirUbicacion() {
         if (window.render) window.render();
         // Guardar como máximo cada 5 segundos
         if (ahora - _ultimoGuardado < 5000) return;
+        // Parado (menos de unos 15 metros): basta con avisar cada 2 minutos que sigue ahí.
+        if (_ultimoPunto && ahora - _ultimoGuardado < 120000 && _distanciaMillasRuta(_ultimoPunto.lat, _ultimoPunto.lng, pos.coords.latitude, pos.coords.longitude) < 0.0095) return;
         _guardarUbicacion(pos);
     }, function(err){
         console.warn('GPS no disponible para compartir ubicación:', err.message);
@@ -840,7 +846,7 @@ function mostrarToastRuta(txt) {
 }
 
 function escucharRuta() {
-    onSnapshot(collection(db, 'pedidos'), snap => {
+    pedidosVivos(snap => {
       try {
         const todos = snap.docs.map(d => ({ id:d.id, ...d.data() }));
         window._todosPedidosRuta = todos.filter(p => p.archivado !== true && !/cancel/i.test(String(p.estado || '')));
@@ -1265,8 +1271,8 @@ window.marcarEntregado = async function() {
 </script>
 <script src="../js/salir.js?v=1"></script>
 <script src="../js/perfil-barra.js?v=1799700000"></script>
-<script type="module" src="../js/entregas-nuevas.js?v=2"></script>
-<script type="module" src="../js/contador-disponibles.js?v=1799300000"></script>
+<script type="module" src="../js/entregas-nuevas.js?v=3"></script>
+<script type="module" src="../js/contador-disponibles.js?v=1799900000"></script>
 
 <!-- Modal asignar repartidor -->
 <div id="rep-modal" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.7);z-index:99999;align-items:center;justify-content:center;padding:1rem;">

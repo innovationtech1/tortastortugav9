@@ -188,6 +188,7 @@ html { -webkit-text-size-adjust: 100%; }
 <script src="../js/estados.js?v=1788145000"></script>
 <script type="module">
 import { auth, db } from '../js/firebase-config.js';
+import { guardarMio, misIds } from '../js/mis-pedidos-cliente.js';
 import { doc, setDoc, getDoc, getDocs, collection, query, where, addDoc, serverTimestamp } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 import {
     createUserWithEmailAndPassword, signInWithEmailAndPassword,
@@ -342,7 +343,7 @@ async function _revisarPedidosActivos(telefono) {
     try {
         var tel = String(telefono || '').replace(/[^0-9]/g,'');
         if (!tel) return;
-        var qs = await getDocs(collection(db, 'pedidos'));
+        var qs = (await Promise.all(misIds().map(function(id){ return getDoc(doc(db, 'pedidos', id)).catch(function(){ return null; }); }))).filter(function(d){ return d && d.exists(); });
         var activos = 0;
         qs.forEach(function(d){
             var p = d.data();
@@ -731,7 +732,7 @@ window.confirmarUbicacionYHorario = async function() {
         // Obtener un folio secuencial simple (contador por fecha)
         var folioNum = Date.now() % 100000; // folio simple único
         // Crear la SOLICITUD de tortumóvil en 'pedidos'
-        await addDoc(collection(db, 'pedidos'), {
+        const nuevo = await addDoc(collection(db, 'pedidos'), {
             cliente: nombre,
             nombre: nombre,
             telefono: telefono,
@@ -756,6 +757,7 @@ window.confirmarUbicacionYHorario = async function() {
             tiempos: { recibida: Date.now() }
         });
 
+        guardarMio(nuevo.id);
         showStatus('status-2', '✅ ¡Solicitud enviada! Un repartidor te llamará pronto para confirmar tu orden. 🐢', 'success');
         // Limpiar la foto y el paso guardado (ya se envió)
         try {

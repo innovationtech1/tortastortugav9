@@ -1,5 +1,6 @@
 // entregas-nuevas.js — La parte de arriba de «Entregas»: órdenes nuevas sin repartidor, alarma y mapa en vivo.
 import { db } from './firebase-config.js';
+import { pedidosVivos } from './pedidos-vivos.js';
 import { collection, onSnapshot, doc, runTransaction, getDocs, updateDoc } from 'https://www.gstatic.com/firebasejs/10.12.0/firebase-firestore.js';
 
 function _leer(clave) { return sessionStorage.getItem(clave) || localStorage.getItem(clave); }
@@ -621,7 +622,7 @@ function pintarClientes(disp) {
 let _todas = [];
 function escuchar() {
     seguirMoviles();
-    onSnapshot(collection(db, 'pedidos'), snap => {
+    pedidosVivos(snap => {
         const todos = snap.docs.map(d => ({ id:d.id, ...d.data() }));
         const disp = todos.filter(esDisponible);
         _todas = todos;
