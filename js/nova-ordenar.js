@@ -88,7 +88,8 @@ function notaDicha(texto){
   const resto = t.replace(/\b(?:la quiero|lo quiero|las quiero|que sea|que venga|por favor|porfa|please)\b/g, ' ').replace(/(?:\s*[,.;]\s*|\s+(?:y|and|pero)\s+)+/g, ' , ').replace(/^[\s,]+|[\s,]+$/g, '').replace(/\s+/g, ' ');
   const ACENTOS = {jalapeno:'jalapeño', jalapenos:'jalapeños', pina:'piña', limon:'limón', tajin:'tajín'};
   const limpio = resto.replace(/,\s*(?:y|and|pero)\s+/g, ', ').replace(/^(?:y|and|pero)\s+/, '');
-  return {nota:[...new Set(partes)].join(', ').replace(/\b(?:jalapenos?|pina|limon|tajin)\b/g, m => ACENTOS[m]).slice(0, 80), resto:/^(?:y|pero|and|la|el|una?)?$/.test(limpio) ? '' : limpio};
+  const u_ = [...new Set(partes)], sin_ = u_.filter(n => n !== 'con todo');
+  return {nota:(sin_.length ? sin_ : u_).join(', ').replace(/\b(?:jalapenos?|pina|limon|tajin)\b/g, m => ACENTOS[m]).slice(0, 80), resto:/^(?:y|pero|and|la|el|una?)?$/.test(limpio) ? '' : limpio};
 }
 
 
@@ -228,6 +229,8 @@ const TODAS_ = new RegExp('\\b(?:tod[ao]s|ambas|cada\\s+una|l[ao]s\\s+' + NUM_P_
 const SALVO_ = /\b(?:menos|excepto|salvo)\b/, SOLO_ = /\b(?:solamente|solo|nomas|unicamente)\b/, ARTICULO_ = /\b(?:l[ao]s?|el)\b/;
 const PLURAL_ = /\b(?:sencillas|dobles|triples|grandes|medianas|chicas)\b/, TAMANO_ = /^(?:sencill|dobl|tripl|singl|doubl|grand|median|chic|large|small)/;
 const CABEZA_ = new RegExp('\\b(' + NUM_P_ + ')\\s+(?:tortas?|combos?)\\b');
+// «una triple», «dos sencillas», «otra doble»: solo el tamaño, repartiendo las que acaba de pedir.
+const REPARTE_ = new RegExp('^(?:(?:la|el|y)\\s+)*(' + NUM_P_ + '|otr[ao]s?)\\s+(?:de\\s+)?(?:sencill|dobl|tripl|singl|doubl|grand|median|chic)\\w*');
 const cuantasDice = t => { for (const w of t.trim().split(' ').reverse()){ if (NUMS[w]) return NUMS[w]; if (/^veint/.test(w)) return 20; if (/^\d+$/.test(w)) return Math.min(+w, 500); } return 0; };
 const mismoP = (a, b) => a.id === b.id && a.n === b.n;
 const juntaNotas = l => { const u = [...new Set(l.filter(Boolean))], x = u.filter(n => n !== 'con todo'); return (x.length ? x : u).join(', ').slice(0, 80); };
@@ -241,7 +244,9 @@ function interpretar(texto, CAT, previos){
     const l = []; let ini = 0, m; corta.lastIndex = 0;
     while ((m = corta.exec(seg))){
       const izq = seg.slice(ini, m.index), der = seg.slice(m.index);
-      if (!izq.trim() || !(producto(izq) || /\btortas?\b/.test(izq) || TODAS_.test(izq))) continue;
+      const pz = producto(izq), reparte = REPARTE_.test(der) && !producto(der.split(' ').slice(0, 4).join(' ')) && (REPARTE_.test(izq) && !pz || !!pz && cuantasDice(izq.slice(0, pz.m.index)) > 1 && opcion(pz.p, izq) == null);
+      if (reparte){ l.push(izq.trim()); ini = m.index; continue; }
+      if (!izq.trim() || !(pz || /\btortas?\b/.test(izq) || TODAS_.test(izq) || REPARTE_.test(izq))) continue;
       if (m[1] && (/\b(?:con|w|with|de|en|of|las|los|por)\s*$/.test(izq) || (!/^una?$/.test(m[1]) && /^\S+\s+(?:camaron|shrimp|rebanad|slice)/.test(der)) || !(producto(der) || CABEZA_.test(der)))) continue;
       l.push(izq.trim()); ini = m.index;
     }
@@ -279,7 +284,13 @@ function interpretar(texto, CAT, previos){
     if (cab && !TODAS_.test(seg)){ const n = cuantasDice(cab[1]); tam = tam || seg; if (n > 1) anuncia += n; else suelta = 1; return; }
     if (TODAS_.test(seg)){ todas = true; suelta = 0; tam = seg; hay().forEach(x => { if (x.vi == null) x.vi = opcion(x.p, seg); }); return; }
     // «Una de pavo, por favor, doble»: la opción dicha aparte es de la última; «sencillas», de todas las que falten.
-    const faltan = hay().filter(x => x.vi == null);
+    const faltan = hay().filter(x => x.vi == null), rep = seg.match(REPARTE_);
+    if (rep && seg.split(' ').length <= 4){
+      const n = cuantasDice(rep[1]) || 1, x = [...faltan].reverse().find(x => x.qty > n && opcion(x.p, seg) != null);
+      if (x){ const y = separa(x, n); y.vi = opcion(y.p, seg); con = [y]; suelta = 0; todas = false; return; }
+      const z = [...faltan].reverse().find(x => opcion(x.p, seg) != null);
+      if (z){ z.vi = opcion(z.p, seg); con = [z]; return; }
+    }
     if (faltan.length && seg.split(' ').length <= 3){
       const para = (PLURAL_.test(seg) ? faltan : [ultimo()]).filter(x => x.vi == null && opcion(x.p, seg) != null);
       if (para.length) return para.forEach(x => { x.vi = opcion(x.p, seg); });
@@ -503,9 +514,11 @@ function elegidoEnPagina(){
 // «Para llevar» ya no se ofrece (casi no se usa); si alguien lo dice, se respeta.
 const preguntaServicio = () => '¿Es para comer aquí o a domicilio?';
 function ponerServicio(k){
+  const ya = M.pagoYa; M.pagoYa = '';
   M.serv = k; if (M.pide === 'servicio') M.pide = '';
   if (k !== 'aqui' && !(invitado() && k === 'llevar')){ M.pago = ''; if (M.pide === 'pago') M.pide = ''; }
   if (k !== 'domicilio'){ M.ubic = null; M.dir = ''; M.ubicando = false; if (M.pide === 'dir' || M.pide === 'tel') M.pide = ''; }
+  if (ya) M.pago = ya; // dijo cómo paga antes de decir para dónde es
   try { if (window.actualizarDesglose) window.actualizarDesglose(); } catch (e) {}
 }
 // Una ubicación que la página ya tiene (la del paso de entrega o la que compartió al entrar). El GPS de hace más
@@ -545,7 +558,7 @@ const PROPINAS = [10, 15, 20], NUM_P = {diez:10, quince:15, dieciocho:18, veinte
 // «Quince», «10 por ciento», «ponle 5 dólares», «sin propina». null: no se habló de cuánto.
 function propinaDicha(texto){
   const t = String(texto).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[¿?¡!,;]+/g, ' ').replace(/\.(?!\d)/g, ' ').replace(/\s+/g, ' ').trim();
-  if (/^(?:no+|nop|nel|nada|cero|ninguna|asi)(?:\s+(?:gracias|por ahora|esta bien|quiero|deseo))*$/.test(t) || /\b(?:sin|no|quita\w*|borra\w*|cancela\w*)\b.*\bpropina\b/.test(t)) return {v:0};
+  if (/^(?:no+|nop|nel|nada|cero|ninguna|asi)(?:\s+(?:gracias|por ahora|esta bien|quiero|deseo))*$/.test(t) || /\b(?:sin|no|nada|cero|ninguna|quita\w*|borra\w*|cancela\w*)\b.*\bpropina\b/.test(t)) return {v:0};
   const m = t.match(/\d+(?:\.\d{1,2})?/), p = t.split(' ').find(w => NUM_P[w]), n = m ? Number(m[0]) : p ? NUM_P[p] : 0;
   if (!n) return null;
   if (/%|por\s?ciento|percent/.test(t)) return n <= 100 ? {v:n, tipo:'porcentaje'} : null;
@@ -643,7 +656,7 @@ function datosDichos(texto){
   const tel = telefonoDicho(texto);
   let t = String(texto).replace(/\b(?:y\s+)?(?:(?:mi|el)\s+)?(?:n[uú]mero\s+de\s+)?(?:tel[eé]fono|celular|cel|n[uú]mero)(?:\s+(?:es|de\s+tel[eé]fono|telef[oó]nico))*(?:\s+(?:el|al))?(?=[\s:,]|$)/gi, ' ');
   if (tel) t = t.replace(/[+()\d-]+/g, ' ').replace(/(^|\s)(?:cero|uno|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve)(?=\s|$)/gi, ' ').replace(/(^|\s)(?:cero|uno|una|dos|tres|cuatro|cinco|seis|siete|ocho|nueve)(?=\s|$)/gi, ' ');
-  t = t.replace(/^[\s,.;:]+|[\s,.;:]+$/g, '').replace(/^(?:y|al)\s+|\s+y$/gi, '');
+  t = t.replace(/^[\s,.;:]+|[\s,.;:]+$/g, '').replace(/^(?:y|al)\s+|\s+(?:y|al|el|y el|y mi)$/gi, '');
   const m = t.match(/a\s+nombre\s+de\s+(.+)$/i);
   return {tel, nombre:t.length < 2 ? '' : nombreDicho(m ? m[1] : t)};
 }
@@ -810,6 +823,11 @@ function quitarDicho(texto, CAT){
       const vi = p.v.length > 1 ? opcion(p, seg.replace(p.kw, ' ')) : null;
       if (vi != null){ const deEsa = mios.filter(i => i.variante === p.v[vi].label); if (deEsa.length) mios = deEsa; }
       hechos.push(saca(mios, cuantas(seg, mios.length)) + ' ' + p.n);
+    } else if (/^(?:(?:la|el|las|una?|uno|dos|tres|cuatro)\s+)*(?:sencill|dobl|tripl)\w*$/.test(seg)){
+      // «La sencilla»: la que lleva de ese tamaño.
+      entendio = true; const mios = c.items.filter(i => { const x = esTorta(i) && CAT.find(p => p.id === i.id || norm(nombreDe(i)) === norm(p.n)), v = x && x.v.length > 1 ? opcion(x, seg) : null; return v != null && x.v[v].label === i.variante; });
+      if (!mios.length){ noHay.push('una ' + seg.replace(/^(?:(?:la|el|las|una?|uno)\s+)+/, '')); continue; }
+      const nom = nombreDe(mios[mios.length - 1]), k = saca(mios, cuantas(seg, mios.length)); hechos.push(k + ' ' + nom);
     } else if (/\btortas?\b/.test(seg)){
       entendio = true; const mios = c.items.filter(esTorta);
       if (!mios.length){ noHay.push('tortas'); continue; }
@@ -1336,11 +1354,57 @@ const RELLENO = /\b(?:si+|sip|simon|claro|que|ok|okay|va|sale|bueno|por|favor|po
 const YA_NO_LA = /^(?:(?:ok|pero|y|oye|perdon|no|ay)\s+)*(.+?)\s+(?:ya\s+)?no\s+(?:l[ao]s?\s+)(?:quiero|queria|necesito|voy a querer)(?:\s+(?:ya|gracias|por favor))*$/;
 const CAT_DICE = t => catalogo().some(p => p.kw.test(t)) || /\btortas?\b/.test(t);
 const FOTO_SI = /^(?!.*\b(?:sin|no)\b)(?=.*\b(?:foto|fotografia|imagen)\b).*\b(?:quiero|agreg\w*|mand\w*|envi\w*|pon\w*|tom\w*|sub\w*|si)\b/;
+// «La dos triple», «una número tres»: el número con el que viene en el menú. («La una» no: es «la una sin cebolla».)
+function porNumero(texto){
+  const N = '(uno|dos|tres|cuatro|cinco|seis|siete|ocho|nueve|[1-9])';
+  const de = (todo, w) => { const n = String(NUMS[w.toLowerCase()] || w), p = catalogo().find(p => p.c === 'Tortas' && p.vivo && new RegExp('^\\s*' + n + '\\.').test(p.vivo.nombre)); return p ? p.n : null; };
+  return texto.replace(new RegExp('\\b(?:(una?|la|el)\\s+)?(?:de\\s+la\\s+)?n[uú]mero\\s+' + N + '(?![\\w-])', 'gi'), (x, a, w) => { const n = de(x, w); return n ? (/^un/i.test(a || '') ? a + ' ' : '') + n : x; })
+    .replace(new RegExp('\\b(?:la|el)\\s+' + N + '(?=\\s*(?:$|[,.]|\\s(?:sencill|dobl|tripl|con|sin|y|por|de carne)))', 'gi'), (x, w) => de(x, w) || x);
+}
+// La nota que es para una parte de lo que lleva: «con todo, pero la doble sin mayonesa», «la doble sin cebolla y la
+// sencilla sin tomate», «una de pavo sin aguacate» (lleva dos). Regresa lo que anotó, o null si no era eso.
+function notasSueltas(texto, CAT, esperaba){
+  const l = limpio(conSin(texto)), T = '(?:sencill|dobl|tripl)', it = cuenta().items.filter(esTorta), hechas = [];
+  if (it.length < 2 || /\b(?:agreg\w*|dame|quiero\s+(?:una?|dos|tres|otr[ao])|otr[ao]s?|pon(?:me)?|anot\w*|sum\w*|quita(?:me)?\s+(?:la|una)\s+(?:de|sencill|dobl|tripl|origin))\b/.test(l)) return null;
+  const nombre = i => sinNumero(i.nombre), prod = i => CAT.find(p => p.id === i.id || norm(nombre(i)) === norm(p.n));
+  // Por tamaño: cada «la doble…» con lo que sigue, hasta la siguiente.
+  const trozos_ = l.split(new RegExp('\\s*(?:\\b(?:pero|y)\\s+)?(?=\\b(?:a\\s+)?l[ao]s?\\s+' + T + ')')), dela = trozos_.filter(t => new RegExp('^(?:a\\s+)?l[ao]s?\\s+' + T).test(t));
+  if (dela.length && !CAT.some(p => p.kw.test(l))){
+    for (const t of dela){
+      const n = notaDicha(t).nota, tam = t.match(new RegExp(T + '\\w*'))[0]; if (!n) return null;
+      const mias = it.filter(i => { const p = prod(i), v = p && p.v.length > 1 ? opcion(p, tam) : null; return v != null && p.v[v].label === i.variante; });
+      if (!mias.length) return null;
+      hechas.push([mias, n, 'la ' + tam + ' ' + n]);
+    }
+    const otra = trozos_[0] !== dela[0] ? notaDicha(trozos_[0]).nota : '', ya = hechas.flatMap(h => h[0]);
+    if (otra && otra !== 'con todo') hechas.unshift([it.filter(i => !ya.includes(i)), otra, 'las demás ' + otra]);
+  } else if (esperaba){
+    // «Una de pavo sin aguacate», «una sin cebolla», contestando cómo las quiere: es una de las que ya lleva.
+    const m = l.match(new RegExp('^(?:(?:pero|solo|solamente|nomas|y)\\s+)*(' + NUM_P_ + ')\\b')), k = m && cuantasDice(m[1]), p = CAT.find(p => p.kw.test(l)), n = notaDicha(l).nota;
+    if (!k || /[,;]| y (?:una?|dos|otr[ao]) /.test(l)) return null;
+    const de = p ? it.filter(i => prod(i) === p) : it;
+    if (!n || n === 'con todo' || de.length <= k || p && p.v.length > 1 && opcion(p, l.replace(p.kw, ' ')) != null) return null;
+    hechas.push([de.slice(-k), n, (k > 1 ? k : 'una') + ' ' + (p ? p.n + ' ' : '') + n]);
+  } else return null;
+  hechas.forEach(h => ponerNota(h[0], h[1]));
+  return hechas.map(h => h[2]);
+}
+// «Mejor que sean dos», «que sean tres», «mejor nada más una»: cuántas de la última que pidió.
+const QUE_SEAN = new RegExp('^(?:(?:no|mejor|perdon|disculpa|ay|oye|si|bueno)\\s+)*(?:que\\s+(?:sean|sea|fueran)|son|(?:nada\\s+mas|nomas|solo|solamente))\\s+(' + NUM_P_ + ')(?:\\s+(?:por favor|porfa|mejor|gracias))*$');
+function cambiarCuantas(n){
+  const c = cuenta().items, x = c[c.length - 1], k = i => i.nombre + '|' + i.variante + '|' + (i.modificaciones || []).join('+');
+  const iguales = c.filter(i => k(i) === k(x)); if (!n || tortasVan() - iguales.length + n >= GRANDE()) return false;
+  while (iguales.length > n) c.splice(c.indexOf(iguales.pop()), 1);
+  for (let i = iguales.length; i < n; i++) c.push({...x, modificaciones:[...(x.modificaciones || [])]});
+  pintarCarrito(); decirNova('Listo, ' + n + ' ' + sinNumero(x.nombre) + '. Van ' + money(total()) + '. ¿Algo más, o es todo?'); return true;
+}
+const QUIERE_ORDENAR = /^(?:(?:hola|buen[ao]s|dias|tardes|noches|si|oye|oiga|nova|por favor)\s+)*(?:(?:me\s+)?(?:puedo|puedes|podria|quiero|quisiera|voy\s+a|vengo\s+a|para)\s+)+(?:hacer\s+(?:una?|mi)\s+(?:orden|pedido)|orden(?:ar)?|pedir|tomar(?:me)?\s+(?:la|mi)\s+orden)(?:\s+(?:algo|comida|por favor|gracias))*$/;
 function procesar_(texto){
   texto = String(texto || '').trim(); if (!texto) return;
   chat.push({q:'yo', t:texto}); silencios = 0; M.grande = M.fb = false;
   if (M.enviando) return pintar();
   envolver();
+  if (!M.pide && !telefonoDicho(texto)) texto = porNumero(texto);
   { const m = limpio(texto).match(YA_NO_LA); if (m && CAT_DICE(m[1])) texto = 'quita ' + m[1]; }
   { const l = limpio(texto); if (!M.pide && cuenta().items.length && /\bconfirma\w*\b.*\b(?:orden|pedido)\b/.test(l) && !CAT_DICE(l)){ if (!pendientes.length) return cerrar(''); return decirNova('Llevas ' + loQueLleva() + '. Falta un dato: ' + preguntaOpcion()); } }
   // La foto de la entrada se puede agregar aunque antes haya dicho que no, mientras la orden no salga.
@@ -1412,6 +1476,24 @@ function procesar_(texto){
   // Un «quita…» dicho a media pregunta del cierre (nombre, servicio, dirección, teléfono) no es la respuesta a esa
   // pregunta: se atiende como cambio a la orden, y la pregunta se vuelve a hacer al cerrar.
   if (M.pide && M.pide !== 'confirma' && QUITA_CLARO.test(limpio(texto))) M.pide = '';
+  // Contestó algo que NOVA iba a preguntar después: se anota y se vuelve a la pregunta.
+  if (['nombre', 'servicio', 'pago', 'datos'].includes(M.pide) && !M.soloNombre && !CAT.some(p => p.kw.test(tn))){
+    const t = limpio(texto), era = M.pide, tel = telefonoDicho(texto), k = servicioDicho(t), dir = direccionDicha(texto);
+    if (era === 'nombre' && k){ ponerServicio(k); return cerrar('Claro. '); }
+    if ((era === 'nombre' || era === 'datos') && SI_SOLO.test(texto.replace(/\bsim[oó]n\b/i, 'x')) || /^(?:correct[ao]|(?:si )?esta (?:bien|correct[ao])|perfecto|exacto|asi es)$/.test(t) && era !== 'servicio') return cerrar('');
+    // Una dirección («9019 Via Hermosa»): si NOVA preguntaba aquí o a domicilio, es a domicilio.
+    if (!tel && /^\d{1,5}\s+(?:[a-záéíóúñ.]+\s+)*[a-záéíóúñ]{3,}/i.test(dir) && !/por\s*ciento|percent|d[oó]lar|peso|propina|minuto|hora/i.test(texto) && (era === 'servicio' || M.serv === 'domicilio')){
+      if (M.serv !== 'domicilio') ponerServicio('domicilio');
+      decirNova('Un momento, busco esa dirección.'); return conDireccion(dir);
+    }
+    if ((era === 'servicio' || era === 'pago') && tel.length === 10){
+      const d = datosDichos(texto), n = d.nombre || (conocidos().find(c => c.tel === tel) || {}).nombre;
+      cuenta().telefono = tel; if (n) ponerNombre(n);
+      return cerrar(n ? 'Gracias, ' + n + '. ' : 'Gracias. ');
+    }
+    if (era !== 'nombre' && !enMostrador() && /%|por\s*ciento|percent/i.test(texto)){ const d = propinaDicha(texto); if (d){ ponerPropina(d.v, d.tipo); return cerrar('Gracias. '); } }
+    if (era === 'servicio'){ const p = pagoDichoEn(t); if (p && p !== DESPUES && !k){ M.pagoYa = p; return cerrar('Va, con ' + p + '. '); } }
+  }
   if (M.pide === 'nombre'){
     const n = SIN_NOMBRE.test(texto) ? '' : nombreDicho(texto);
     if (n && M.soloNombre) return cambiarNombre(n);
@@ -1597,10 +1679,21 @@ function procesar_(texto){
       }
     }
   }
+  { const t = limpio(texto), m = t.match(QUE_SEAN);
+    if (m && !pendientes.length && cuenta().items.length && cambiarCuantas(cuantasDice(m[1]))) return;
+    if (!pendientes.length && QUIERE_ORDENAR.test(t)){ const h = saludado ? '' : '¡' + buenas() + '! '; saludado = true; return decirNova(h + (cuenta().items.length ? 'Claro. ¿Qué más te agrego?' : 'Claro. ¿Qué te preparo?')); }
+    // «No, gracias» a «¿Algo más, o es todo?».
+    if (!pendientes.length && !pideNota && !dudaQuita && cuenta().items.length && NO_OFERTA.test(t) && /\bgracias\b/.test(t)) return cerrar('');
+    // La dirección, si ya dijo que es a domicilio.
+    if (M.serv === 'domicilio' && !M.dir && !M.ubic && !pendientes.length && !telefonoDicho(texto) && /^\d{2,5}\s+[a-záéíóúñ]/i.test(direccionDicha(texto)) && !CAT.some(p => p.kw.test(tn))){ decirNova('Un momento, busco esa dirección.'); return conDireccion(direccionDicha(texto)); } }
   // 3) Notas para cocina.
   const nd = notaDicha(texto), esperaba = pideNota, completa = texto;
   pideNota = false;
   if (esperaba && !nd.nota && COMO_VIENE.test(tn)) return decirNova('Anotado: con todo.' + sigue());
+  if (nd.nota && !paraTodas && !pendientes.length){
+    const suyas = notasSueltas(texto, CAT, esperaba);
+    if (suyas) return decirNova('Anotado: ' + lista(suyas) + '.' + sigue());
+  }
   if (nd.nota && !paraTodas){
     const traeProducto = CAT.some(p => p.kw.test(nd.resto)), cierra = CIERRA.test(nd.resto);
     if (!traeProducto){
@@ -1617,7 +1710,10 @@ function procesar_(texto){
   const platica = charla(texto, CAT);
   if (platica){ saludado = true; if (esperaba) pideNota = true; return decirNova(esperaba ? platica.replace(/ ¿Algo más, o es todo\?$/, ' ¿La quieres con todo, o le quitamos algo?') : platica); }
   // 5) «Es todo».
-  if ((CIERRA.test(texto) && texto.split(/\s+/).length <= 6) || (PIDE_MANDAR.test(limpio(texto)) && !NO_MANDES.test(limpio(texto)))) return cerrar();
+  if ((CIERRA.test(texto) && texto.split(/\s+/).length <= 6) || (PIDE_MANDAR.test(limpio(texto)) && !NO_MANDES.test(limpio(texto)))){
+    const p = pagoDichoEn(limpio(texto)); if (p && p !== DESPUES){ if (M.serv) M.pago = p; else M.pagoYa = p; } // «voy a pagar con Zelle»
+    return cerrar();
+  }
   // 5b) «Quita la coca».
   let quitado = '';
   { const q = pendientes.length ? null : quitarDicho(texto, CAT);
@@ -1645,6 +1741,11 @@ function procesar_(texto){
   const noHay = faltan.length ? 'No encontré ' + lista(faltan) + ' en el menú. ' : '';
   if (puestas.length && !pedido.length) return decirNova('Anotado: ' + lista(puestas) + '.' + (pendientes.length ? ' ' + preguntaOpcion() : sigue()));
   if (!pedido.length && todo.anuncia > 1 && !faltan.length){ saludado = true; return decirNova('Claro, ' + todo.anuncia + ' tortas. ¿De cuáles?'); }
+  if (!pedido.length && !pendientes.length && cuenta().items.length){
+    const t = limpio(texto), k = servicioDicho(t), p = pagoDichoEn(t);
+    if (k){ ponerServicio(k); return decirNova('Claro, ' + {aqui:'para comer aquí', llevar:'para llevar', domicilio:'a domicilio'}[k] + '.' + sigue()); }
+    if (p && p !== DESPUES && t.split(' ').length <= 7 && !/\bno\b/.test(t)){ if (M.serv) M.pago = p; else M.pagoYa = p; return deCierre ? cerrar('Va, con ' + p + '. ') : decirNova('Va, con ' + p + '.' + sigue()); }
+  }
   if (!pedido.length && faltan.length) return decirNova(noHay + (pendientes.length ? preguntaOpcion() : '¿Me lo dices de otra forma?'));
   if (!pedido.length) return decirNova(pendientes.length ? 'No te entendí. ' + preguntaOpcion() : SI_SOLO.test(texto) && cuenta().items.length ? 'Claro. ¿Qué más te agrego?' : guion(tropiezo));
   const hola = ES_SALUDO.test(norm(texto)) && !saludado ? '¡' + buenas() + '! ' : ''; saludado = true;
